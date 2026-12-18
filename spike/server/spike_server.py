@@ -36,6 +36,10 @@ What it does:
     GET  /u/{id}              -> received and missing parts, status
   when the last part arrives the whole file is hashed in a thread and the
   status becomes `complete` (file renamed to <id>_<name>) or `corrupt`;
+- options for the tests: `--throttle-mbps X` caps each connection at X MB/s
+  (a slow Wi-Fi, or time to send the app to the background), `--no-keepalive`
+  closes the connection after every part, so every part needs a NEW TLS
+  handshake and the phone must answer a NEW pin challenge (risk 1);
 - logs one line per request (client, part, bytes, duration, MB/s), a summary
   per upload and per client, and writes every event to <out>/events.csv with
   a wall-clock time in ms (joinable with the app's log).
@@ -660,14 +664,19 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if handle is not None:
                     handle.seek(n * int(up.meta["part_size"]))
+                throttle = self.server.throttle_bps
                 while got < length:
-                    block = self.rfile.read(min(CHUNK, length - got))
+                    block = self.rfile.read(min(CHUNK if not throttle else 256 * 1024, length - got))
                     if not block:
                         break
                     digest.update(block)
                     if handle is not None:
                         handle.write(block)
                     got += len(block)
+                    if throttle:
+                        ahead = got / throttle - (time.monotonic() - t0)
+                        if ahead > 0:
+                            time.sleep(ahead)
             finally:
                 if handle is not None:
                     handle.close()
@@ -762,6 +771,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(
             200,
             {"part": n, "duplicate": duplicate, "received": received, "status": status},
+            close=self.server.no_keepalive,
         )
         if complete_now:
             self.server.store.verify_async(up)
@@ -789,6 +799,8 @@ class SpikeServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         stats: Stats,
     ) -> None:
         self.context = context
+        self.throttle_bps = 0.0
+        self.no_keepalive = False
         self.store = store
         self.log = log
         self.stats = stats
@@ -1078,6 +1090,14 @@ def main() -> int:
     parser.add_argument("--dir", type=Path, help="output folder (received files, events.csv)")
     parser.add_argument("--bind", default="0.0.0.0", help="address to listen on (default: all)")
     parser.add_argument("--selftest", action="store_true", help="upload a few MB to itself and exit")
+    parser.add_argument(
+        "--throttle-mbps", type=float, default=0.0, help="cap every connection at this many MB/s (0 = no cap)"
+    )
+    parser.add_argument(
+        "--no-keepalive",
+        action="store_true",
+        help="close the connection after every part: each part needs a new TLS handshake (risk 1)",
+    )
     args = parser.parse_args()
     if args.selftest:
         return selftest()
@@ -1085,6 +1105,8 @@ def main() -> int:
         parser.error("--dir is required (where the received files and events.csv go)")
 
     server, pin, log, stats = start_server(args.dir.resolve(), args.port, args.bind)
+    server.throttle_bps = args.throttle_mbps * 1e6
+    server.no_keepalive = args.no_keepalive
     port = server.server_address[1]
     ips = lan_ipv4()
     local = local_hostname()
@@ -1092,6 +1114,10 @@ def main() -> int:
     log.say("CutManAI M0 SPIKE SERVER - throwaway, NO authentication: private LAN only")
     log.say(f"output : {args.dir.resolve()}  (events.csv)")
     log.say(f"port   : {port}")
+    log.say(
+        f"tests  : throttle {args.throttle_mbps or 'off'} MB/s per connection, "
+        f"keep-alive {'OFF (new TLS handshake per part)' if args.no_keepalive else 'on'}"
+    )
     log.say(f"pin    : {pin}")
     for ip in ips or ["(no LAN address found)"]:
         log.say(f"IP     : {ip}")
@@ -1101,7 +1127,12 @@ def main() -> int:
         log.say(f"  {URL_SCHEME}://{host}:{port}?pin={pin}")
     log.say("Ctrl+C stops the server and prints the per-client summary")
     log.say("=" * 72)
-    log.event("server_start", None, detail=f"port={port} pin={pin} ips={ips} local={local}")
+    log.event(
+        "server_start",
+        None,
+        detail=f"port={port} pin={pin} ips={ips} local={local} "
+        f"throttle_mbps={args.throttle_mbps} no_keepalive={args.no_keepalive}",
+    )
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

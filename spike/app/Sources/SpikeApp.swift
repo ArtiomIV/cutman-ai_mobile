@@ -15,17 +15,30 @@ struct SpikeApp: App {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     private var observers: [NSObjectProtocol] = []
+    private var refresher: Timer?
 
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        let state = AppStateBox.name(application.applicationState)
-        AppStateBox.shared.set(state)
+        // With the SwiftUI scene lifecycle applicationState is `.background`
+        // here even for a normal launch (no scene yet): it is read again on the
+        // next turn of the main loop, and every second while the app runs.
+        AppStateBox.shared.set("launching")
         let keys = launchOptions?.keys.map(\.rawValue).joined(separator: " ") ?? ""
         EventLog.shared.log(
-            "launch", result: "launched in state \(state)",
+            "launch", result: "state in didFinishLaunching: \(AppStateBox.name(application.applicationState))",
             detail: "options: \(keys.isEmpty ? "none" : keys); args: \(Automation.arguments.joined(separator: " "))")
+        DispatchQueue.main.async {
+            let state = AppStateBox.name(UIApplication.shared.applicationState)
+            AppStateBox.shared.set(state)
+            EventLog.shared.log("launch_state", result: state, detail: "first main-loop turn after launch")
+        }
+        refresher = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                AppStateBox.shared.set(AppStateBox.name(UIApplication.shared.applicationState))
+            }
+        }
         observeLifecycle()
         Uploader.shared.start()  // always: re-attaches to the background session
         Automation.run()
