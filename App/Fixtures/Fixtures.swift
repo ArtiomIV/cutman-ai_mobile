@@ -110,7 +110,7 @@
             let preferences = AppPreferences(store: InMemoryKeyValueStore())
             preferences.remember(eventID: "evening-0", name: "Mestre 18/12")
             if self == .videos { preferences.autoSendSince = Date() }
-            if self == .settings || self == .confirmUnpair { Self.fillStaging(staging, bytes: 3_200_000_000) }
+            if [.settings, .confirmUnpair, .toastWorking].contains(self) { Self.fillStaging(staging, bytes: 3_200_000_000) }
             if case .answers = regia {
                 try? PairingRecordStore(store: secrets).save(
                     PairingRecord(
