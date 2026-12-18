@@ -144,7 +144,9 @@ struct PhotoLibraryTests {
         try await library.readOriginal(of: source.localIdentifier) { collected.append($0) }
         try collected.data.write(to: copy)
 
-        let watcher = NewVideoWatcher(cutoff: AutoSendCutoff(enabledAt: Date()))
+        // Whole seconds: the library may store creation dates without the fraction.
+        let switchedOn = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        let watcher = NewVideoWatcher(cutoff: AutoSendCutoff(enabledAt: switchedOn))
         let stream = watcher.videos()
         defer { watcher.stop() }
         let name = "cmwatch-\(UUID().uuidString.prefix(8)).mov"

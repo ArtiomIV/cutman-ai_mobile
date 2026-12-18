@@ -223,6 +223,28 @@ done
 # and sha256 from the manifest, never by count.
 photo_fixtures=""
 photo_marker=""
+# Full photo access for the app. `simctl privacy grant photos` alone is not
+# enough on iOS 26.3: it writes a TCC row of auth_version 1, which tccd reads
+# as "not determined" (and turns into "denied" at the next boot). The row is
+# rewritten as the system writes a user's «Consenti accesso completo»
+# (auth_value 2 = allowed, auth_reason 2 = user, auth_version 2), then tccd
+# is restarted so it reads it again.
+grant_photos() {
+    local udid="$1" bundle="com.artiomivanov.cutmanai"
+    local db="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/TCC/TCC.db"
+    xcrun simctl privacy "$udid" grant photos "$bundle" || return 1
+    sqlite3 "$db" "UPDATE access SET auth_value = 2, auth_reason = 2, auth_version = 2
+        WHERE service = 'kTCCServicePhotos' AND client = '$bundle';" || return 1
+    local row
+    row="$(sqlite3 "$db" "SELECT auth_value || '/' || auth_version FROM access
+        WHERE service = 'kTCCServicePhotos' AND client = '$bundle';")"
+    if [ "$row" != "2/2" ]; then
+        echo "photo access row is '$row', expected 2/2"
+        return 1
+    fi
+    xcrun simctl spawn "$udid" launchctl stop com.apple.tccd || return 1
+    echo "photo access: full ($row)"
+}
 setup_photos() {
     local name os udid
     name="$(printf '%s' "$sim_destination" | sed -nE 's/.*name=([^,]+).*/\1/p')"
@@ -259,7 +281,7 @@ function run(argv) {
     else
         echo "videos already in the library ($photo_marker)"
     fi
-    xcrun simctl privacy "$udid" grant photos com.artiomivanov.cutmanai || return 1
+    grant_photos "$udid" || return 1
     photo_fixtures="$(awk -F '\t' 'NF == 3 { printf "%s%s:%s:%s", sep, $1, $2, $3; sep = ";" }' "$photo_marker")"
     [ -n "$photo_fixtures" ] || return 1
     echo "fixtures: $photo_fixtures"
