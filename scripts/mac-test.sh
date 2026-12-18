@@ -108,7 +108,7 @@ logs_root="$HOME/dev/logs/mac-test"
 lock="$HOME/dev/logs/mac-test.lock"
 server_repo="$HOME/dev/cutman-ai"
 uv="$HOME/.local/bin/uv"
-packages="CutmanProtocol CutmanTransfer CutmanLibrary"
+packages="CutmanProtocol CutmanTransfer CutmanLibrary CutmanAppModel"
 
 mkdir -p "$logs_root"
 
@@ -554,6 +554,7 @@ if [ "$interop" = "yes" ]; then
     for check in \
         "swift-test-CutmanProtocol.log|Interop with the real regia (macOS)" \
         "swift-test-CutmanTransfer.log|Interop: the queue against the real regia (macOS)" \
+        "swift-test-CutmanAppModel.log|Interop: the app's pairing flow against the real regia (macOS)" \
         "xcodebuild-test.log|Interop with the real regia (iOS, in the app)"; do
         log="${check%%|*}"
         suite="${check#*|}"

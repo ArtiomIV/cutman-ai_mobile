@@ -1,0 +1,126 @@
+import Foundation
+import Observation
+
+/// The message every action leaves on screen (rule of cutman-ai: never an
+/// action without visible feedback): working, done, or refused and why.
+@MainActor
+@Observable
+public final class ToastCenter {
+    public enum Kind: Sendable, Hashable {
+        case working
+        case done
+        case refused
+
+        public var role: ColorRole {
+            switch self {
+            case .working: .sending
+            case .done: .delivered
+            case .refused: .stopped
+            }
+        }
+    }
+
+    public struct Toast: Sendable, Hashable, Identifiable {
+        public let id: UUID
+        public let text: String
+        public let kind: Kind
+    }
+
+    public private(set) var current: Toast?
+    @ObservationIgnored private var hideTask: Task<Void, Never>?
+
+    public init(current: Toast? = nil) {
+        self.current = current
+    }
+
+    /// Shows `text`, replacing the message on screen. «Working» stays until
+    /// the next message; the others go away by themselves.
+    public func show(_ text: String, _ kind: Kind) {
+        let toast = Toast(id: UUID(), text: text, kind: kind)
+        current = toast
+        hideTask?.cancel()
+        guard kind != .working else { return }
+        let seconds: Double = kind == .refused ? 6 : 3.5
+        hideTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, self?.current?.id == toast.id else { return }
+            self?.current = nil
+        }
+    }
+
+    public func clear() {
+        hideTask?.cancel()
+        current = nil
+    }
+}
+
+/// The four tabs (ARCHITETTURA § 8). The camera tab arrives with M5.
+public enum AppTab: String, CaseIterable, Identifiable, Sendable {
+    case videos
+    case transfers
+    case connection
+    case settings
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .videos: "Video"
+        case .transfers: "Trasferimenti"
+        case .connection: "Connessione"
+        case .settings: "Impostazioni"
+        }
+    }
+
+    /// SF Symbol, close to the N4-N6 icons.
+    public var systemImage: String {
+        switch self {
+        case .videos: "video"
+        case .transfers: "arrow.up"
+        case .connection: "wifi"
+        case .settings: "gearshape"
+        }
+    }
+
+    /// Accessibility identifier of the screen (UI tests). On iOS 26 an
+    /// identifier inside `.tabItem` does not reach the tab button, so UI
+    /// tests find tabs by their label and screens by this.
+    public var screenIdentifier: String { "screen.\(rawValue)" }
+}
+
+/// The camera, as the scanner finds it.
+public enum CameraState: Sendable, Hashable {
+    case checking
+    case ready
+    /// The videomaker said no: only Settings can change it.
+    case denied
+    /// No camera (the simulator) or it cannot start.
+    case unavailable
+
+    public var message: String? {
+        switch self {
+        case .checking, .ready: nil
+        case .denied:
+            "CutManAI non può usare la fotocamera. Per inquadrare il QR, in Impostazioni › CutManAI accendi «Fotocamera»."
+        case .unavailable:
+            "La fotocamera non è disponibile su questo dispositivo."
+        }
+    }
+}
+
+/// Why the library cannot do what was asked.
+public enum LibraryNotice: Sendable, Hashable {
+    /// No access at all.
+    case denied
+    /// Limited access: picking works, «Invio automatico» does not see new recordings.
+    case needsFullAccess
+
+    public var message: String {
+        switch self {
+        case .denied:
+            "CutManAI non può vedere la galleria. In Impostazioni › CutManAI › Foto scegli «Accesso completo»."
+        case .needsFullAccess:
+            "Per l'invio automatico serve l'accesso completo alla galleria: con l'accesso limitato i video nuovi non si vedono. In Impostazioni › CutManAI › Foto scegli «Accesso completo»."
+        }
+    }
+}
