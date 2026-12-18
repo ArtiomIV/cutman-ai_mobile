@@ -20,7 +20,9 @@ set -euo pipefail
 
 mac_host="${CUTMAN_MAC_HOST:-artiomlessioivanov@192.168.1.12}"
 mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
-sim_destination="${CUTMAN_SIM_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=26.3}"
+# The runtime is "iOS 26.3 (26.3.1)": xcodebuild matches OS= against the full
+# version, so OS=26.3 finds no device.
+sim_destination="${CUTMAN_SIM_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=26.3.1}"
 
 die() {
     echo "mac-test: $*" >&2
@@ -221,10 +223,11 @@ step "xcodebuild build (device)" "$run_dir/xcodebuild-device.log" \
     CODE_SIGNING_ALLOWED=NO
 record "xcodebuild build (device)" "$step_rc" "$step_seconds" "generic/platform=iOS, CODE_SIGNING_ALLOWED=NO"
 
-# --- warnings: ours (paths in the repo) vs everything else ---
+# --- warnings: ours (a path in the repo or one of our targets) vs the rest ---
 all_warnings="$(warnings_in "$run_dir"/*.log)"
-our_warnings="$(printf '%s\n' "$all_warnings" | grep -F "$repo/" | grep -vF "$repo/.build" || true)"
-other_warnings="$(printf '%s\n' "$all_warnings" | grep -vF "$repo/" | grep -v '^$' || true)"
+ours_pattern="$repo/|in target 'Cutman"
+our_warnings="$(printf '%s\n' "$all_warnings" | grep -E "$ours_pattern" || true)"
+other_warnings="$(printf '%s\n' "$all_warnings" | grep -vE "$ours_pattern" | grep -v '^$' || true)"
 our_count="$(printf '%s' "$our_warnings" | grep -c . || true)"
 other_count="$(printf '%s' "$other_warnings" | grep -c . || true)"
 printf '%s\n' "$our_warnings" | grep -v '^$' >"$run_dir/warnings-ours.txt" || true
