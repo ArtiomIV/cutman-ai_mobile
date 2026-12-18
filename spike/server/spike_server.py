@@ -71,6 +71,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -930,6 +931,11 @@ def run_probe(url: str, log: EventLog, stats: Stats, stop: threading.Event) -> N
             ms = (time.monotonic() - t0) * 1000
             stats.probe(ms)
             log.event("probe", None, duration_s=f"{ms / 1000:.4f}", http=code, detail=url)
+        except urllib.error.HTTPError as exc:
+            # An answer all the same (e.g. no evening open): its time counts.
+            ms = (time.monotonic() - t0) * 1000
+            stats.probe(ms)
+            log.event("probe", None, duration_s=f"{ms / 1000:.4f}", http=exc.code, detail=url)
         except (OSError, ValueError) as exc:
             stats.probe(None)
             log.event("probe_failed", None, detail=f"{url}: {type(exc).__name__}: {exc}")

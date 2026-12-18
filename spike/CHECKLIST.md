@@ -99,8 +99,9 @@ momento), `bg_events_launch` (iOS ha svegliato o riavviato l'app per la sessione
 (l'app è ripartita), `part_ok` / `part_failed` (con codice d'errore e motivo dell'annullamento),
 `resume_plan` («Riprendi»: quanti pezzi mancano e quanti si rimandano), `enqueued` (pezzi messi in coda, con
 l'indirizzo: `to <host>:<porta>`), `metrics` (per ogni pezzo: `remote=` è l'indirizzo davvero raggiunto).
-`waiting_connectivity` compare solo con l'app **in primo piano**: per la sessione in background iOS non lo
-manda mai (zero in tutte le prove sul simulatore), quindi la sua assenza non vuol dire niente.
+`waiting_connectivity` **non compare mai** in queste prove: iOS lo manda solo alle sessioni normali, mentre
+tutti i pezzi dello spike viaggiano nella **sessione in background** (qualunque cosa stia facendo l'app; zero
+in tutte le prove sul simulatore). La sua assenza quindi non vuol dire niente.
 
 Mentre prepara i pezzi (scritta «Preparazione»: circa un minuto per 2 GB) l'app tiene lo schermo acceso:
 finché non compaiono gli `enqueued` / `task_sending` non c'è ancora niente in coda, e bloccare lo schermo
@@ -158,8 +159,8 @@ Server sul **Mac**, senza opzioni. Servono 2 GB liberi sul telefono. Fai ogni pr
   - P2c: completo; annotare se è ripartito da solo. **Ripartito da solo** = nel terminale del server
     compaiono di nuovo righe `PART` dopo che il Wi-Fi è tornato (confrontare con l'ora annotata), e nel
     registro dell'app **nessun** `resume_plan` (cioè non è stato premuto «Riprendi»). Eventuali `part_failed`
-    con il codice dicono quali pezzi sono caduti con il Wi-Fi. `waiting_connectivity` non serve qui: con
-    l'app in background iOS non lo manda (§ 1.4).
+    con il codice dicono quali pezzi sono caduti con il Wi-Fi. `waiting_connectivity` non serve qui: per la
+    sessione in background iOS non lo manda mai (§ 1.4).
   - P2d: nel registro `part_failed` con «user force-quit the app»; `resume_plan` con «resend» uguale ai pezzi
     mancanti; nel server nessun pezzo accettato due volte; completo.
 - **Non riuscita**: un invio che non si completa nemmeno con «Riprendi», o un pezzo rifiutato
