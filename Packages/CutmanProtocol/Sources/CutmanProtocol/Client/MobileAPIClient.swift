@@ -77,8 +77,11 @@ public final class MobileAPIClient: Sendable {
     // MARK: - Routes
 
     /// `GET /health`: check `isCompatibleRegia` before anything else.
-    public func health() async throws(MobileAPIError) -> HealthOut {
-        try await send(.health, as: HealthOut.self).value
+    /// - Parameter timeout: seconds before giving up (the pairing probes
+    ///   every address of the QR at once with a short one); `nil` keeps the
+    ///   session's 15 s.
+    public func health(timeout: TimeInterval? = nil) async throws(MobileAPIError) -> HealthOut {
+        try await send(.health, timeout: timeout, as: HealthOut.self).value
     }
 
     /// `POST /pairing`. Not repeatable: the QR code is single-use.
@@ -204,6 +207,7 @@ public final class MobileAPIClient: Sendable {
         pathID: String? = nil,
         body: (any Encodable)? = nil,
         bearer: Secret? = nil,
+        timeout: TimeInterval? = nil,
         as type: Response.Type
     ) async throws(MobileAPIError) -> (value: Response, status: Int) {
         var bodyData: Data?
@@ -214,7 +218,8 @@ public final class MobileAPIClient: Sendable {
                 throw .invalidArgument("body")
             }
         }
-        let request = try makeRequest(route, pathID: pathID, body: bodyData, bearer: bearer)
+        var request = try makeRequest(route, pathID: pathID, body: bodyData, bearer: bearer)
+        if let timeout { request.timeoutInterval = timeout }
 
         let rejectionsBefore = pinDelegate?.rejectionCount ?? 0
         let data: Data

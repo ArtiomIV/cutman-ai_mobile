@@ -269,6 +269,57 @@ struct SessionClientTests {
         _ = try await client.me()
         #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
     }
+
+    @Test("one slot per pairing: two regie in one store never read each other's token")
+    func tokenSlots() async throws {
+        let keyA = SessionClient.tokenStorageKey(deviceID: Self.deviceID, pin: String(repeating: "A", count: 43))
+        let keyB = SessionClient.tokenStorageKey(deviceID: Self.deviceID, pin: String(repeating: "B", count: 43))
+        let otherDevice = SessionClient.tokenStorageKey(deviceID: "other", pin: String(repeating: "A", count: 43))
+        #expect(keyA != keyB && keyA != otherDevice && keyA.hasPrefix(SessionClient.tokenStorageKey + "."))
+        #expect(!keyA.contains(Self.deviceID), "no identifier in clear")
+
+        let store = InMemorySecretStore()
+        try store.set("token-of-regia-B-xxxxxxxxxxxxxxxxxxxxxxxxxx", for: keyB)
+        let regiaA = SessionRegia()
+        let (serverA, apiA) = StubServer.make { regiaA.handle($0) }
+        let clientA = SessionClient(api: apiA, deviceID: Self.deviceID, key: regiaA.paired, store: store, tokenKey: keyA)
+        _ = try await clientA.me()
+        #expect(
+            serverA.recorded.allSatisfy { !($0.header("Authorization") ?? "").contains("regia-B") },
+            "B's token never goes to A")
+        #expect(try store.string(for: keyA) == SessionRegia.token(1))
+        #expect(try store.string(for: keyB) == "token-of-regia-B-xxxxxxxxxxxxxxxxxxxxxxxxxx", "B's slot untouched")
+    }
+
+    @Test("a closed client makes no call and never touches the store again")
+    func closed() async throws {
+        let store = InMemorySecretStore()
+        let (regia, server, client) = make(store: store)
+        _ = try await client.me()
+        let before = server.recorded.count
+        await client.close()
+        try store.set("token-of-the-next-pairing-xxxxxxxxxxxxxxxxx", for: SessionClient.tokenStorageKey)
+        regia.setMeRule { _ in (401, "error_token_invalid") }
+        await #expect(throws: MobileAPIError.transport(.cancelled)) { try await client.me() }
+        await #expect(throws: MobileAPIError.transport(.cancelled)) { try await client.cancelUpload(uploadID: "U" + String(repeating: "a", count: 21)) }
+        #expect(server.recorded.count == before, "no request at all")
+        #expect(try store.string(for: SessionClient.tokenStorageKey) == "token-of-the-next-pairing-xxxxxxxxxxxxxxxxx")
+        #expect(await client.isClosed)
+    }
+
+    @Test("a detached client keeps its token in memory but no longer writes the store")
+    func detached() async throws {
+        let store = InMemorySecretStore()
+        let (regia, server, client) = make(store: store)
+        _ = try await client.me()
+        await client.detachStore()
+        try store.delete(SessionClient.tokenStorageKey)
+        _ = try await client.me()
+        #expect(server.recorded.last?.header("Authorization") == "Bearer \(SessionRegia.token(1))")
+        regia.setMeRule { token in token == SessionRegia.token(1) ? (401, "error_token_invalid") : (200, "me_assigned") }
+        _ = try await client.me()
+        #expect(try store.string(for: SessionClient.tokenStorageKey) == nil, "the new token is not written")
+    }
 }
 
 /// The waits a `SessionClient` asked for (none really slept).

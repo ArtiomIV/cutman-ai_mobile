@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The session-authenticated routes, with the session handled for the
@@ -21,14 +22,27 @@ import Foundation
 /// The challenge is always fresh, signed and sent at once: a challenge is
 /// spent whatever the answer.
 public actor SessionClient {
-    /// Where the session token is kept in the `SecretStore`.
+    /// The default (and legacy) slot of the session token in the
+    /// `SecretStore`. The app uses `tokenStorageKey(deviceID:pin:)` instead:
+    /// one slot per pairing, so a token can never reach another regia.
     public static let tokenStorageKey = "session-token"
+
+    /// The slot of one pairing's session token: the device id and the
+    /// regia's pin, hashed (so the key names no identifier in clear).
+    public static func tokenStorageKey(deviceID: String, pin: String) -> String {
+        let digest = SHA256.hash(data: Data((deviceID + "\n" + pin).utf8))
+        return tokenStorageKey + "." + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
 
     private let api: MobileAPIClient
     private let deviceID: String
     private let key: any DeviceKey
-    private let store: (any SecretStore)?
+    private var store: (any SecretStore)?
+    /// Where this client keeps its token in `store`.
+    public nonisolated let tokenKey: String
     private var token: Secret?
+    /// Closed: every call fails at once and nothing touches the store.
+    private var closed = false
     private var opening: Task<Result<Secret, MobileAPIError>, Never>?
     private var openedCount = 0
     private let busyRetryDelay: Duration
@@ -37,11 +51,13 @@ public actor SessionClient {
     /// - Parameters:
     ///   - store: keeps the token across launches (the Keychain in the app);
     ///     `nil` keeps it in memory only.
+    ///   - tokenKey: the token's slot in `store`.
     ///   - busyRetryDelay: the wait before the one retry after
     ///     `503 server_busy` («retry after a few seconds», § 1).
     ///   - sleep: how that wait is done (the tests record it).
     public init(
         api: MobileAPIClient, deviceID: String, key: any DeviceKey, store: (any SecretStore)? = nil,
+        tokenKey: String = SessionClient.tokenStorageKey,
         busyRetryDelay: Duration = .seconds(3),
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
@@ -49,6 +65,7 @@ public actor SessionClient {
         self.deviceID = deviceID
         self.key = key
         self.store = store
+        self.tokenKey = tokenKey
         self.busyRetryDelay = busyRetryDelay
         self.sleep = sleep
     }
@@ -89,20 +106,40 @@ public actor SessionClient {
     /// Forgets the session (memory and store).
     public func forgetSession() {
         token = nil
-        try? store?.delete(Self.tokenStorageKey)
+        try? store?.delete(tokenKey)
     }
+
+    /// Stops reading and writing the store; the token in memory stays (the
+    /// pairing is being wiped, a last call may still go out).
+    public func detachStore() {
+        store = nil
+    }
+
+    /// Ends this client for good (a pairing replaced or removed): every
+    /// call, also one already waiting, fails with `.transport(.cancelled)`,
+    /// and the store is never touched again. A leftover task of the old
+    /// pairing can then never send or overwrite a token.
+    public func close() {
+        closed = true
+        token = nil
+        store = nil
+    }
+
+    public var isClosed: Bool { closed }
 
     // MARK: - Session handling
 
     private func withSession<T: Sendable>(
         _ call: (Secret) async throws(MobileAPIError) -> T
     ) async throws(MobileAPIError) -> T {
+        guard !closed else { throw .transport(.cancelled) }
         let first = try await currentToken()
         do throws(MobileAPIError) {
             return try await Self.once(after: busyRetryDelay, sleep: sleep) { () throws(MobileAPIError) -> T in
                 try await call(first)
             }
         } catch where Self.needsNewSession(error) {
+            guard !closed else { throw .transport(.cancelled) }
             let fresh = try await newToken(replacing: first)
             do throws(MobileAPIError) {
                 return try await Self.once(after: busyRetryDelay, sleep: sleep) { () throws(MobileAPIError) -> T in
@@ -120,7 +157,7 @@ public actor SessionClient {
 
     private func currentToken() async throws(MobileAPIError) -> Secret {
         if let token { return token }
-        if let stored = try? store?.string(for: Self.tokenStorageKey), !stored.isEmpty {
+        if let stored = try? store?.string(for: tokenKey), !stored.isEmpty {
             token = Secret(stored)
             return Secret(stored)
         }
@@ -155,11 +192,13 @@ public actor SessionClient {
         }
         let result = await task.value
         if opening == task { opening = nil }
+        // Closed while the session was opening: its token is not kept.
+        guard !closed else { throw .transport(.cancelled) }
         switch result {
         case .success(let fresh):
             if token != fresh {
                 token = fresh
-                try? store?.set(fresh.revealed, for: Self.tokenStorageKey)
+                try? store?.set(fresh.revealed, for: tokenKey)
             }
             return fresh
         case .failure(let error):
