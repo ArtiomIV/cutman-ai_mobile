@@ -1,0 +1,154 @@
+// M0 spike (T16.2), THROWAWAY: app entry, app delegate, launch-argument automation.
+import SwiftUI
+import UIKit
+
+@main
+struct SpikeApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    private var observers: [NSObjectProtocol] = []
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        let state = AppStateBox.name(application.applicationState)
+        AppStateBox.shared.set(state)
+        let keys = launchOptions?.keys.map(\.rawValue).joined(separator: " ") ?? ""
+        EventLog.shared.log(
+            "launch", result: "launched in state \(state)",
+            detail: "options: \(keys.isEmpty ? "none" : keys); args: \(Automation.arguments.joined(separator: " "))")
+        observeLifecycle()
+        Uploader.shared.start()  // always: re-attaches to the background session
+        Automation.run()
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        EventLog.shared.log(
+            "bg_events_launch", result: "iOS woke the app for the session",
+            detail: "id=\(identifier) state=\(AppStateBox.name(application.applicationState))")
+        BackgroundCompletion.handler = completionHandler
+        Uploader.shared.start()
+    }
+
+    private func observeLifecycle() {
+        let center = NotificationCenter.default
+        let changes: [(Notification.Name, String?, String)] = [
+            (UIApplication.didBecomeActiveNotification, "active", "app_active"),
+            (UIApplication.willResignActiveNotification, "inactive", "app_will_resign"),
+            (UIApplication.didEnterBackgroundNotification, "background", "app_background"),
+            (UIApplication.willEnterForegroundNotification, "inactive", "app_will_foreground"),
+            (UIApplication.willTerminateNotification, nil, "app_will_terminate"),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, nil, "screen_locked_data_protected"),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, nil, "screen_unlocked_data_available"),
+        ]
+        for (name, state, event) in changes {
+            observers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    if let state { AppStateBox.shared.set(state) }
+                    EventLog.shared.log(event)
+                })
+        }
+    }
+}
+
+/// Launch arguments, for driving the app with `xcrun simctl launch` (no UI test):
+///   --set-host H --set-port N --set-pin P --set-part-mb M   persist settings
+///   --auto-test-connection                                   «Prova connessione»
+///   --auto-synthetic-mb N                                    send a synthetic file of N MiB
+///   --auto-resume                                            «Riprendi» after 2 s
+///   --auto-change-host H [--auto-change-port N]              «Cambia indirizzo» after 2 s
+///   --auto-cancel-all-after S                                cancel every task after S s
+///   --auto-exit-after S                                      exit(0) after S s
+enum Automation {
+    static let arguments = Array(ProcessInfo.processInfo.arguments.dropFirst())
+
+    static func value(_ key: String) -> String? {
+        guard let index = arguments.firstIndex(of: key), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
+    static func flag(_ key: String) -> Bool { arguments.contains(key) }
+
+    @MainActor
+    static func run() {
+        if let host = value("--set-host") { Settings.host = host }
+        if let port = value("--set-port").flatMap(Int.init) { Settings.port = port }
+        if let pin = value("--set-pin") { Settings.pin = pin }
+        if let part = value("--set-part-mb").flatMap(Int.init) { Settings.partMB = part }
+        let synthetic = value("--auto-synthetic-mb").flatMap(Int64.init)
+        let changeHost = value("--auto-change-host")
+        let changePort = value("--auto-change-port").flatMap(Int.init)
+        let cancelAfter = value("--auto-cancel-all-after").flatMap(Double.init)
+        let exitAfter = value("--auto-exit-after").flatMap(Double.init)
+        let testConnection = flag("--auto-test-connection")
+        let resume = flag("--auto-resume")
+        guard arguments.contains(where: { $0.hasPrefix("--") }) else { return }
+        EventLog.shared.log("automation", detail: arguments.joined(separator: " "))
+
+        if let cancelAfter {
+            Task.detached {
+                try? await Task.sleep(for: .seconds(cancelAfter))
+                await Uploader.shared.cancelAllTasks(reason: "automation after \(cancelAfter) s")
+            }
+        }
+        if let exitAfter {
+            Task.detached {
+                try? await Task.sleep(for: .seconds(exitAfter))
+                EventLog.shared.log("exit", detail: "automation after \(exitAfter) s")
+                exit(0)
+            }
+        }
+        Task.detached {
+            if testConnection { _ = await ConnectionTest.run() }
+            if resume || changeHost != nil { try? await Task.sleep(for: .seconds(2)) }
+            if let changeHost {
+                await Uploader.shared.changeAddress(host: changeHost, port: changePort ?? Settings.port)
+            } else if resume {
+                await Uploader.shared.resumeAll(reason: "automation")
+            }
+            if let synthetic {
+                await Uploader.shared.send(
+                    .synthetic(bytes: synthetic * 1_048_576), partSize: Settings.partMB * 1_048_576)
+            }
+        }
+    }
+}
+
+enum ConnectionTest {
+    /// «Prova connessione»: a foreground GET /health with the pin check.
+    static func run() async -> String {
+        let host = Settings.host
+        let port = Settings.port
+        let started = Date()
+        do {
+            let (status, data) = try await ControlClient.shared.request("GET", host: host, port: port, path: "/health")
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            let text = "HTTP \(status) in \(ms) ms"
+            EventLog.shared.log(
+                "connection_test", http: status, result: status == 200 ? "ok" : "unexpected",
+                detail: "\(host):\(port) \(ms) ms \(String(decoding: data.prefix(120), as: UTF8.self))")
+            return status == 200 ? "Collegato: \(text)" : "Risposta inattesa: \(text)"
+        } catch {
+            EventLog.shared.log("connection_test", result: "failed", error: describe(error), detail: "\(host):\(port)")
+            let ns = error as NSError
+            if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled {
+                return "Rifiutato: l'impronta del server non corrisponde (vedi Registro)"
+            }
+            return "Errore: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"
+        }
+    }
+}
