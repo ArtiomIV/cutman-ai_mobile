@@ -10,16 +10,19 @@
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree, so the
 #    commit that is tested is exactly the local HEAD);
 # 2. over SSH, on the Mac: fast-forwards the working copy to that commit,
-#    `xcodegen generate`, `swift test` for every package, `xcodebuild test` on
-#    the simulator (unit + UI tests), and a build for a real device with
-#    signing disabled;
+#    `xcodegen generate`, `swift test` for every package, the simulator's
+#    photo library (test videos written with AVFoundation, added once with
+#    `simctl addmedia`, photo access granted), `xcodebuild test` on the
+#    simulator (unit + UI tests, PhotoKit tests included and required to
+#    pass, not skip), and a build for a real device with signing disabled;
 # 3. prints one summary line per step and exits non-zero if any step failed.
 #
 # Full logs, the .xcresult bundle and the exported screenshots stay on the Mac
 # under ~/dev/logs/mac-test/<run>/ (the summary prints the path).
 #
 # Environment overrides: CUTMAN_MAC_HOST (ssh target), CUTMAN_MAC_REMOTE (git
-# remote name), CUTMAN_SIM_DESTINATION (xcodebuild simulator destination).
+# remote name), CUTMAN_SIM_DESTINATION (xcodebuild simulator destination,
+# `platform=iOS Simulator,name=<device>,OS=<runtime version>`).
 set -euo pipefail
 
 mac_host="${CUTMAN_MAC_HOST:-artiomlessioivanov@192.168.1.12}"
@@ -213,9 +216,62 @@ for package in $packages; do
     record "swift test $package" "$step_rc" "$step_seconds" "${counts:-no test count found}"
 done
 
-# --- 4. app unit + UI tests on the simulator ---
+# --- 4. the simulator's photo library, for the PhotoKit tests ---
+# The videos are added ONCE per simulator: a marker in the simulator's data
+# folder keeps their manifest (erasing the simulator removes both). The
+# library is never emptied by the tests, so they match videos by name, size
+# and sha256 from the manifest, never by count.
+photo_fixtures=""
+photo_marker=""
+setup_photos() {
+    local name os udid
+    name="$(printf '%s' "$sim_destination" | sed -nE 's/.*name=([^,]+).*/\1/p')"
+    os="$(printf '%s' "$sim_destination" | sed -nE 's/.*OS=([^,]+).*/\1/p')"
+    # The device of that name on the runtime whose version is OS (JXA: every Mac has it).
+    udid="$(osascript -l JavaScript -e '
+function run(argv) {
+    var devices = JSON.parse(argv[0]).devices, runtimes = JSON.parse(argv[1]).runtimes;
+    for (var i = 0; i < runtimes.length; i++) {
+        if (runtimes[i].version !== argv[3]) continue;
+        var list = devices[runtimes[i].identifier] || [];
+        for (var j = 0; j < list.length; j++) {
+            if (list[j].name === argv[2] && list[j].isAvailable) return list[j].udid;
+        }
+    }
+    return "";
+}' "$(xcrun simctl list -j devices available)" "$(xcrun simctl list -j runtimes)" "$name" "$os")"
+    if [ -z "$udid" ]; then
+        echo "no available simulator '$name' with iOS $os"
+        return 1
+    fi
+    echo "simulator $name, iOS $os: $udid"
+    xcrun simctl bootstatus "$udid" -b || return 1
+    photo_marker="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/cutman-photo-fixtures.tsv"
+    if [ ! -s "$photo_marker" ]; then
+        local out="$run_dir/photo-fixtures"
+        swift scripts/make-test-videos.swift "$out" || return 1
+        local file
+        while IFS=$'\t' read -r file _ _; do
+            xcrun simctl addmedia "$udid" "$out/$file" || return 1
+        done <"$out/manifest.tsv"
+        cp "$out/manifest.tsv" "$photo_marker" || return 1
+        echo "added $(wc -l <"$photo_marker" | tr -d ' ') videos to the library"
+    else
+        echo "videos already in the library ($photo_marker)"
+    fi
+    xcrun simctl privacy "$udid" grant photos com.artiomivanov.cutmanai || return 1
+    photo_fixtures="$(awk -F '\t' 'NF == 3 { printf "%s%s:%s:%s", sep, $1, $2, $3; sep = ";" }' "$photo_marker")"
+    [ -n "$photo_fixtures" ] || return 1
+    echo "fixtures: $photo_fixtures"
+}
+step "simulator photo library" "$run_dir/photos.log" setup_photos
+record "simulator photo library" "$step_rc" "$step_seconds" "$(grep -cE ':[0-9]+:' <<<"${photo_fixtures//;/$'\n'}" || true) videos"
+
+# --- 5. app unit + UI tests on the simulator ---
+# xcodebuild passes TEST_RUNNER_<NAME> to the tests as <NAME>.
 result_bundle="$run_dir/test.xcresult"
 step "xcodebuild test (simulator)" "$run_dir/xcodebuild-test.log" \
+    env TEST_RUNNER_CUTMAN_PHOTO_FIXTURES="$photo_fixtures" \
     xcodebuild test \
     -project CutmanMobile.xcodeproj \
     -scheme CutmanMobile \
@@ -250,8 +306,14 @@ function run(argv) {
         --output-path "$run_dir/attachments" >"$run_dir/attachments.log" 2>&1 || true
 fi
 record "xcodebuild test" "$test_rc" "$test_seconds" "$counts"
+# The PhotoKit suite skips itself without fixtures: here it must have run.
+if grep -q '✔ Suite "PhotoKit library on the simulator" passed' "$run_dir/xcodebuild-test.log"; then
+    record "PhotoKit suite ran" 0 0 "passed on the simulator"
+else
+    record "PhotoKit suite ran" 1 0 "not run or not passed (see xcodebuild-test.log)"
+fi
 
-# --- 5. build for a real device, signing disabled ---
+# --- 6. build for a real device, signing disabled ---
 step "xcodebuild build (device)" "$run_dir/xcodebuild-device.log" \
     xcodebuild build \
     -project CutmanMobile.xcodeproj \
