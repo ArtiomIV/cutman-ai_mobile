@@ -1,0 +1,19 @@
+# Local docs (stay off GitHub, like in cutman-ai)
+CLAUDE.md
+STATUS.md
+LOG.md
+ARCHITETTURA.md
+
+# Xcode / SwiftPM
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+build/
+*.ipa
+*.dSYM.zip
+
+# macOS
+.DS_Store
