@@ -210,6 +210,7 @@ private struct NoTransport: PartTransport {
     func start(_ parts: [PartUpload], token: Secret) async {}
     func inFlight(uploadID: String) async -> Set<Int> { [] }
     func cancel(uploadID: String) async {}
+    func invalidate() async {}
 }
 
 private final class DataBox: @unchecked Sendable {

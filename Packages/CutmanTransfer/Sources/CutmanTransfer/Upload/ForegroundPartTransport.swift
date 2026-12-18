@@ -21,6 +21,7 @@ public actor ForegroundPartTransport: PartTransport {
     /// generation is still the one in `tasks` (after cancel + start of the
     /// same part, the old task's late end is ignored).
     private var generation: UInt64 = 0
+    private var invalidated = false
 
     private struct Key: Hashable {
         let uploadID: String
@@ -71,6 +72,7 @@ public actor ForegroundPartTransport: PartTransport {
     }
 
     public func start(_ parts: [PartUpload], token: Secret) {
+        guard !invalidated else { return }
         for part in parts {
             let key = Key(uploadID: part.uploadID, index: part.index)
             if let running = tasks[key] {
@@ -101,6 +103,21 @@ public actor ForegroundPartTransport: PartTransport {
         }
     }
 
+    public func invalidate() {
+        guard !invalidated else { return }
+        invalidated = true
+        sink = nil
+        for running in tasks.values { running.task.cancel() }
+        tasks = [:]
+        // Not `invalidateAndCancel()`: a part task already past its checks
+        // would then create its upload on an invalidated session, which
+        // raises an Objective-C exception. The tasks are cancelled instead;
+        // the session is invalidated when the transport goes (deinit).
+        session.getAllTasks { $0.forEach { $0.cancel() } }
+    }
+
+    public var isInvalidated: Bool { invalidated }
+
     private func finish(_ key: Key, generation: UInt64, event: PartEvent) async {
         // A cancelled part, or one replaced by a newer start, sends no event.
         guard tasks[key]?.generation == generation else { return }
@@ -130,6 +147,7 @@ public actor ForegroundPartTransport: PartTransport {
     /// over it is read and acted on; when the connection just ends, it is a
     /// network error and the queue sends the part again.
     private func send(_ part: PartUpload, token: Secret) async -> Result<PartReceived, PartFailure> {
+        guard !invalidated, !Task.isCancelled else { return .failure(.transport(.cancelled)) }
         guard let request = makeRequest(part, token: token) else { return .failure(.fileUnreadable) }
         let size = (try? FileManager.default.attributesOfItem(atPath: part.fileURL.path)[.size] as? Int64) ?? nil
         guard size == part.length else { return .failure(.fileUnreadable) }

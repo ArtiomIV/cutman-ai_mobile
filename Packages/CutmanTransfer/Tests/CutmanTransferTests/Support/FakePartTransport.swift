@@ -19,6 +19,8 @@ actor FakePartTransport: PartTransport {
     /// Every `start` call, in order: the indexes it carried.
     private(set) var startCalls: [[Int]] = []
     private(set) var cancelCalls: [String] = []
+    /// `invalidate()` was called (the runtime was shut down).
+    private(set) var invalidated = false
     /// The next `inFlight` opens `reached`, then waits for `release`.
     private var inFlightHold: (reached: Gate, release: Gate)?
 
@@ -51,6 +53,12 @@ actor FakePartTransport: PartTransport {
     func cancel(uploadID: String) {
         cancelCalls.append(uploadID)
         queued[uploadID] = nil
+    }
+
+    func invalidate() {
+        invalidated = true
+        queued = [:]
+        sink = nil
     }
 
     /// Every part queued now, sorted.

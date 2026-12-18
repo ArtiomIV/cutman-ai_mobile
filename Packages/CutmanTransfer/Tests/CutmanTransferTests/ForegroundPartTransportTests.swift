@@ -218,6 +218,26 @@ struct ForegroundPartTransportTests {
         #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
     }
 
+    @Test("invalidate (the pairing changed): parts in flight end silently, a later start sends nothing")
+    func invalidateStopsEverything() async throws {
+        let host = "regia-invalidate.test"
+        PartStubProtocol.register(host: host, status: 200, body: ContractFixtures.data("part_received"), delay: 0.3)
+        let transport = transport(host: host)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        await transport.start([try part(index: 1)], token: token)
+        await transport.invalidate()
+        #expect(await transport.isInvalidated)
+        #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
+        await transport.start([try part(index: 2)], token: token)
+        #expect(await transport.inFlight(uploadID: uploadID).isEmpty, "nothing starts after invalidate")
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(await sink.events.isEmpty, "no event reaches the old queue")
+        #expect(
+            !PartStubProtocol.requests(host: host).contains { $0.path.hasSuffix("/parts/2") },
+            "the part started after invalidate never reaches the regia")
+    }
+
     @Test("start twice for the same opening: one request; a newer opening's part replaces the old one")
     func startIsIdempotentPerEpoch() async throws {
         let host = "regia-epoch.test"

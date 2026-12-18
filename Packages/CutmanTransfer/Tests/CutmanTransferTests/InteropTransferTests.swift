@@ -435,6 +435,10 @@ private actor RecordingTransport: PartTransport {
     func cancel(uploadID: String) async {
         await inner.cancel(uploadID: uploadID)
     }
+
+    func invalidate() async {
+        await inner.invalidate()
+    }
 }
 
 /// Records each event, then hands it to the queue.

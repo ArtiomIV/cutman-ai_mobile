@@ -197,6 +197,8 @@ public actor TransferCoordinator: PartEventSink {
     private var preparingNow: Set<UUID> = []
     private var passRunning = false
     private var attached = false
+    /// Shut down: the pairing this queue worked for was replaced or removed.
+    private var isShutDown = false
 
     private struct PartKey: Hashable {
         let itemID: UUID
@@ -239,6 +241,19 @@ public actor TransferCoordinator: PartEventSink {
         try? staging.prepareRoot()
         await transport.attach(self)
     }
+
+    /// Ends this queue for good (its pairing was replaced or removed): the
+    /// transport is invalidated (nothing of it travels any more), scheduled
+    /// steps and late events do nothing, and no stop is written for an
+    /// answer that arrives afterwards. The items stay in the store as they
+    /// are, for the queue of the next pairing.
+    public func shutdown() async {
+        guard !isShutDown else { return }
+        isShutDown = true
+        await transport.invalidate()
+    }
+
+    public var isShutDownForGood: Bool { isShutDown }
 
     // MARK: - Lanes
 
@@ -360,6 +375,13 @@ public actor TransferCoordinator: PartEventSink {
     /// item is doing (e.g. an opening in flight) and runs right after it.
     @discardableResult
     public func cancel(_ id: UUID) async throws -> TransferItem {
+        try await cancelReporting(id).item
+    }
+
+    /// `cancel`, saying what the regia answered (the app tells the
+    /// videomaker, and keeps an upload the regia could not be told about to
+    /// cancel it there later).
+    public func cancelReporting(_ id: UUID) async throws -> CancelOutcome {
         cancelsWaiting[id, default: 0] += 1
         await enterLane(id)
         defer { leaveLane(id) }
@@ -369,22 +391,33 @@ public actor TransferCoordinator: PartEventSink {
             cancelsWaiting[id] = nil
         }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
-        guard !item.state.isFinal else { return item }
+        guard !item.state.isFinal else {
+            return CancelOutcome(item: item, regia: item.state == .delivered ? .alreadyDelivered : .nothingOpen)
+        }
+        var regia = RegiaCancel.nothingOpen
         if let uploadID = item.uploadID {
             await transport.cancel(uploadID: uploadID)
             do {
                 _ = try await server.cancelUpload(uploadID: uploadID)
+                regia = .cancelled
             } catch {
-                if case .api(let api) = error, api.code == .uploadClosed,
-                    let status = try? await server.uploadStatus(uploadID: uploadID), status.status == .delivered
-                {
-                    return try await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
-                }
-                if Self.isRevocation(error) {
+                if case .api(let api) = error, api.code == .uploadClosed {
+                    if let status = try? await server.uploadStatus(uploadID: uploadID), status.status == .delivered {
+                        let delivered = try await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
+                        return CancelOutcome(item: delivered, regia: .alreadyDelivered)
+                    }
+                    // Closed and not delivered: failed or cancelled there already.
+                    regia = .cancelled
+                } else if Self.isRevocation(error) {
                     revocationSeen(message: UploadRules.message(for: error))
+                    // The regia dropped this phone: nothing to tell it any more.
+                    regia = .cancelled
+                } else {
+                    // No network, the regia busy, or the upload not visible
+                    // (its evening is closed, 404): cancelled on the phone
+                    // anyway; the caller tells the regia later.
+                    regia = .notReached(uploadID: uploadID)
                 }
-                // Otherwise (no network…) cancel on the phone anyway; the
-                // regia's half upload stays until its operator cancels it.
             }
             tokens.remove(for: uploadID)
         }
@@ -394,7 +427,7 @@ public actor TransferCoordinator: PartEventSink {
         var patch = TransferPatch()
         patch.uploadID = .some(nil)
         patch.eventID = .some(nil)
-        return try await store.update(id, event: .cancel, patch)
+        return CancelOutcome(item: try await store.update(id, event: .cancel, patch), regia: regia)
     }
 
     /// «Riprova» on a stopped item: resume with the parts on the phone, or
@@ -462,6 +495,7 @@ public actor TransferCoordinator: PartEventSink {
     /// One item's error never holds the others back: it is skipped (its
     /// state already says what happened) and the pass goes on.
     public func retryWaiting() async throws {
+        guard !isShutDown else { return }
         eventID = nil
         for item in try await store.items(in: [.stopped]) where item.stopReason?.clearsByItself == true {
             if item.stopReason == .regiaDiskFull, let wait = diskFullWaits[item.id], scheduler.uptime < wait.due {
@@ -486,6 +520,7 @@ public actor TransferCoordinator: PartEventSink {
     /// folders and upload tokens left by items that no longer hold them are
     /// deleted.
     public func resumeAfterLaunch() async throws {
+        guard !isShutDown else { return }
         for listed in try await store.items(in: [.preparing]) where !preparingNow.contains(listed.id) {
             await enterLane(listed.id)
             if let item = try? await store.item(listed.id), item.state == .preparing, !preparingNow.contains(item.id) {
@@ -512,6 +547,7 @@ public actor TransferCoordinator: PartEventSink {
     /// Asks the regia again about an item «in invio» (e.g. when the app comes
     /// back to the foreground). Schedules the check and returns.
     public func refresh(_ id: UUID) async {
+        guard !isShutDown else { return }
         requestPoll(id)
     }
 
@@ -521,7 +557,7 @@ public actor TransferCoordinator: PartEventSink {
     /// a call while a pass runs returns at once.
     /// `source` gives the bytes of an item (nil: not readable now).
     public func runOnce(source: @Sendable (TransferItem) -> (any ChunkSource)?) async throws {
-        guard !passRunning else { return }
+        guard !passRunning, !isShutDown else { return }
         passRunning = true
         defer { passRunning = false }
         for item in try await store.items(in: [.toPrepare]) {
@@ -676,6 +712,7 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     private func openStep(_ id: UUID) async {
+        guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
         openScheduled.remove(id)
@@ -744,6 +781,7 @@ public actor TransferCoordinator: PartEventSink {
     // MARK: - Transport events
 
     public func handle(_ event: PartEvent) async {
+        guard !isShutDown else { return }
         let id = event.itemID
         await enterLane(id)
         defer { leaveLane(id) }
@@ -842,6 +880,7 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     private func resendStep(_ key: PartKey, epoch: Int) async {
+        guard !isShutDown else { return }
         let id = key.itemID
         await enterLane(id)
         defer { leaveLane(id) }
@@ -881,6 +920,7 @@ public actor TransferCoordinator: PartEventSink {
     /// or still verifying (another check after `statusPollInterval`, within
     /// the budget).
     private func pollStep(_ id: UUID) async {
+        guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
         pollScheduled.remove(id)
@@ -1055,6 +1095,7 @@ public actor TransferCoordinator: PartEventSink {
     /// for the next pass, which copies the video again and opens a new upload.
     /// Still full: the item stops again and waits the next delay.
     private func diskFullStep(_ id: UUID, ticket: Int) async {
+        guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
         guard diskFullWaits[id]?.ticket == ticket else { return }
@@ -1076,6 +1117,9 @@ public actor TransferCoordinator: PartEventSink {
         _ id: UUID, _ reason: StopReason, message: String? = nil, cleanup: Bool = false, forgetUpload: Bool = false,
         patch base: TransferPatch = TransferPatch(), ifUploadID: String? = nil
     ) async throws -> TransferItem {
+        // Shut down: an answer that arrives now (a call the closed session
+        // refused) says nothing about the item.
+        if isShutDown, let current = try await store.item(id) { return current }
         var patch = base
         patch.stopMessage = message
         if cleanup {
@@ -1129,6 +1173,7 @@ public actor TransferCoordinator: PartEventSink {
     /// scheduled sweep (each in its own lane).
     @discardableResult
     private func revoked(_ id: UUID, message: String?) async throws -> TransferItem {
+        if isShutDown, let current = try await store.item(id) { return current }
         revocationSeen(message: message)
         if let item = try await store.item(id), let uploadID = item.uploadID {
             await transport.cancel(uploadID: uploadID)
@@ -1154,6 +1199,7 @@ public actor TransferCoordinator: PartEventSink {
 
     private func stopAllForPairing(message: String?) async {
         revocationSweepScheduled = false
+        guard !isShutDown else { return }
         guard let listed = try? await store.items(in: [.toPrepare, .queued, .sending, .stopped]) else { return }
         for entry in listed where !preparingNow.contains(entry.id) {
             await enterLane(entry.id)
@@ -1214,5 +1260,29 @@ public actor TransferCoordinator: PartEventSink {
         case PreparationError.writeFailed, PreparationError.writerClosed: return .phoneStorageError
         default: return .originalUnavailable
         }
+    }
+}
+
+/// What the regia was told when an item was cancelled.
+public enum RegiaCancel: Sendable, Equatable {
+    /// The item had no upload open on the regia.
+    case nothingOpen
+    /// The regia cancelled it (or had already closed it).
+    case cancelled
+    /// The regia had it all already: the item ends «consegnato».
+    case alreadyDelivered
+    /// The regia could not be told (no network, busy, the upload's evening
+    /// closed): cancelled on the phone only.
+    case notReached(uploadID: String)
+}
+
+/// A cancelled item and what the regia said.
+public struct CancelOutcome: Sendable, Equatable {
+    public let item: TransferItem
+    public let regia: RegiaCancel
+
+    public init(item: TransferItem, regia: RegiaCancel) {
+        self.item = item
+        self.regia = regia
     }
 }

@@ -100,4 +100,7 @@ public protocol PartTransport: Sendable {
     func inFlight(uploadID: String) async -> Set<Int>
     /// Cancels every part of `uploadID` still queued (no event follows).
     func cancel(uploadID: String) async
+    /// Ends the transport for good (its pairing is gone): every part is
+    /// cancelled, no event follows, and `start` does nothing any more.
+    func invalidate() async
 }
