@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Full check of the iPhone app on the Mac, with one command from Windows (Git Bash):
 #
-#   scripts/mac-test.sh
+#   scripts/mac-test.sh                 # clean build (default)
+#   scripts/mac-test.sh --incremental   # reuse DerivedData and .build (faster,
+#                                       # but warnings of unchanged files are
+#                                       # not printed again, so the warning
+#                                       # check is only trustworthy when clean)
 #
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree, so the
 #    commit that is tested is exactly the local HEAD);
@@ -29,6 +33,18 @@ die() {
     exit 2
 }
 
+build_mode="clean"
+for arg in "$@"; do
+    case "$arg" in
+        --incremental) build_mode="incremental" ;;
+        -h | --help)
+            sed -n '2,/^set -euo/p' "$0" | sed '$d'
+            exit 0
+            ;;
+        *) die "unknown argument: $arg (see --help)" ;;
+    esac
+done
+
 repo_root="$(git rev-parse --show-toplevel)" || die "not inside a git repository"
 cd "$repo_root"
 
@@ -44,17 +60,18 @@ sha="$(git rev-parse HEAD)"
 echo "mac-test: pushing $branch ($(git rev-parse --short HEAD)) to $mac_remote"
 git push --quiet "$mac_remote" "$branch"
 
-echo "mac-test: running on $mac_host"
+echo "mac-test: running on $mac_host ($build_mode build)"
 # The remote script gets its inputs as positional arguments; they are plain
 # words (branch name checked above, hex sha, destination quoted with printf %q).
 set +e
 ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$mac_host" \
-    "bash -s -- $(printf '%q ' "$branch" "$sha" "$sim_destination")" <<'REMOTE'
+    "bash -s -- $(printf '%q ' "$branch" "$sha" "$sim_destination" "$build_mode")" <<'REMOTE'
 set -uo pipefail
 
 branch="$1"
 sha="$2"
 sim_destination="$3"
+build_mode="$4"
 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 repo="$HOME/dev/cutman-ai_mobile"
@@ -156,12 +173,20 @@ sync_repo() {
     echo "at $head"
 }
 step "sync $branch" "$run_dir/sync.log" sync_repo
-record "sync" "$step_rc" "$step_seconds" "${sha:0:12}"
+record "sync" "$step_rc" "$step_seconds" "${sha:0:12}, $build_mode build"
 if [ "$step_rc" -ne 0 ]; then
     printf '\n%s' "$summary"
     exit 1
 fi
 cd "$repo"
+
+# --- clean build: no cached objects, so every warning is printed again ---
+if [ "$build_mode" = "clean" ]; then
+    rm -rf "$derived_data"
+    for package in $packages; do
+        rm -rf "Packages/$package/.build"
+    done
+fi
 
 # --- 2. generate the Xcode project ---
 step "xcodegen generate" "$run_dir/xcodegen.log" "$xcodegen" generate --spec project.yml
