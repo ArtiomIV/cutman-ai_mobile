@@ -51,3 +51,23 @@ public struct PartPlan: Sendable, Hashable {
         (0..<partCount).compactMap { range(ofPart: $0) }
     }
 }
+
+extension PartPlan {
+    /// The part sizes the server accepts in `POST /uploads`: 8 MiB to 256 MiB
+    /// (openapi.json `UploadCreate.part_size`). A file smaller than 8 MiB
+    /// still declares at least 8 MiB and travels as one short part.
+    public static let contractPartSizes: ClosedRange<Int64> = (8 * 1024 * 1024)...(256 * 1024 * 1024)
+
+    /// The largest file the server accepts: 20 GB (PROTOCOL.md § 8, `413 file_too_large`).
+    public static let contractMaxFileSize: Int64 = 20_000_000_000
+
+    /// Whether `POST /uploads` would accept this plan's sizes.
+    public var fitsContract: Bool {
+        Self.contractPartSizes.contains(partSize) && fileSize <= Self.contractMaxFileSize
+    }
+
+    /// Length of the part at zero-based `index`, or `nil` outside `0..<partCount`.
+    public func length(ofPart index: Int) -> Int64? {
+        range(ofPart: index).map { $0.upperBound - $0.lowerBound }
+    }
+}

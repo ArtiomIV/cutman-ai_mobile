@@ -1,5 +1,5 @@
 // swift-tools-version:6.0
-// Saved queue (SwiftData), file parts, background URLSession (ARCHITETTURA § 5).
+// Saved queue (SwiftData), file parts, uploads to the regia (ARCHITETTURA § 5).
 import PackageDescription
 
 let package = Package(
@@ -8,8 +8,11 @@ let package = Package(
     products: [
         .library(name: "CutmanTransfer", targets: ["CutmanTransfer"])
     ],
+    dependencies: [
+        .package(path: "../CutmanProtocol")
+    ],
     targets: [
-        .target(name: "CutmanTransfer"),
+        .target(name: "CutmanTransfer", dependencies: ["CutmanProtocol"]),
         .testTarget(name: "CutmanTransferTests", dependencies: ["CutmanTransfer"]),
     ]
 )

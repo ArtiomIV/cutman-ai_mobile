@@ -2,8 +2,6 @@ import Testing
 
 @testable import CutmanTransfer
 
-private let mib: Int64 = 1024 * 1024
-
 /// (file size, part size) pairs for the coverage test.
 private let coverageCases: [(Int64, Int64)] = [
     (1, 1), (7, 3), (100, 30), (128, 64), (2_000_000_000, 64 * mib), (5_000_000_123, 64 * mib),
