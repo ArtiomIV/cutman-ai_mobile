@@ -933,6 +933,33 @@ struct TransferCoordinatorTests {
         #expect(await env.regia.assembled(moved) == data)
     }
 
+    @Test("a late answer about an old upload: the poll goes on with the new one (whose own poll it held back)")
+    func lateStatusThenPollTheNewUpload() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let old = try #require(try await coordinator.send(ready.id).uploadID)
+        await env.regia.cancelFromRegia(old)
+        await env.regia.set(verifyingPolls: 1)
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(statusHold: hold)
+        let poll = Task { await coordinator.refresh(ready.id) }
+        await hold.reached.wait()
+        await transport.fail(old, 0, with: .api(ContractFixtures.error(.uploadNotFound)))
+        let moved = try #require(try await item(coordinator, ready.id).uploadID)
+        // Every part of the new upload arrives while the old poll is held:
+        // the new upload's own status check is skipped (one poll per item).
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .sending)
+
+        hold.release.open()
+        await poll.value
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .delivered && now.uploadID == moved)
+        #expect(await env.regia.assembled(moved) == data)
+    }
+
     @Test("a bound item whose POST /uploads answers event_changed: «serata cambiata», no POST in the new evening")
     func boundItemOpenAnswersEventChanged() async throws {
         let env = TestEnvironment()

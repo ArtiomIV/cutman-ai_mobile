@@ -617,26 +617,44 @@ public actor TransferCoordinator: PartEventSink {
             }
             switch status.status {
             // Every change below holds only while the item still has this
-            // upload: a late answer about an upload it left changes nothing.
+            // upload: a late answer about an upload it left changes nothing,
+            // and the poll goes on with the upload the item holds now (its
+            // own poll was skipped while this one was running).
             case .delivered:
-                _ = try? await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
+                if (try? await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)) == nil,
+                    await movedOn(id, from: uploadID)
+                {
+                    continue
+                }
                 return
             case .failed:
                 tokens.remove(for: uploadID)
                 await transport.cancel(uploadID: uploadID)
                 let message = status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." }
-                _ = try? await stop(
-                    id, .uploadFailed, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+                if (try? await stop(
+                    id, .uploadFailed, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)) == nil,
+                    await movedOn(id, from: uploadID)
+                {
+                    continue
+                }
                 return
             case .cancelled:
                 tokens.remove(for: uploadID)
                 await transport.cancel(uploadID: uploadID)
-                _ = try? await stop(id, .cancelledByRegia, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+                if (try? await stop(
+                    id, .cancelledByRegia, cleanup: true, forgetUpload: true, ifUploadID: uploadID)) == nil,
+                    await movedOn(id, from: uploadID)
+                {
+                    continue
+                }
                 return
             case .verifying, .receiving:
                 var patch = TransferPatch()
                 patch.confirm = status.receivedParts
-                guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else { return }
+                guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else {
+                    if await movedOn(id, from: uploadID) { continue }
+                    return
+                }
                 for index in status.receivedParts {
                     staging.removePart(for: id, index: index)
                 }
@@ -653,6 +671,14 @@ public actor TransferCoordinator: PartEventSink {
                 await sleeper.sleep(for: configuration.statusPollInterval)
             }
         }
+    }
+
+    /// True when the item is «in invio» with an upload other than `uploadID`.
+    private func movedOn(_ id: UUID, from uploadID: String) async -> Bool {
+        guard let now = try? await store.item(id), now.state == .sending, let current = now.uploadID else {
+            return false
+        }
+        return current != uploadID
     }
 
     private func statusFailed(_ item: TransferItem, error: MobileAPIError) async {
