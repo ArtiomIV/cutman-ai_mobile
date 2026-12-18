@@ -1,0 +1,4 @@
+{
+  "code": "session_expired",
+  "message": "La sessione è scaduta: l'app ne apre una nuova da sola."
+}

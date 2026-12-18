@@ -10,6 +10,13 @@ let package = Package(
     ],
     targets: [
         .target(name: "CutmanProtocol"),
-        .testTarget(name: "CutmanProtocolTests", dependencies: ["CutmanProtocol"]),
+        .testTarget(
+            name: "CutmanProtocolTests",
+            dependencies: ["CutmanProtocol"],
+            // Resources/Contract = copy of the server's contract
+            // (scripts/sync-contract.sh); Resources/Pinning = self-signed test
+            // certificates and their expected pins.
+            resources: [.copy("Resources")]
+        ),
     ]
 )

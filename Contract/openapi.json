@@ -1,0 +1,1540 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CutManAI Mobile",
+    "summary": "The API the videomakers' phones use to send videos to the regia.",
+    "version": "1"
+  },
+  "servers": [
+    {
+      "url": "https://{host}:8711",
+      "variables": {
+        "host": {
+          "default": "192.168.1.10"
+        }
+      }
+    }
+  ],
+  "paths": {
+    "/m/v1/health": {
+      "get": {
+        "summary": "Is this a CutManAI regia, and which protocol does it speak",
+        "operationId": "health_m_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Always, no authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/pairing": {
+      "post": {
+        "summary": "Ask to be paired (authorised by the QR's one-time code)",
+        "operationId": "start_pairing_m_v1_pairing_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Waiting for «Accetta» on the regia.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingStarted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Codes: pairing_invalid, pairing_closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/pairing/{pairing_id}": {
+      "get": {
+        "summary": "Poll a pairing request (the pairing_id is the credential)",
+        "operationId": "pairing_status_m_v1_pairing__pairing_id__get",
+        "parameters": [
+          {
+            "name": "pairing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$",
+              "description": "From POST /pairing (22 characters).",
+              "title": "Pairing Id"
+            },
+            "description": "From POST /pairing (22 characters)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state of the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingStatusOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Codes: pairing_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/session/challenge": {
+      "post": {
+        "summary": "Get a nonce to sign (valid 60 seconds)",
+        "operationId": "session_challenge_m_v1_session_challenge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sign it within 60 seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: device_unknown, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/session": {
+      "post": {
+        "summary": "Send the signed nonce, get a session token",
+        "operationId": "open_session_m_v1_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The session (at most 16 hours).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: device_unknown, device_revoked, challenge_expired, signature_invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/me": {
+      "get": {
+        "summary": "This phone, its label and the evening open on the regia",
+        "operationId": "me_m_v1_me_get",
+        "responses": {
+          "200": {
+            "description": "Who the phone is for the regia now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ]
+      }
+    },
+    "/m/v1/uploads": {
+      "post": {
+        "summary": "Open (or resume) the upload of one recording",
+        "operationId": "open_upload_m_v1_uploads_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "A new upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOpened"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Same device and recording_id as an earlier upload: resumed (new upload_token, received_parts filled) or already delivered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOpened"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Codes: not_assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: no_event_open, event_changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Codes: file_too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Codes: format_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Codes: disk_full",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ]
+      }
+    },
+    "/m/v1/uploads/{upload_id}/parts/{n}": {
+      "put": {
+        "summary": "Send part n (0-based) as raw bytes",
+        "operationId": "put_part_m_v1_uploads__upload_id__parts__n__put",
+        "security": [
+          {
+            "UploadToken": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$",
+              "description": "From POST /uploads (22 characters).",
+              "title": "Upload Id"
+            },
+            "description": "From POST /uploads (22 characters)."
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 99999,
+              "minimum": 0,
+              "description": "0-based part index.",
+              "title": "N"
+            },
+            "description": "0-based part index."
+          },
+          {
+            "name": "X-Part-SHA256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of this part's bytes, lowercase hex.",
+              "title": "X-Part-Sha256"
+            },
+            "description": "SHA-256 of this part's bytes, lowercase hex."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified and stored (or already there: body discarded).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartReceived"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Codes: upload_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: upload_closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: checksum_mismatch, part_out_of_range, part_size_mismatch, validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Codes: disk_full",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The part's bytes. Content-Length must equal the part's expected length (part_size, the last part may be shorter; at most 268435456).",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/m/v1/uploads/{upload_id}": {
+      "get": {
+        "summary": "State of an upload and the parts already verified",
+        "operationId": "upload_status_m_v1_uploads__upload_id__get",
+        "security": [
+          {
+            "UploadToken": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$",
+              "description": "From POST /uploads (22 characters).",
+              "title": "Upload Id"
+            },
+            "description": "From POST /uploads (22 characters)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadStatusOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Codes: upload_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Cancel an upload",
+        "operationId": "cancel_upload_m_v1_uploads__upload_id__delete",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$",
+              "description": "From POST /uploads (22 characters).",
+              "title": "Upload Id"
+            },
+            "description": "From POST /uploads (22 characters)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled (also when it already was).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadCancelled"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Codes: upload_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: upload_closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Codes: validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ChallengeOut": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Challenge Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "nonce": {
+            "type": "string",
+            "maxLength": 44,
+            "minLength": 44,
+            "title": "Nonce",
+            "description": "32 random bytes, standard base64 with padding (44 characters)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "nonce",
+          "expires_at"
+        ],
+        "title": "ChallengeOut",
+        "description": "POST /session/challenge: the nonce to sign, valid 60 seconds."
+      },
+      "ChallengeRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Device Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "device_id"
+        ],
+        "title": "ChallengeRequest",
+        "description": "POST /session/challenge."
+      },
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z_]*$",
+            "title": "Code",
+            "description": "Fixed machine code (see PROTOCOL.md). Treat an unknown code like the generic error of its HTTP status: the server may add codes."
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Message",
+            "description": "Italian sentence for the videomaker. Never parse it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorBody",
+        "description": "The body of every non-2xx answer of `/m/v1`."
+      },
+      "EventRef": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Event Id",
+            "description": "Opaque id of the evening open on the regia (from GET /me)."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "name"
+        ],
+        "title": "EventRef"
+      },
+      "HealthOut": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "const": "cutman",
+            "title": "Service"
+          },
+          "protocol_versions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Protocol Versions"
+          },
+          "server_version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Server Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "service",
+          "protocol_versions",
+          "server_version"
+        ],
+        "title": "HealthOut",
+        "description": "GET /health: is this a CutManAI regia, which protocol does it speak."
+      },
+      "MeOut": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Device Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "device_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Device Name"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1,
+                "description": "The phone's label in the evening, e.g. CAM2."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "null when the phone is not in the evening."
+          },
+          "assigned": {
+            "type": "boolean",
+            "title": "Assigned",
+            "description": "True when the phone is in the open evening."
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when no evening is open on the regia."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "device_id",
+          "device_name",
+          "label",
+          "assigned",
+          "event"
+        ],
+        "title": "MeOut",
+        "description": "GET /me: who this phone is for the regia, and the evening open now."
+      },
+      "PairingRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Code",
+            "description": "The one-time code from the QR (`code=`)."
+          },
+          "device_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Device Name",
+            "description": "The phone's name as the videomaker sees it (e.g. «iPhone di Marco»)."
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 4,
+            "title": "Public Key",
+            "description": "The phone's P-256 public key: DER SubjectPublicKeyInfo (91 bytes), standard base64 with padding."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          },
+          "os_version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Os Version",
+            "description": "Free text, no control characters."
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "App Version",
+            "description": "Free text, no control characters."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "device_name",
+          "public_key",
+          "platform",
+          "os_version",
+          "app_version"
+        ],
+        "title": "PairingRequest",
+        "description": "POST /pairing: the phone asks to be paired, with the QR's code."
+      },
+      "PairingStarted": {
+        "properties": {
+          "pairing_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Pairing Id",
+            "description": "Secret handle of this request: whoever holds it can poll it."
+          },
+          "match_code": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "title": "Match Code",
+            "description": "4 digits the phone shows; the regia shows the same before accepting."
+          },
+          "status": {
+            "type": "string",
+            "const": "pending",
+            "title": "Status"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pairing_id",
+          "match_code",
+          "status",
+          "expires_at"
+        ],
+        "title": "PairingStarted",
+        "description": "POST /pairing, 202: the request waits for the regia's «Accetta»."
+      },
+      "PairingStatusOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected",
+              "expired"
+            ],
+            "title": "Status"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 22,
+                "minLength": 22,
+                "pattern": "^[A-Za-z0-9_-]{22}$",
+                "description": "128 random bits, base64url without padding (22 characters)."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id",
+            "description": "Set only when `accepted`, otherwise null."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1,
+                "description": "The phone's label in the evening, e.g. CAM2."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "Only when `accepted`, and even then null if the regia gave no label yet."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "device_id",
+          "label"
+        ],
+        "title": "PairingStatusOut",
+        "description": "GET /pairing/{pairing_id}."
+      },
+      "PartReceived": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Upload Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Part"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "receiving",
+              "verifying",
+              "delivered",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "received_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Received Count"
+          },
+          "part_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Part Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id",
+          "part",
+          "status",
+          "received_count",
+          "part_count"
+        ],
+        "title": "PartReceived",
+        "description": "PUT /uploads/{upload_id}/parts/{n}: the part is verified and stored."
+      },
+      "SessionOut": {
+        "properties": {
+          "session_token": {
+            "type": "string",
+            "maxLength": 43,
+            "minLength": 43,
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Session Token",
+            "description": "256 random bits, base64url without padding (43 characters)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_token",
+          "expires_at"
+        ],
+        "title": "SessionOut",
+        "description": "POST /session: the session token (at most 16 hours)."
+      },
+      "SessionRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Device Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "challenge_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Challenge Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 96,
+            "minLength": 12,
+            "title": "Signature",
+            "description": "DER ECDSA P-256/SHA-256 signature, standard base64 with padding."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "device_id",
+          "challenge_id",
+          "signature"
+        ],
+        "title": "SessionRequest",
+        "description": "POST /session: the signed challenge."
+      },
+      "UploadCancelled": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Upload Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "status": {
+            "type": "string",
+            "const": "cancelled",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id",
+          "status"
+        ],
+        "title": "UploadCancelled",
+        "description": "DELETE /uploads/{upload_id}."
+      },
+      "UploadCreate": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Event Id",
+            "description": "Opaque id of the evening open on the regia (from GET /me)."
+          },
+          "recording_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Recording Id",
+            "description": "The phone's stable id of the recording (e.g. the PHAsset localIdentifier). Same recording, same id: it is what makes a re-send a resume, not a copy."
+          },
+          "original_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Original Name",
+            "description": "The file's original name (e.g. IMG_0412.MOV). Only a hint: the server picks the final name and never uses this as a path."
+          },
+          "size": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Size",
+            "description": "The file's size in bytes."
+          },
+          "sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "description": "SHA-256 of the whole file."
+          },
+          "part_size": {
+            "type": "integer",
+            "maximum": 268435456.0,
+            "minimum": 8388608.0,
+            "title": "Part Size",
+            "description": "Bytes per part, 8 MiB to 256 MiB. Every part but the last has this size."
+          },
+          "part_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Part Count",
+            "description": "Must equal ceil(size / part_size)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "recording_id",
+          "original_name",
+          "size",
+          "sha256",
+          "part_size",
+          "part_count"
+        ],
+        "title": "UploadCreate",
+        "description": "POST /uploads: opens (or resumes) the upload of one recording."
+      },
+      "UploadOpened": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Upload Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "upload_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 43,
+                "minLength": 43,
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "description": "256 random bits, base64url without padding (43 characters)."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Token",
+            "description": "Capability for THIS upload only (Bearer for its parts). A fresh one on every open or resume; null when `delivered`."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "receiving",
+              "verifying",
+              "delivered"
+            ],
+            "title": "Status"
+          },
+          "part_size": {
+            "type": "integer",
+            "maximum": 268435456.0,
+            "minimum": 8388608.0,
+            "title": "Part Size",
+            "description": "The upload's part size: on a resume, the ORIGINAL one. Use this."
+          },
+          "part_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Part Count"
+          },
+          "received_parts": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "title": "Received Parts",
+            "description": "0-based indexes of the parts already verified, ascending."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id",
+          "upload_token",
+          "status",
+          "part_size",
+          "part_count",
+          "received_parts"
+        ],
+        "title": "UploadOpened",
+        "description": "POST /uploads: 201 for a new upload, 200 for a resume or a recording\nalready delivered."
+      },
+      "UploadStatusOut": {
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Upload Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "receiving",
+              "verifying",
+              "delivered",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "part_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Part Count"
+          },
+          "received_parts": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "title": "Received Parts"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z_]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "When `failed`: the error code of the cause (e.g. checksum_mismatch)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload_id",
+          "status",
+          "part_count",
+          "received_parts",
+          "reason"
+        ],
+        "title": "UploadStatusOut",
+        "description": "GET /uploads/{upload_id}."
+      }
+    },
+    "securitySchemes": {
+      "SessionToken": {
+        "type": "http",
+        "description": "`Authorization: Bearer <session_token>` (POST /session).",
+        "scheme": "bearer"
+      },
+      "UploadToken": {
+        "type": "http",
+        "description": "`Authorization: Bearer <upload_token>` (POST /uploads): this upload only.",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

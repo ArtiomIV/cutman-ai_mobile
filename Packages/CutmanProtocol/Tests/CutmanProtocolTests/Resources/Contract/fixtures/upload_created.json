@@ -1,0 +1,8 @@
+{
+  "upload_id": "3uLvTqFU_bQV6zczkl_1EQ",
+  "upload_token": "example-upload-token-0000000000000000000000",
+  "status": "receiving",
+  "part_size": 67108864,
+  "part_count": 28,
+  "received_parts": []
+}

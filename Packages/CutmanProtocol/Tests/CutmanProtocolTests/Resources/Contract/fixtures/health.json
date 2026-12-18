@@ -1,0 +1,7 @@
+{
+  "service": "cutman",
+  "protocol_versions": [
+    1
+  ],
+  "server_version": "3.0.0"
+}
