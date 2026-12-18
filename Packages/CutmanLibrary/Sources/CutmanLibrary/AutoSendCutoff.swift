@@ -4,7 +4,8 @@ import Foundation
 /// after the switch was turned on leave the phone by themselves. Personal
 /// videos already in the library never do.
 ///
-/// Placeholder of the skeleton (T16.11): PhotoKit arrives with T16.14.
+/// `NewVideoWatcher` applies it to the library; `AutoSendFilter` is the pure
+/// part (tested without PhotoKit).
 public struct AutoSendCutoff: Sendable, Hashable {
     /// When the operator turned automatic sending on.
     public let enabledAt: Date
