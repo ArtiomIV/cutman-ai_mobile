@@ -48,6 +48,11 @@ public actor TransferStore: ModelActor {
 
     /// The container of the queue: on disk at `url`, or in memory (tests,
     /// previews) when `url` is `nil`.
+    ///
+    /// One at a time in the process: Core Data builds a shared per-entity
+    /// cache while it creates the tables, without a lock, and two containers
+    /// created at once crashed in it (`_generateTriggerSQL`, seen in the
+    /// parallel tests: SIGSEGV / SIGABRT in `-[__NSDictionaryM setObject:forKey:]`).
     public static func makeContainer(url: URL?) throws -> ModelContainer {
         let configuration =
             if let url {
@@ -55,8 +60,12 @@ public actor TransferStore: ModelActor {
             } else {
                 ModelConfiguration(isStoredInMemoryOnly: true)
             }
-        return try ModelContainer(for: TransferRecord.self, configurations: configuration)
+        return try containerCreation.withLock {
+            try ModelContainer(for: TransferRecord.self, configurations: configuration)
+        }
     }
+
+    private static let containerCreation = NSLock()
 
     // MARK: - Reading
 

@@ -863,6 +863,7 @@ public actor TransferCoordinator: PartEventSink {
             await statusFailed(item, uploadID: uploadID, error: error)
             return
         }
+        let afterClosed = closedSeen.remove(id) != nil
         switch status.status {
         case .delivered:
             pollBudget[id] = nil
@@ -891,7 +892,7 @@ public actor TransferCoordinator: PartEventSink {
             }
             if status.status == .receiving && !updated.missingParts.isEmpty {
                 pollBudget[id] = nil
-                if closedSeen.remove(id) != nil {
+                if afterClosed {
                     let rechecks = (closedRechecks[id] ?? 0) + 1
                     guard rechecks <= configuration.maxClosedRechecks else {
                         // A part says closed, the status says receiving, again

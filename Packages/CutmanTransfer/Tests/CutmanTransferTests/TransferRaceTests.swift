@@ -11,8 +11,9 @@ private let raceFileSize = Int(20 * mib) + 4321
 /// item, an epoch per opening and bounded reopenings. The first thirteen
 /// failed on the queue of 0dd051b (`nullTokenIsBounded` never ended there);
 /// the reopen timing, `upload_closed` and stale-pass tests came with 89fac36's
-/// review. No test sleeps: they wait on gates, on the coordinator's lane and
-/// cancel counters, and on the manual scheduler.
+/// review. No fixed sleeps: they wait on gates, on the manual scheduler, and
+/// (`waitUntil`, polling every millisecond under the suite's time limit) on
+/// the coordinator's lane and cancel counters.
 @Suite("Queue: races and bounded loops", .timeLimit(.minutes(1)))
 struct TransferRaceTests {
     private func prepared(
@@ -342,6 +343,34 @@ struct TransferRaceTests {
         #expect(try await item(coordinator, ready.id).state == .sending)
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
+    @Test("a lost upload found by a status check: reopened by its scheduled step, no pass opens it earlier")
+    func lostAtStatusCheckWaitsForItsTime() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: raceFileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let lost = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.dropEverything()
+        await env.regia.drop(lost)  // the next GET /uploads/{id} answers upload_not_found
+        await coordinator.refresh(ready.id)
+        #expect(await env.scheduler.runNext())
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .queued && now.uploadID == nil)
+        #expect(env.scheduler.pendingSteps == 1, "its opening is scheduled")
+        try await coordinator.runOnce(source: { _ in nil })
+        #expect(try await coordinator.send(ready.id).state == .queued)
+        try await coordinator.retryWaiting()
+        #expect(await env.regia.openCalls.count == 1, "nobody opened it before its time")
+        await env.settle()
+        #expect(env.scheduler.waits == [env.configuration.retryDelay])
+        #expect(await env.regia.openCalls.count == 2, "its scheduled step opened it")
+        let reopened = try #require(try await item(coordinator, ready.id).uploadID)
+        #expect(reopened != lost)
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(reopened) == data)
     }
 
     @Test("parts answered upload_closed while the status says receiving, again and again: a wait, not a loop")
