@@ -107,7 +107,8 @@ struct TransferStateTests {
         // Every stop reason, pinned: a rename would strand stored items.
         let pinned: [StopReason: String] = [
             .noEventOpen: "no_event_open", .notAssigned: "not_assigned", .regiaUnreachable: "regia_unreachable",
-            .regiaNotReady: "regia_not_ready", .eventChanged: "event_changed", .phoneSpaceLow: "phone_space_low",
+            .regiaNotReady: "regia_not_ready", .eventChanged: "event_changed",
+            .keychainUnavailable: "keychain_unavailable", .phoneSpaceLow: "phone_space_low",
             .originalInICloud: "original_in_icloud", .originalUnavailable: "original_unavailable",
             .phoneStorageError: "phone_storage_error", .fileTooLarge: "file_too_large",
             .formatNotAllowed: "format_not_allowed", .regiaDiskFull: "regia_disk_full", .uploadFailed: "upload_failed",
@@ -134,7 +135,7 @@ struct TransferStateTests {
     @Test("only waits on the regia clear by themselves")
     func waits() {
         #expect(Set(StopReason.allCases.filter(\.clearsByItself)) == [
-            .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged,
+            .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable,
         ])
         #expect(StopReason.allCases.filter { $0.clearsByItself && $0.needsNewParts }.isEmpty)
     }

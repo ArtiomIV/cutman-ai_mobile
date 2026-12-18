@@ -92,6 +92,8 @@ actor EventCollector: PartEventSink {
 
 @Suite("Foreground part transport (pinned URLSession, not tried on the real server)")
 struct ForegroundPartTransportTests {
+    static let itemID = UUID()
+
     let folder = TemporaryFolder()
     let uploadID = "3uLvTqFU_bQV6zczkl_1EQ"
     let token = Secret("example-upload-token-resumed-00000000000000")
@@ -106,7 +108,9 @@ struct ForegroundPartTransportTests {
         let data = testBytes(count: length, seed: UInt64(index))
         let url = folder.url.appendingPathComponent(String(format: "part-%05d", index))
         try data.write(to: url)
-        return PartUpload(uploadID: uploadID, index: index, fileURL: url, length: Int64(length), sha256: sha256Hex(data))
+        return PartUpload(
+            itemID: Self.itemID, epoch: 1, uploadID: uploadID, index: index, fileURL: url, length: Int64(length),
+            sha256: sha256Hex(data))
     }
 
     @Test("the request: PUT, raw bytes, the part's hash and length, the upload token")
@@ -120,7 +124,9 @@ struct ForegroundPartTransportTests {
         #expect(request.value(forHTTPHeaderField: "X-Part-SHA256") == part.sha256)
         #expect(request.value(forHTTPHeaderField: "Content-Length") == "1000")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token.revealed)
-        let bad = PartUpload(uploadID: "../../etc", index: 0, fileURL: part.fileURL, length: 1, sha256: part.sha256)
+        let bad = PartUpload(
+            itemID: Self.itemID, epoch: 1, uploadID: "../../etc", index: 0, fileURL: part.fileURL, length: 1,
+            sha256: part.sha256)
         #expect(await transport.makeRequest(bad, token: token) == nil)
     }
 
@@ -135,6 +141,7 @@ struct ForegroundPartTransportTests {
         let events = await sink.waitForEvents(1)
         let event = try #require(events.first)
         #expect(event.index == 3)
+        #expect(event.itemID == Self.itemID && event.epoch == 1, "the event names the item and the opening")
         guard case .success(let received) = event.result else {
             Issue.record("expected a confirmation, got \(event.result)")
             return
@@ -220,7 +227,9 @@ struct ForegroundPartTransportTests {
         let sink = EventCollector()
         await transport.attach(sink)
         let good = try part(length: 1000)
-        let lying = PartUpload(uploadID: uploadID, index: 3, fileURL: good.fileURL, length: 999, sha256: good.sha256)
+        let lying = PartUpload(
+            itemID: Self.itemID, epoch: 1, uploadID: uploadID, index: 3, fileURL: good.fileURL, length: 999,
+            sha256: good.sha256)
         await transport.start([lying], token: token)
         let event = try #require(await sink.waitForEvents(1).first)
         #expect(event.result == .failure(.fileUnreadable))

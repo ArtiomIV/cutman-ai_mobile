@@ -71,13 +71,16 @@ private final class SessionRegia: @unchecked Sendable {
 struct SessionClientTests {
     static let deviceID = "nZD7qyLolFzSogA0227i5w"
 
-    private func make(store: (any SecretStore)? = nil) -> (SessionRegia, StubServer, SessionClient) {
+    private func make(store: (any SecretStore)? = nil, sleeps: SleepLog = SleepLog()) -> (
+        SessionRegia, StubServer, SessionClient
+    ) {
         let regia = SessionRegia()
         let (server, api) = StubServer.make { regia.handle($0) }
         return (
             regia, server,
             SessionClient(
-                api: api, deviceID: Self.deviceID, key: regia.paired, store: store, busyRetryDelay: .milliseconds(5))
+                api: api, deviceID: Self.deviceID, key: regia.paired, store: store, busyRetryDelay: .seconds(3),
+                sleep: { sleeps.record($0) })
         )
     }
 
@@ -177,13 +180,15 @@ struct SessionClientTests {
         #expect(regia.sessionsIssued == 2)
     }
 
-    @Test("503 server_busy: one delayed retry")
+    @Test("503 server_busy: one delayed retry, after the busy delay")
     func busyOnce() async throws {
-        let (regia, server, client) = make()
+        let sleeps = SleepLog()
+        let (regia, server, client) = make(sleeps: sleeps)
         regia.queue("/me", [.fixture("error_server_busy", status: 503)])
         let me = try await client.me()
         #expect(me.label == "CAM2")
         #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+        #expect(sleeps.waits == [.seconds(3)], "the retry waited the busy delay")
     }
 
     @Test("503 server_busy twice: the second is returned, never a loop")
@@ -208,10 +213,12 @@ struct SessionClientTests {
 
     @Test("server_busy while opening the session: the whole opening is retried once")
     func busyWhileOpening() async throws {
-        let (regia, server, client) = make()
+        let sleeps = SleepLog()
+        let (regia, server, client) = make(sleeps: sleeps)
         regia.queue("/session/challenge", [.fixture("error_server_busy", status: 503)])
         _ = try await client.me()
         #expect(paths(server) == ["/session/challenge", "/session/challenge", "/session", "/me"])
+        #expect(sleeps.waits == [.seconds(3)])
     }
 
     @Test("a connection the regia closed while idle: retried once at once")
@@ -245,5 +252,18 @@ struct SessionClientTests {
         regia.setMeRule { _ in (200, "me_assigned") }
         _ = try await client.me()
         #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+    }
+}
+
+/// The waits a `SessionClient` asked for (none really slept).
+final class SleepLog: @unchecked Sendable {
+    // @unchecked: `recorded` is touched only under `lock`.
+    private let lock = NSLock()
+    private var recorded: [Duration] = []
+
+    var waits: [Duration] { lock.withLock { recorded } }
+
+    func record(_ delay: Duration) {
+        lock.withLock { recorded.append(delay) }
     }
 }

@@ -10,6 +10,7 @@ public struct TransferPatch: Sendable {
     public var partHashes: [String]?
     public var uploadID: String??
     public var eventID: String??
+    public var uploadEpoch: Int?
     /// Replaces the confirmed parts.
     public var confirmedParts: [Int]?
     /// Adds parts to the confirmed ones.
@@ -63,9 +64,14 @@ public actor TransferStore: ModelActor {
         try record(id).map(TransferItem.init)
     }
 
+    /// The live item (not delivered, not cancelled) holding `uploadID`: an
+    /// ended item that still names the upload never hides the live one.
     public func item(uploadID: String) throws -> TransferItem? {
         let wanted: String? = uploadID
-        var descriptor = FetchDescriptor<TransferRecord>(predicate: #Predicate { $0.uploadID == wanted })
+        let delivered = TransferState.delivered.rawValue
+        let cancelled = TransferState.cancelled.rawValue
+        var descriptor = FetchDescriptor<TransferRecord>(
+            predicate: #Predicate { $0.uploadID == wanted && $0.stateRaw != delivered && $0.stateRaw != cancelled })
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first.map(TransferItem.init)
     }
@@ -129,6 +135,7 @@ public actor TransferStore: ModelActor {
         if let partHashes = patch.partHashes { record.partHashes = partHashes }
         if let uploadID = patch.uploadID { record.uploadID = uploadID }
         if let eventID = patch.eventID { record.eventID = eventID }
+        if let epoch = patch.uploadEpoch { record.uploadEpoch = epoch }
         if let confirmed = patch.confirmedParts { record.confirmedParts = Array(Set(confirmed)).sorted() }
         if let more = patch.confirm { record.confirmedParts = Array(Set(record.confirmedParts + more)).sorted() }
         if let alreadyReceived = patch.alreadyReceived { record.alreadyReceived = alreadyReceived }

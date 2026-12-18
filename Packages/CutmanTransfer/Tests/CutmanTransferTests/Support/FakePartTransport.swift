@@ -19,6 +19,10 @@ actor FakePartTransport: PartTransport {
     /// Every `start` call, in order: the indexes it carried.
     private(set) var startCalls: [[Int]] = []
     private(set) var cancelCalls: [String] = []
+    /// The next `inFlight` opens `reached`, then waits for `release`.
+    private var inFlightHold: (reached: Gate, release: Gate)?
+
+    func set(inFlightHold: (reached: Gate, release: Gate)?) { self.inFlightHold = inFlightHold }
 
     init(regia: FakeRegia) {
         self.regia = regia
@@ -35,8 +39,13 @@ actor FakePartTransport: PartTransport {
         }
     }
 
-    func inFlight(uploadID: String) -> Set<Int> {
-        Set(queued[uploadID]?.keys.map { $0 } ?? [])
+    func inFlight(uploadID: String) async -> Set<Int> {
+        if let hold = inFlightHold {
+            inFlightHold = nil
+            hold.reached.open()
+            await hold.release.wait()
+        }
+        return Set(queued[uploadID]?.keys.map { $0 } ?? [])
     }
 
     func cancel(uploadID: String) {
@@ -60,7 +69,7 @@ actor FakePartTransport: PartTransport {
         } else {
             result = .failure(.fileUnreadable)
         }
-        await sink?.handle(PartEvent(uploadID: uploadID, index: index, result: result))
+        await sink?.handle(partEvent(entry.part, result))
     }
 
     /// Delivers every queued part, including those queued while delivering
@@ -74,8 +83,13 @@ actor FakePartTransport: PartTransport {
 
     /// Ends one queued part with `failure` instead of sending it.
     func fail(_ uploadID: String, _ index: Int, with failure: PartFailure) async {
-        guard queued[uploadID]?.removeValue(forKey: index) != nil else { return }
-        await sink?.handle(PartEvent(uploadID: uploadID, index: index, result: .failure(failure)))
+        guard let entry = queued[uploadID]?.removeValue(forKey: index) else { return }
+        await sink?.handle(partEvent(entry.part, .failure(failure)))
+    }
+
+    /// Hands the queue an event of the transport's past (a late completion).
+    func inject(_ event: PartEvent) async {
+        await sink?.handle(event)
     }
 
     /// What iOS does on a forced quit: every queued task disappears.

@@ -3,14 +3,20 @@ import Foundation
 
 /// One part to send: `PUT /uploads/{uploadID}/parts/{index}` with the file's
 /// bytes as the body (`Content-Length` = `length`, `X-Part-SHA256` = `sha256`).
+/// `itemID` and `epoch` say which item and which opening of the upload sent
+/// it: they come back in the event, so a late event is recognised.
 public struct PartUpload: Sendable, Hashable {
+    public let itemID: UUID
+    public let epoch: Int
     public let uploadID: String
     public let index: Int
     public let fileURL: URL
     public let length: Int64
     public let sha256: String
 
-    public init(uploadID: String, index: Int, fileURL: URL, length: Int64, sha256: String) {
+    public init(itemID: UUID, epoch: Int, uploadID: String, index: Int, fileURL: URL, length: Int64, sha256: String) {
+        self.itemID = itemID
+        self.epoch = epoch
         self.uploadID = uploadID
         self.index = index
         self.fileURL = fileURL
@@ -36,14 +42,23 @@ public enum PartFailure: Error, Sendable, Equatable {
 /// The end of one part's request. Events are HINTS: `GET /uploads/{id}` is
 /// the truth, and the queue asks it whenever an event leaves a doubt.
 public struct PartEvent: Sendable, Equatable {
+    public let itemID: UUID
+    public let epoch: Int
     public let uploadID: String
     public let index: Int
     public let result: Result<PartReceived, PartFailure>
 
-    public init(uploadID: String, index: Int, result: Result<PartReceived, PartFailure>) {
+    public init(itemID: UUID, epoch: Int, uploadID: String, index: Int, result: Result<PartReceived, PartFailure>) {
+        self.itemID = itemID
+        self.epoch = epoch
         self.uploadID = uploadID
         self.index = index
         self.result = result
+    }
+
+    /// The end of `part`'s request.
+    public init(part: PartUpload, result: Result<PartReceived, PartFailure>) {
+        self.init(itemID: part.itemID, epoch: part.epoch, uploadID: part.uploadID, index: part.index, result: result)
     }
 }
 
@@ -60,8 +75,9 @@ public protocol PartEventSink: AnyObject, Sendable {
 ///   once: iOS delays background tasks that are started one after the other.
 /// - Completions arrive later, possibly in a relaunched process that never
 ///   called `start` (iOS wakes the app for its background session): so they
-///   are events keyed by (upload id, part index), sent to the sink, not
-///   return values.
+///   are events carrying the part's item, epoch, upload id and index, sent to
+///   the sink, not return values. (The background transport will keep item
+///   and epoch in the task's description.)
 /// - `inFlight` tells what is still queued in the transport (for the
 ///   background session: `getAllTasks`), so a relaunch does not queue a part
 ///   twice. After a forced quit iOS drops every task: `inFlight` is empty and

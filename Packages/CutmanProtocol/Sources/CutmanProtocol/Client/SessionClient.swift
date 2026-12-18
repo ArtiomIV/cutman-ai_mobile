@@ -32,21 +32,25 @@ public actor SessionClient {
     private var opening: Task<Result<Secret, MobileAPIError>, Never>?
     private var openedCount = 0
     private let busyRetryDelay: Duration
+    private let sleep: @Sendable (Duration) async -> Void
 
     /// - Parameters:
     ///   - store: keeps the token across launches (the Keychain in the app);
     ///     `nil` keeps it in memory only.
     ///   - busyRetryDelay: the wait before the one retry after
     ///     `503 server_busy` («retry after a few seconds», § 1).
+    ///   - sleep: how that wait is done (the tests record it).
     public init(
         api: MobileAPIClient, deviceID: String, key: any DeviceKey, store: (any SecretStore)? = nil,
-        busyRetryDelay: Duration = .seconds(3)
+        busyRetryDelay: Duration = .seconds(3),
+        sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.api = api
         self.deviceID = deviceID
         self.key = key
         self.store = store
         self.busyRetryDelay = busyRetryDelay
+        self.sleep = sleep
     }
 
     /// How many times this client started opening a session, successful or
@@ -95,11 +99,13 @@ public actor SessionClient {
     ) async throws(MobileAPIError) -> T {
         let first = try await currentToken()
         do throws(MobileAPIError) {
-            return try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> T in try await call(first) }
+            return try await Self.once(after: busyRetryDelay, sleep: sleep) { () throws(MobileAPIError) -> T in
+                try await call(first)
+            }
         } catch where Self.needsNewSession(error) {
             let fresh = try await newToken(replacing: first)
             do throws(MobileAPIError) {
-                return try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> T in
+                return try await Self.once(after: busyRetryDelay, sleep: sleep) { () throws(MobileAPIError) -> T in
                     try await call(fresh)
                 }
             } catch {
@@ -128,9 +134,10 @@ public actor SessionClient {
         if let opening {
             task = opening
         } else {
-            task = Task { [api, deviceID, key, busyRetryDelay] in
+            task = Task { [api, deviceID, key, busyRetryDelay, sleep] in
                 do throws(MobileAPIError) {
-                    let opened = try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> SessionOut in
+                    let opened = try await Self.once(after: busyRetryDelay, sleep: sleep) {
+                        () throws(MobileAPIError) -> SessionOut in
                         do throws(MobileAPIError) {
                             return try await api.openSession(deviceID: deviceID, key: key)
                         } catch where Self.isChallengeExpired(error) {
@@ -166,13 +173,14 @@ public actor SessionClient {
     /// and runs it ONE more time, and when it closed an idle connection runs
     /// it one more time at once. Whatever the second answer, it is returned.
     static func once<T: Sendable>(
-        after delay: Duration, isolation: isolated (any Actor)? = #isolation,
+        after delay: Duration, sleep: @Sendable (Duration) async -> Void,
+        isolation: isolated (any Actor)? = #isolation,
         _ call: () async throws(MobileAPIError) -> T
     ) async throws(MobileAPIError) -> T {
         do throws(MobileAPIError) {
             return try await call()
         } catch where isServerBusy(error) {
-            try? await Task.sleep(for: delay)
+            await sleep(delay)
             return try await call()
         } catch where error == .transport(.networkConnectionLost) {
             return try await call()

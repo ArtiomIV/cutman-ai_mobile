@@ -35,6 +35,10 @@ final class TransferRecord {
     // Upload on the regia.
     var uploadID: String?
     var eventID: String?
+    /// Bumped at every (re)opening of the upload, even when the regia gives
+    /// back the same `uploadID`: a part event or answer of an earlier opening
+    /// carries an older epoch and is ignored.
+    var uploadEpoch: Int = 0
     /// Parts the regia confirmed (zero-based, ascending, no repeats).
     var confirmedParts: [Int]
     /// Delivered at the open: the regia already had it («già ricevuto»).
@@ -65,6 +69,7 @@ final class TransferRecord {
         self.partHashes = []
         self.uploadID = nil
         self.eventID = nil
+        self.uploadEpoch = 0
         self.confirmedParts = []
         self.alreadyReceived = false
         self.createdAt = now
@@ -115,6 +120,8 @@ public struct TransferItem: Sendable, Hashable, Identifiable {
     public let partHashes: [String]
     public let uploadID: String?
     public let eventID: String?
+    /// The opening of `uploadID` the item is on (see `TransferRecord.uploadEpoch`).
+    public let uploadEpoch: Int
     public let confirmedParts: [Int]
     public let alreadyReceived: Bool
     public let createdAt: Date
@@ -141,6 +148,7 @@ public struct TransferItem: Sendable, Hashable, Identifiable {
         partHashes = record.partHashes
         uploadID = record.uploadID
         eventID = record.eventID
+        uploadEpoch = record.uploadEpoch
         confirmedParts = record.confirmedParts
         alreadyReceived = record.alreadyReceived
         createdAt = record.createdAt

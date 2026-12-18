@@ -43,6 +43,32 @@ struct TransferStoreTests {
         #expect(try await store.items().count == 2)
     }
 
+    @Test("looking up an upload id finds the live item, never an ended one that still names it")
+    func itemByUploadIgnoresEndedItems() async throws {
+        let store = try memoryStore()
+        let uploadID = "3uLvTqFU_bQV6zczkl_1EQ"
+        var holds = TransferPatch()
+        holds.uploadID = uploadID
+        let ended = try await store.enqueue(video)
+        try await store.update(ended.id, holds)
+        try await store.update(ended.id, event: .cancel)
+        #expect(try await store.item(uploadID: uploadID) == nil)
+        let live = try await store.enqueue(video)
+        try await store.update(live.id, holds)
+        #expect(try await store.item(uploadID: uploadID)?.id == live.id)
+    }
+
+    @Test("the upload epoch is kept and changed only by a patch")
+    func uploadEpoch() async throws {
+        let store = try memoryStore()
+        let item = try await store.enqueue(video)
+        #expect(item.uploadEpoch == 0)
+        var patch = TransferPatch()
+        patch.uploadEpoch = 3
+        #expect(try await store.update(item.id, patch).uploadEpoch == 3)
+        #expect(try await store.update(item.id, event: .startPreparation).uploadEpoch == 3)
+    }
+
     @Test("a refused transition changes nothing")
     func illegalTransitionSavesNothing() async throws {
         let store = try memoryStore()

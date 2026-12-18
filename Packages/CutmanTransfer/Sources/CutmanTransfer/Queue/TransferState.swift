@@ -111,6 +111,9 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     /// reopened. Sending it into the new evening is the videomaker's choice
     /// (`TransferCoordinator.resendInCurrentEvening`), never automatic.
     case eventChanged = "event_changed"
+    /// The Keychain refused to save the upload token (e.g. before the first
+    /// unlock): no part travels without it; the queue tries again later.
+    case keychainUnavailable = "keychain_unavailable"
 
     // --- blocked: the videomaker (or the regia operator) must act.
     /// Not enough free space on the phone for the parts plus 1 GiB.
@@ -142,7 +145,7 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     /// True when the queue retries by itself once the condition clears.
     public var clearsByItself: Bool {
         switch self {
-        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged: true
+        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable: true
         default: false
         }
     }
@@ -166,6 +169,7 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
         case .regiaNotReady: "La regia non può ricevere adesso: riprovo tra poco."
         case .eventChanged:
             "Serata cambiata: il video riprende quando la regia riapre la sua serata, oppure rimandalo nella serata nuova."
+        case .keychainUnavailable: "Il telefono non ha potuto salvare la chiave d'invio: riprovo tra poco."
         case .phoneSpaceLow: "Spazio insufficiente sul telefono."
         case .originalInICloud: "L'originale è su iCloud, non sul telefono."
         case .originalUnavailable: "L'originale non si può leggere."

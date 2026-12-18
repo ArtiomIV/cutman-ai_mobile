@@ -7,7 +7,7 @@ import Testing
 /// 20 MiB + a bit in 8 MiB parts: three parts, the last one short.
 private let fileSize = Int(20 * mib) + 4321
 
-@Suite("Queue against a fake regia")
+@Suite("Queue against a fake regia", .timeLimit(.minutes(1)))
 struct TransferCoordinatorTests {
     // MARK: - Helpers
 
@@ -51,13 +51,16 @@ struct TransferCoordinatorTests {
         #expect(request.sha256 == sha256Hex(data))
 
         await transport.deliver(uploadID, 1)
+        await env.settle()
         var now = try await item(coordinator, ready.id)
         #expect(now.confirmedParts == [1])
         #expect(env.staging.existingParts(for: ready.id) == [0, 2], "a confirmed part's file is deleted at once")
         #expect(now.state == .sending)
 
         await transport.deliver(uploadID, 0)
+        await env.settle()
         await transport.deliver(uploadID, 2)
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered)
         #expect(now.deliveredAt != nil)
@@ -76,14 +79,16 @@ struct TransferCoordinatorTests {
         await env.regia.set(verifyingPolls: 5)
         let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
-        await transport.deliverAll()
+        await env.drive(transport)
 
         var now = try await item(coordinator, ready.id)
-        #expect(now.state == .sending, "3 polls, all `verifying`: still in invio")
+        #expect(now.state == .sending, "3 checks, all `verifying`: still in invio")
         #expect(now.missingParts.isEmpty)
-        #expect(await env.sleeper.waits.count == 3)
+        #expect(await env.regia.statusCalls == 3)
+        #expect(env.scheduler.waits == [env.configuration.statusPollInterval, env.configuration.statusPollInterval])
 
         await coordinator.refresh(ready.id)
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered, "the regia said delivered on a later poll")
         #expect(await env.regia.upload(uploadID)?.status == .delivered)
@@ -99,10 +104,13 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.deliver(uploadID, 0)
+        await env.settle()
         await transport.deliver(uploadID, 2)
+        await env.settle()
         // The Wi-Fi drops: part 1 keeps failing until the item stops.
         for _ in 0..<env.configuration.maxPartAttempts {
             await transport.fail(uploadID, 1, with: .transport(.notConnectedToInternet))
+            await env.settle()
         }
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped)
@@ -111,13 +119,14 @@ struct TransferCoordinatorTests {
         #expect(env.staging.existingParts(for: ready.id) == [1], "the unsent part stays on the phone")
 
         try await coordinator.retryWaiting()
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .sending)
         #expect(now.uploadID == uploadID, "same recording: the regia resumed the same upload")
         #expect(await env.regia.openCalls.count == 2)
         #expect(await transport.pending().map(\.index) == [1])
 
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -134,14 +143,16 @@ struct TransferCoordinatorTests {
             id = ready.id
             uploadID = try #require(try await coordinator.send(ready.id).uploadID)
             await transport.deliver(uploadID, 1)
+            await env.settle()
             // Forced quit: iOS cancels every task, the process dies.
             await transport.dropEverything()
         }
         let (coordinator, transport) = try await env.launch()
         #expect(try await item(coordinator, id).state == .sending)
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         #expect(await transport.startCalls == [[0, 2]])
-        await transport.deliverAll()
+        await env.drive(transport)
         let now = try await item(coordinator, id)
         #expect(now.state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
@@ -163,6 +174,7 @@ struct TransferCoordinatorTests {
 
         let (coordinator, transport) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         #expect(await transport.startCalls == [[0, 1]])
         #expect(try await item(coordinator, ready.id).confirmedParts == [2])
         #expect(env.staging.existingParts(for: ready.id) == [0, 1])
@@ -184,6 +196,7 @@ struct TransferCoordinatorTests {
         #expect(!env.staging.existingParts(for: id).isEmpty)
         let (coordinator, _) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         let now = try await item(coordinator, id)
         #expect(now.state == .toPrepare)
         #expect(!FileManager.default.fileExists(atPath: env.staging.directory(for: id).path))
@@ -199,6 +212,7 @@ struct TransferCoordinatorTests {
         let orphan = UUID()
         try FileManager.default.createDirectory(at: env.staging.directory(for: orphan), withIntermediateDirectories: true)
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         #expect(env.staging.itemIDsOnDisk().isEmpty)
     }
 
@@ -213,6 +227,7 @@ struct TransferCoordinatorTests {
 
         let (coordinator, transport) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         #expect(try await item(coordinator, ready.id).state == .toPrepare)
         #expect(await transport.startCalls.isEmpty)
     }
@@ -257,7 +272,7 @@ struct TransferCoordinatorTests {
         #expect(again.plan?.partCount == 2)
         let sending = try await coordinator.send(ready.id)
         #expect(sending.uploadID == existing)
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(existing) == data)
     }
@@ -321,6 +336,7 @@ struct TransferCoordinatorTests {
                 deviceID: "nZD7qyLolFzSogA0227i5w", deviceName: "x", label: nil, assigned: false,
                 event: EventRef(eventID: "evt_1", name: "Serata")))
         try await coordinator.retryWaiting()
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .notAssigned)
 
@@ -329,8 +345,9 @@ struct TransferCoordinatorTests {
                 deviceID: "nZD7qyLolFzSogA0227i5w", deviceName: "x", label: "CAM2", assigned: true,
                 event: EventRef(eventID: "evt_1", name: "Serata")))
         try await coordinator.retryWaiting()
+        await env.settle()
         #expect(try await item(coordinator, ready.id).state == .sending)
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
 
@@ -363,9 +380,11 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.deliver(uploadID, 0)
+        await env.settle()
 
         await env.regia.openEvening("evt_2")
         await transport.deliver(uploadID, 1)  // the new evening's DB: upload_not_found
+        await env.settle()
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
         #expect(now.stopText == StopReason.eventChanged.label)
@@ -376,6 +395,7 @@ struct TransferCoordinatorTests {
 
         // The wait clears by itself only when the evening comes back.
         try await coordinator.retryWaiting()
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
         #expect(await env.regia.openCalls.count == 1, "never opened in the new evening by itself")
@@ -383,12 +403,13 @@ struct TransferCoordinatorTests {
 
         await env.regia.openEvening("evt_1")
         try await coordinator.retryWaiting()
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .sending)
         #expect(now.uploadID == uploadID, "same evening, same recording: the same upload resumes")
         #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"])
         #expect(await transport.pending().map(\.index) == [1, 2])
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -405,11 +426,13 @@ struct TransferCoordinatorTests {
             id = ready.id
             oldUpload = try #require(try await coordinator.send(ready.id).uploadID)
             await transport.deliver(oldUpload, 1)
+            await env.settle()
             await transport.dropEverything()
         }
         await env.regia.openEvening("evt_2")
         let (coordinator, transport) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         var now = try await item(coordinator, id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
         #expect(now.uploadID == oldUpload && now.confirmedParts == [1])
@@ -429,7 +452,7 @@ struct TransferCoordinatorTests {
         #expect(now.eventID == "evt_2")
         #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_2"])
         #expect(await transport.startCalls == [[0, 1, 2]])
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, id).state == .delivered)
         #expect(await env.regia.assembled(newUpload) == data)
         // The half upload stays in its evening, untouched.
@@ -447,6 +470,7 @@ struct TransferCoordinatorTests {
         let oldUpload = try #require(try await coordinator.send(ready.id).uploadID)
         await env.regia.openEvening("evt_2")
         await coordinator.refresh(ready.id)  // GET /uploads/{id}: upload_not_found
+        await env.settle()
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
         #expect(await transport.cancelCalls.contains(oldUpload), "the old parts in flight are stopped")
@@ -457,7 +481,7 @@ struct TransferCoordinatorTests {
         #expect(newUpload != oldUpload && now.eventID == "evt_2")
         #expect(env.secrets.keys == ["upload-token." + newUpload])
         #expect(await transport.pending().map(\.uploadID) == [newUpload, newUpload, newUpload])
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(newUpload) == data)
     }
@@ -469,7 +493,7 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await #expect(throws: TransferStoreError.self) { try await coordinator.resendInCurrentEvening(ready.id) }
-        await transport.deliverAll()
+        await env.drive(transport)
         await #expect(throws: TransferStoreError.self) { try await coordinator.resendInCurrentEvening(ready.id) }
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered && now.uploadID == uploadID)
@@ -490,12 +514,13 @@ struct TransferCoordinatorTests {
                 group.addTask { await transport.deliver(lost, index) }
             }
         }
+        await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .sending)
         let reopened = try #require(now.uploadID)
         #expect(reopened != lost && now.eventID == "evt_1")
         #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"], "reopened once, not per part: the item no longer holds the lost upload")
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(reopened) == data)
     }
@@ -510,9 +535,10 @@ struct TransferCoordinatorTests {
         #expect(now.state == .stopped && now.stopReason == .noEventOpen && now.eventID == nil)
         await env.regia.openEvening("evt_2")
         try await coordinator.retryWaiting()
+        await env.settle()
         now = try await item(coordinator, ready.id)
         #expect(now.state == .sending && now.eventID == "evt_2")
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
 
@@ -567,12 +593,15 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.deliver(uploadID, 0)
+        await env.settle()
         await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.checksumMismatch)))
+        await env.settle()
         #expect(await transport.startCalls == [[0, 1, 2], [1]])
         await transport.fail(uploadID, 2, with: .transport(.networkConnectionLost))
+        await env.settle()
         #expect(await transport.startCalls == [[0, 1, 2], [1], [2]])
-        #expect(await env.sleeper.waits == [.seconds(2), .seconds(2)])
-        await transport.deliverAll()
+        #expect(env.scheduler.waits == [.seconds(2), .seconds(2)])
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -588,12 +617,15 @@ struct TransferCoordinatorTests {
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         let refusal = PartFailure.api(ContractFixtures.error(code))
         await transport.fail(uploadID, 1, with: refusal)
+        await env.settle()
         await transport.fail(uploadID, 1, with: refusal)
+        await env.settle()
         #expect(await transport.startCalls == [[0, 1, 2], [1], [1]], "only that part, again")
-        #expect(await env.sleeper.waits == [env.configuration.retryDelay, env.configuration.retryDelay * 2])
+        #expect(env.scheduler.waits == [env.configuration.retryDelay, env.configuration.retryDelay * 2])
         #expect(try await item(coordinator, ready.id).state == .sending)
 
         await transport.fail(uploadID, 1, with: refusal)  // attempts spent
+        await env.settle()
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped)
         #expect(now.stopReason == (code == .serverBusy ? .regiaNotReady : .regiaUnreachable))
@@ -601,7 +633,8 @@ struct TransferCoordinatorTests {
         #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2])
 
         try await coordinator.retryWaiting()
-        await transport.deliverAll()
+        await env.settle()
+        await env.drive(transport)
         now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
@@ -615,6 +648,7 @@ struct TransferCoordinatorTests {
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         for _ in 0..<env.configuration.maxPartAttempts {
             await transport.fail(uploadID, 0, with: .api(ContractFixtures.error(.checksumMismatch)))
+            await env.settle()
         }
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .uploadFailed)
@@ -631,11 +665,13 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.deliver(uploadID, 0)
+        await env.settle()
         await env.regia.forgetTokens(uploadID)
         await transport.deliver(uploadID, 1)  // refused: token_invalid
+        await env.settle()
         #expect(await env.regia.openCalls.count == 2)
         #expect(try await item(coordinator, ready.id).state == .sending)
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -648,6 +684,7 @@ struct TransferCoordinatorTests {
         let b = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 3), recording: "pk1-b")
         let uploadID = try #require(try await coordinator.send(a.id).uploadID)
         await transport.fail(uploadID, 0, with: .api(ContractFixtures.error(.deviceRevoked)))
+        await env.settle()
         #expect(try await item(coordinator, a.id).stopReason == .pairingLost)
         #expect(try await item(coordinator, b.id).stopReason == .pairingLost)
         #expect(await transport.pending().isEmpty)
@@ -662,7 +699,7 @@ struct TransferCoordinatorTests {
         let data = testBytes(count: fileSize)
         let ready = try await prepared(env, coordinator, data: data)
         let first = try #require(try await coordinator.send(ready.id).uploadID)
-        await transport.deliverAll()
+        await env.drive(transport)
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .uploadFailed)
         #expect(now.stopText?.contains("checksum_mismatch") == true)
@@ -676,7 +713,7 @@ struct TransferCoordinatorTests {
         _ = try await coordinator.prepare(ready.id, from: MemoryChunkSource(data: data))
         let second = try #require(try await coordinator.send(ready.id).uploadID)
         #expect(second != first)
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
 
@@ -688,6 +725,7 @@ struct TransferCoordinatorTests {
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await env.regia.cancelFromRegia(uploadID)
         await transport.deliver(uploadID, 0)  // 409 upload_closed → ask the status
+        await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .cancelledByRegia)
         #expect(env.staging.itemIDsOnDisk().isEmpty)
@@ -709,7 +747,8 @@ struct TransferCoordinatorTests {
         #expect(env.staging.itemIDsOnDisk().isEmpty)
         #expect(env.secrets.keys.isEmpty)
         // A late event of the cancelled upload changes nothing.
-        await coordinator.handle(PartEvent(uploadID: uploadID, index: 0, result: .failure(.transport(.timedOut))))
+        await coordinator.handle(
+            PartEvent(itemID: ready.id, epoch: 1, uploadID: uploadID, index: 0, result: .failure(.transport(.timedOut))))
         #expect(try await item(coordinator, ready.id).state == .cancelled)
     }
 
@@ -720,7 +759,7 @@ struct TransferCoordinatorTests {
         let (coordinator, transport) = try await env.launch()
         let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
-        await transport.deliverAll()
+        await env.drive(transport)
         // The regia delivered; the phone has not polled yet.
         _ = try await env.regia.uploadStatus(uploadID: uploadID)
         #expect(try await item(coordinator, ready.id).state == .sending)
@@ -742,6 +781,7 @@ struct TransferCoordinatorTests {
                 group.addTask { await transport.deliver(uploadID, index) }
             }
         }
+        await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered)
         #expect(now.confirmedParts == [0, 1, 2])
@@ -761,13 +801,13 @@ struct TransferCoordinatorTests {
                 group.addTask { await transport.deliver(uploadID, index) }
             }
         }
-        let opens = await env.regia.openCalls.count
-        // Measured: 2 with the guard on the move back to «in coda», 4 without
-        // it (every refused part reopened). 3 leaves room for scheduling.
-        #expect(opens >= 2 && opens <= 3, "the first open, then one reopen for the whole wave (\(opens))")
+        await env.settle()
+        // The first refusal reopens; the others are of the opening before
+        // (older epoch, item already back «in coda») and change nothing.
+        #expect(await env.regia.openCalls.count == 2, "the first open, then one reopen for the whole wave")
         #expect(try await item(coordinator, ready.id).state == .sending)
         #expect(Set(await transport.pending().map(\.index)) == [0, 1, 2], "every part queued again, with the new token")
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -800,9 +840,9 @@ struct TransferCoordinatorTests {
             try await coordinator.store.items().sorted { $0.recordingID < $1.recordingID }.map(\.state)
         }
         #expect(try await states() == [.sending, .sending, .toPrepare])
-        await transport.deliverAll()
+        await env.drive(transport)
         try await coordinator.runOnce { item in snapshot[item.recordingID].map { MemoryChunkSource(data: $0) } }
-        await transport.deliverAll()
+        await env.drive(transport)
         #expect(try await states() == [.delivered, .delivered, .delivered])
     }
 
@@ -822,6 +862,7 @@ struct TransferCoordinatorTests {
         #expect(try await item(coordinator, queued.id).state == .preparing)
 
         try await coordinator.resumeAfterLaunch()  // e.g. the app back in the foreground
+        await env.settle()
         #expect(try await item(coordinator, queued.id).state == .preparing)
         #expect(FileManager.default.fileExists(atPath: env.staging.directory(for: queued.id).path))
 
@@ -837,9 +878,14 @@ struct TransferCoordinatorTests {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
         let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
-        async let first = coordinator.send(ready.id)
-        async let second = coordinator.send(ready.id)
-        _ = try await (first, second)
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(openHold: hold)
+        let first = Task { try await coordinator.send(ready.id) }
+        await hold.reached.wait()  // the first POST /uploads is in flight
+        let second = Task { try await coordinator.send(ready.id) }
+        hold.release.open()
+        #expect(try await first.value.state == .sending)
+        #expect(try await second.value.state == .sending, "the second finds the upload open")
         #expect(await env.regia.openCalls.count == 1)
         #expect(await transport.startCalls == [[0, 1, 2]])
         #expect(try await item(coordinator, ready.id).state == .sending)
@@ -864,31 +910,35 @@ struct TransferCoordinatorTests {
         _ = try await coordinator.store.update(broken.id, event: .stop(.regiaUnreachable))
         _ = try await coordinator.store.update(late.id, event: .stop(.regiaUnreachable))
         try await coordinator.retryWaiting()
+        await env.settle()
         #expect(try await item(coordinator, late.id).state == .sending)
     }
 
-    @Test("«già ricevuto» on a reopen: the old upload token is deleted")
+    @Test("«già ricevuto» on a reopen with another upload id: the old upload token is deleted")
     func alreadyReceivedOnReopenRemovesTheToken() async throws {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
-        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
-        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
-        #expect(env.secrets.keys == ["upload-token." + uploadID])
-        // Every part reaches the regia, every answer is lost.
-        let token = try #require(await env.regia.upload(uploadID)?.tokens.first)
-        for part in await transport.pending() {
-            _ = await env.regia.receivePart(
-                uploadID: uploadID, index: part.index, token: token, body: try Data(contentsOf: part.fileURL),
-                sha256: part.sha256)
-        }
-        _ = try await env.regia.uploadStatus(uploadID: uploadID)  // verified: delivered
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let old = try #require(try await coordinator.send(ready.id).uploadID)
+        #expect(env.secrets.keys == ["upload-token." + old])
+        // The regia lost `old` and meanwhile got the same recording delivered
+        // as another upload (e.g. from the copy of a previous attempt).
+        await env.regia.drop(old)
+        let other = await env.regia.makeID()
+        await env.regia.seed(
+            FakeRegia.Upload(
+                id: other, recordingID: "pk1-recording-a", size: Int64(data.count), sha256: sha256Hex(data),
+                partSize: 8 * mib, partCount: 3, status: .delivered))
         await transport.dropEverything()
         _ = try await coordinator.store.update(ready.id, event: .stop(.regiaUnreachable))
 
         try await coordinator.retryWaiting()
+        await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered && now.alreadyReceived)
-        #expect(env.secrets.keys.isEmpty)
+        #expect(now.uploadID == other && other != old)
+        #expect(env.secrets.keys.isEmpty, "the old upload's token is gone too")
     }
 
     @Test("launch sweep: tokens of uploads no live item holds are deleted, the others kept")
@@ -904,6 +954,7 @@ struct TransferCoordinatorTests {
             finished = try #require(try await coordinator.send(b.id).uploadID)
             for part in await transport.pending() where part.uploadID == finished {
                 await transport.deliver(finished, part.index)
+                await env.settle()
             }
             #expect(try await item(coordinator, b.id).state == .delivered)
             await transport.dropEverything()
@@ -915,6 +966,7 @@ struct TransferCoordinatorTests {
         try env.secrets.set("x", for: "session")
         let (coordinator, _) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
+        await env.settle()
         #expect(env.secrets.keys == ["upload-token." + held, "session"])
     }
 
@@ -927,67 +979,49 @@ struct TransferCoordinatorTests {
         await env.regia.set(openHold: hold)
         let sending = Task { try await coordinator.send(ready.id) }
         await hold.reached.wait()
-        #expect(try await coordinator.cancel(ready.id).state == .cancelled)
+        // The cancel waits for the opening in flight, then runs right after it.
+        let cancelling = Task { try await coordinator.cancel(ready.id) }
         hold.release.open()
-        #expect(try await sending.value.state == .cancelled)
-        #expect(env.secrets.keys.isEmpty)
-        #expect(await transport.startCalls.isEmpty)
+        _ = try await sending.value
+        #expect(try await cancelling.value.state == .cancelled)
+        await env.settle()
+        #expect(env.secrets.keys.isEmpty, "the token of the upload opened meanwhile is never saved")
+        #expect(await transport.startCalls.isEmpty, "nothing of it started")
         let opened = try #require(await env.regia.upload(recordingID: "pk1-recording-a"))
-        #expect(opened.status == .cancelled)
+        #expect(opened.status == .cancelled, "the upload opened meanwhile is cancelled on the regia")
+        #expect(await env.regia.cancelCalls == 1)
+        #expect(try await item(coordinator, ready.id).uploadID == nil, "an ended item names no upload")
     }
 
-    @Test("a late status answer about an upload the item already left changes nothing")
-    func lateStatusOfAnOldUpload() async throws {
+    @Test("a part event arriving while a status check is in flight waits for it: one change at a time")
+    func eventWaitsForTheStatusCheck() async throws {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
-        let data = testBytes(count: fileSize)
-        let ready = try await prepared(env, coordinator, data: data)
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
         let old = try #require(try await coordinator.send(ready.id).uploadID)
+        let lateEvent = try #require(await transport.pending().first)
         await env.regia.cancelFromRegia(old)
         let hold = (reached: Gate(), release: Gate())
         await env.regia.set(statusHold: hold)
-        let poll = Task { await coordinator.refresh(ready.id) }
-        await hold.reached.wait()  // «cancelled» about `old` is on its way
-        // Meanwhile the item leaves `old` for a new upload.
-        await transport.fail(old, 0, with: .api(ContractFixtures.error(.uploadNotFound)))
-        let moved = try #require(try await item(coordinator, ready.id).uploadID)
-        #expect(moved != old)
-
+        let poll = Task {
+            await coordinator.refresh(ready.id)
+            await env.settle()
+        }
+        await hold.reached.wait()  // «cancelled» is on its way
+        // Meanwhile a part's answer says the upload is gone (it would reopen).
+        let event = Task {
+            await transport.inject(partEvent(lateEvent, .failure(.api(ContractFixtures.error(.uploadNotFound)))))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try await item(coordinator, ready.id).state == .sending, "the event waits for the check")
         hold.release.open()
         await poll.value
+        await event.value
+        await env.settle()
         let now = try await item(coordinator, ready.id)
-        #expect(now.state == .sending && now.uploadID == moved)
-        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2], "the parts are not deleted")
-        await transport.deliverAll()
-        #expect(try await item(coordinator, ready.id).state == .delivered)
-        #expect(await env.regia.assembled(moved) == data)
-    }
-
-    @Test("a late answer about an old upload: the poll goes on with the new one (whose own poll it held back)")
-    func lateStatusThenPollTheNewUpload() async throws {
-        let env = TestEnvironment()
-        let (coordinator, transport) = try await env.launch()
-        let data = testBytes(count: fileSize)
-        let ready = try await prepared(env, coordinator, data: data)
-        let old = try #require(try await coordinator.send(ready.id).uploadID)
-        await env.regia.cancelFromRegia(old)
-        await env.regia.set(verifyingPolls: 1)
-        let hold = (reached: Gate(), release: Gate())
-        await env.regia.set(statusHold: hold)
-        let poll = Task { await coordinator.refresh(ready.id) }
-        await hold.reached.wait()
-        await transport.fail(old, 0, with: .api(ContractFixtures.error(.uploadNotFound)))
-        let moved = try #require(try await item(coordinator, ready.id).uploadID)
-        // Every part of the new upload arrives while the old poll is held:
-        // the new upload's own status check is skipped (one poll per item).
-        await transport.deliverAll()
-        #expect(try await item(coordinator, ready.id).state == .sending)
-
-        hold.release.open()
-        await poll.value
-        let now = try await item(coordinator, ready.id)
-        #expect(now.state == .delivered && now.uploadID == moved)
-        #expect(await env.regia.assembled(moved) == data)
+        #expect(now.state == .stopped && now.stopReason == .cancelledByRegia, "the check's answer applied first")
+        #expect(await env.regia.openCalls.count == 1, "the event after it changed nothing")
+        #expect(env.staging.itemIDsOnDisk().isEmpty)
     }
 
     @Test("a bound item whose POST /uploads answers event_changed: «serata cambiata», no POST in the new evening")
@@ -997,13 +1031,16 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.deliver(uploadID, 0)
+        await env.settle()
         for _ in 0..<env.configuration.maxPartAttempts {
             await transport.fail(uploadID, 1, with: .transport(.notConnectedToInternet))
+            await env.settle()
         }
         #expect(try await item(coordinator, ready.id).stopReason == .regiaUnreachable)
 
         await env.regia.set(eveningOnNextOpen: "evt_2")  // switched just as the POST arrives
         try await coordinator.retryWaiting()
+        await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
         #expect(now.uploadID == uploadID && now.eventID == "evt_1" && now.confirmedParts == [0])
@@ -1011,23 +1048,40 @@ struct TransferCoordinatorTests {
         #expect(env.staging.existingParts(for: ready.id) == [1, 2])
     }
 
-    @Test("PROTOCOL.md § 8: a part in flight with the token of before a reopen still counts; after the end, closed")
-    func earlierTokenStaysValidUntilTheEnd() async throws {
+    @Test("a reopening restarts the missing parts with the new token; the earlier token works until the end")
+    func reopenRestartsPartsEarlierTokenValid() async throws {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
         let data = testBytes(count: fileSize)
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         let firstToken = try #require(await env.regia.upload(uploadID)?.tokens.first)
-        // The phone loses the token: the next status check reopens (new token)
-        // while the three parts are still in flight with the first one.
+        // The phone loses the token: the next status check reopens (new token).
         try env.secrets.delete("upload-token." + uploadID)
         await coordinator.refresh(ready.id)
+        await env.settle()
         #expect(await env.regia.openCalls.count == 2)
-        #expect(await env.regia.upload(uploadID)?.tokens.count == 2)
-        #expect(await transport.startCalls == [[0, 1, 2]], "parts in flight are not started again")
+        let tokens = try #require(await env.regia.upload(uploadID)?.tokens)
+        #expect(tokens.count == 2)
+        let newToken = try #require(tokens.subtracting([firstToken]).first)
+        #expect(env.secrets.keys == ["upload-token." + uploadID])
+        #expect(try env.secrets.string(for: "upload-token." + uploadID) == newToken)
+        // Nothing of the earlier opening is left travelling: every missing
+        // part starts again, with the new token and the new epoch.
+        #expect(await transport.startCalls == [[0, 1, 2], [0, 1, 2]])
+        #expect(await transport.pending().allSatisfy { $0.epoch == 2 })
 
-        await transport.deliverAll()  // sent with the first token
+        // PROTOCOL.md § 8: the regia still takes the earlier token until the
+        // upload ends (a background task of before the reopening).
+        let part = try #require(await transport.pending().first { $0.index == 0 })
+        let early = await env.regia.receivePart(
+            uploadID: uploadID, index: 0, token: firstToken, body: try Data(contentsOf: part.fileURL),
+            sha256: part.sha256)
+        guard case .success = early else {
+            Issue.record("the earlier token was refused: \(early)")
+            return
+        }
+        await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
         let late = await env.regia.receivePart(

@@ -5,32 +5,53 @@ import Foundation
 public struct TransferConfiguration: Sendable {
     /// Part size of new uploads (a resumed upload imposes its own).
     public var partSize: Int64 = PartPlan.defaultPartSize
-    /// Sends of one part before the item stops (per opening of the upload).
+    /// Failures of one part (per upload, across its reopenings) before the
+    /// item stops: so at most this many sends.
     public var maxPartAttempts = 3
-    /// Wait before resending a failed part: `retryDelay * attempt`.
+    /// Wait before resending a failed part: `retryDelay * failures`.
     public var retryDelay: Duration = .seconds(2)
     /// Wait between two `GET /uploads/{id}` while the regia verifies.
     public var statusPollInterval: Duration = .seconds(2)
-    /// Polls in one go; then the item stays «in invio» and `resumeAfterLaunch`
-    /// or `refresh` asks again later.
+    /// Status checks in one go; then the item stays «in invio» and
+    /// `resumeAfterLaunch` or `refresh` asks again later.
     public var maxStatusPolls = 60
     /// Items holding part files at once (ARCHITETTURA § 5.1: «prepara pochi
     /// video alla volta»).
     public var maxItemsWithParts = 2
+    /// Automatic reopenings of one item's upload (stale token, upload lost by
+    /// the regia) within `reopenWindow`; one more stops the item with a wait
+    /// that clears by itself (`retryWaiting` tries again later).
+    public var maxReopensPerWindow = 3
+    public var reopenWindow: Duration = .seconds(60)
 
     public init() {}
 }
 
-/// Waits; the tests inject one that returns at once.
-public protocol Sleeper: Sendable {
-    func sleep(for duration: Duration) async
+/// Runs the queue's later steps (resends, reopenings, status checks), each
+/// in its own task: nothing in the queue waits or recurses in place. The
+/// tests inject one they run by hand.
+public protocol StepScheduler: Sendable {
+    /// A monotonic clock (for the reopening limit).
+    var uptime: Duration { get }
+    /// Runs `step` once, after `delay`.
+    func schedule(after delay: Duration, _ step: @escaping @Sendable () async -> Void)
 }
 
-public struct TaskSleeper: Sleeper {
-    public init() {}
+/// The app's scheduler: a task that sleeps, then runs the step.
+public struct TaskStepScheduler: StepScheduler {
+    private let start: ContinuousClock.Instant
 
-    public func sleep(for duration: Duration) async {
-        try? await Task.sleep(for: duration)
+    public init() {
+        start = ContinuousClock.now
+    }
+
+    public var uptime: Duration { ContinuousClock.now - start }
+
+    public func schedule(after delay: Duration, _ step: @escaping @Sendable () async -> Void) {
+        Task {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            await step()
+        }
     }
 }
 
@@ -81,6 +102,7 @@ public enum UploadRules {
     }
 }
 
+
 /// Runs the queue: prepares the parts, opens the uploads, hands the parts to
 /// the `PartTransport`, follows the regia's answers until `delivered`.
 ///
@@ -96,7 +118,25 @@ public enum UploadRules {
 ///   if the regia has another evening open, the item stops with
 ///   «serata cambiata», keeps its parts and resumes when that evening is open
 ///   again. Never reopened in the new evening by itself: that is
-///   `resendInCurrentEvening`, the videomaker's choice.
+///   `resendInCurrentEvening`, the videomaker's choice;
+/// - a revoked phone (seen on any route) stops every item and deletes every
+///   upload token (PROTOCOL.md § 6).
+///
+/// How it stays consistent:
+/// - **One lane per item.** Everything that reads an item and then changes it
+///   (send, cancel, retry, part events, status checks, resends, reopenings,
+///   stops) runs in that item's lane, one at a time, network calls included.
+///   Different items run side by side. A cancel asked while an opening is in
+///   flight runs right after it; the opening sees it waiting, keeps no token
+///   and starts nothing, and the cancel then cancels what was opened.
+/// - **One epoch per opening.** Every (re)opening bumps the item's
+///   `uploadEpoch`, even when the regia gives back the same upload id; parts
+///   carry it and so do their events. An event of an earlier opening is
+///   ignored.
+/// - **Later steps are scheduled**, never awaited in place or recursed into:
+///   resends, reopenings, status checks, the revocation sweep. At most one
+///   status check is pending per item; automatic reopenings are limited
+///   (`maxReopensPerWindow`). No step sleeps while holding a lane.
 public actor TransferCoordinator: PartEventSink {
     public let store: TransferStore
     private let server: any UploadServer
@@ -104,22 +144,33 @@ public actor TransferCoordinator: PartEventSink {
     public let staging: StagingArea
     private let tokens: UploadTokenVault
     private let freeSpace: any FreeSpaceProbe
-    private let sleeper: any Sleeper
+    private let scheduler: any StepScheduler
     private let configuration: TransferConfiguration
 
     /// The evening of `GET /me`, until an answer says it changed.
     private var eventID: String?
-    /// Sends of each part since the upload was (re)opened.
-    private var attempts: [PartKey: Int] = [:]
-    /// Items whose status is being polled now (one poll loop per item).
-    private var polling: Set<UUID> = []
+    /// Items whose lane is taken, with the callers waiting for it, in order.
+    private var lanes: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    /// Cancels asked for and still waiting for their item's lane.
+    private var cancelsWaiting: [UUID: Int] = [:]
+    /// Failures of each part (kept across reopenings of the same upload).
+    private var failures: [PartKey: Int] = [:]
+    /// Items with a status check scheduled and not started yet.
+    private var pollScheduled: Set<UUID> = []
+    /// Status checks left in the current run of each item.
+    private var pollBudget: [UUID: Int] = [:]
+    /// Items with an opening scheduled and not started yet.
+    private var openScheduled: Set<UUID> = []
+    /// When each item's upload was reopened by the queue (`uptime`).
+    private var reopenTimes: [UUID: [Duration]] = [:]
+    private var revocationSweepScheduled = false
     /// Items whose parts are being written now, in this process.
     private var preparingNow: Set<UUID> = []
-    /// Items whose upload is being opened now (one `POST /uploads` per item).
-    private var opening: Set<UUID> = []
+    private var passRunning = false
     private var attached = false
 
     private struct PartKey: Hashable {
+        let itemID: UUID
         let uploadID: String
         let index: Int
     }
@@ -131,7 +182,7 @@ public actor TransferCoordinator: PartEventSink {
         staging: StagingArea,
         tokens: UploadTokenVault,
         freeSpace: any FreeSpaceProbe = VolumeFreeSpace(),
-        sleeper: any Sleeper = TaskSleeper(),
+        scheduler: any StepScheduler = TaskStepScheduler(),
         configuration: TransferConfiguration = TransferConfiguration()
     ) {
         self.store = store
@@ -140,23 +191,48 @@ public actor TransferCoordinator: PartEventSink {
         self.staging = staging
         self.tokens = tokens
         self.freeSpace = freeSpace
-        self.sleeper = sleeper
+        self.scheduler = scheduler
         self.configuration = configuration
     }
 
     /// Connects the transport's events to this queue and creates the staging
     /// folder. Call once at launch, before `resumeAfterLaunch`.
     ///
-    /// Nothing runs by itself: the app drives the queue with `runOnce`
-    /// (prepare and send), `retryWaiting` (waits that may have cleared) and
-    /// `refresh` / `resumeAfterLaunch` (ask the regia again), e.g. on a timer
-    /// while «modalità serata» is on and when the app comes back.
+    /// The app drives the queue with `runOnce` (prepare and send),
+    /// `retryWaiting` (waits that may have cleared) and `refresh` /
+    /// `resumeAfterLaunch` (ask the regia again), e.g. on a timer while
+    /// «modalità serata» is on and when the app comes back. What follows an
+    /// answer (resends, status checks) the queue schedules by itself.
     public func attach() async {
         guard !attached else { return }
         attached = true
         // The staging folder exists and is excluded from backups.
         try? staging.prepareRoot()
         await transport.attach(self)
+    }
+
+    // MARK: - Lanes
+
+    /// Waits for the item's lane (first come, first served).
+    private func enterLane(_ id: UUID) async {
+        guard lanes[id] != nil else {
+            lanes[id] = []
+            return
+        }
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            lanes[id, default: []].append(waiter)
+        }
+    }
+
+    /// Hands the lane to the next caller waiting, or frees it.
+    private func leaveLane(_ id: UUID) {
+        guard var waiting = lanes[id], !waiting.isEmpty else {
+            lanes[id] = nil
+            return
+        }
+        let next = waiting.removeFirst()
+        lanes[id] = waiting
+        next.resume()
     }
 
     // MARK: - Queue
@@ -174,6 +250,10 @@ public actor TransferCoordinator: PartEventSink {
 
     /// Writes the parts of a `toPrepare` item from `source`. Returns the item
     /// as it ended (`queued`, or `stopped` with the reason).
+    ///
+    /// Outside the item's lane (a preparation is long and local): its state
+    /// changes go through the store's state machine, so a cancel meanwhile
+    /// wins and the parts written are thrown away.
     @discardableResult
     public func prepare(_ id: UUID, from source: any ChunkSource) async throws -> TransferItem {
         // Marked before the first suspension: `resumeAfterLaunch` must never
@@ -220,153 +300,31 @@ public actor TransferCoordinator: PartEventSink {
         }
     }
 
-    /// What follows the opening of an upload.
-    private enum AfterOpen {
-        case done(TransferItem)
-        case poll
-        case parts(Secret)
-    }
-
-    /// Opens (or resumes) the upload of a `queued` item and sends what the
-    /// regia is missing. One opening per item at a time: a call that finds
-    /// the item already opening returns it as it is.
+    /// Opens (or resumes) the upload of a `queued` item and starts the parts
+    /// the regia is missing. A call that waited for another one and finds the
+    /// upload already open returns the item as it is.
     @discardableResult
     public func send(_ id: UUID) async throws -> TransferItem {
-        guard !opening.contains(id) else {
-            guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
-            return item
-        }
-        opening.insert(id)
-        let next: AfterOpen
-        do {
-            next = try await open(id)
-            opening.remove(id)
-        } catch {
-            opening.remove(id)
-            throw error
-        }
-        switch next {
-        case .done(let item):
-            return item
-        case .poll:
-            await pollStatus(id)
-        case .parts(let token):
-            await startParts(of: id, token: token)
-        }
+        await enterLane(id)
+        defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
-        return item
-    }
-
-    private func open(_ id: UUID) async throws -> AfterOpen {
-        guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
-        guard item.state == .queued, let size = item.size, let sha256 = item.sha256, let plan = item.plan else {
-            throw TransferStoreError.illegal(IllegalTransition(from: item.state, event: .uploadOpened))
-        }
-        let onDisk = staging.existingParts(for: id)
-        guard Set(item.missingParts).isSubset(of: onDisk) else {
-            return .done(try await reprepare(id))
-        }
-
-        if item.eventID != nil {
-            // A resume: ask `/me` which evening is open now.
-            eventID = nil
-        }
-        var opened: UploadOpenResult?
-        var openedIn: String?
-        for _ in 0..<2 {
-            let event: String
-            switch await currentEvent() {
-            case .success(let value): event = value
-            case .failure(let error):
-                return .done(
-                    try await stop(id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error)))
-            }
-            if let bound = item.eventID, bound != event {
-                // Opened in another evening: it waits there, parts kept,
-                // nothing opened in this one.
-                return .done(try await stop(id, .eventChanged))
-            }
-            let request = UploadCreate(
-                eventID: event, recordingID: item.recordingID, originalName: item.originalName, size: size,
-                sha256: sha256, partSize: plan.partSize, partCount: plan.partCount)
-            do {
-                opened = try await server.openUpload(request)
-                openedIn = event
-                break
-            } catch {
-                if case .api(let api) = error, api.code == .eventChanged || api.code == .noEventOpen {
-                    eventID = nil
-                    if api.code == .eventChanged { continue }
-                }
-                return .done(
-                    try await stop(id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error)))
-            }
-        }
-        guard let opened else {
-            // The evening changed twice in a row: wait like for no evening.
-            return .done(try await stop(id, .noEventOpen))
-        }
-        let upload = opened.upload
-
-        if upload.status == .delivered {
-            // «già ricevuto»: the regia has this recording already.
-            var patch = TransferPatch()
-            patch.uploadID = upload.uploadID
-            patch.alreadyReceived = true
-            patch.confirmedParts = Array(0..<plan.partCount)
-            let delivered = try await store.update(id, event: .delivered, patch)
-            staging.removeAll(for: id)
-            tokens.remove(for: upload.uploadID)
-            if let old = item.uploadID { tokens.remove(for: old) }
-            return .done(delivered)
-        }
-        if upload.partSize != plan.partSize || upload.partCount != plan.partCount {
-            // A resumed upload keeps its original part size: split again.
-            var patch = TransferPatch()
-            patch.partSize = upload.partSize
-            patch.uploadID = upload.uploadID
-            patch.eventID = openedIn
-            staging.removeAll(for: id)
-            return .done(try await store.update(id, event: .reprepare, patch))
-        }
-        attempts = attempts.filter { $0.key.uploadID != upload.uploadID }
-        var patch = TransferPatch()
-        patch.uploadID = upload.uploadID
-        patch.eventID = openedIn
-        patch.confirmedParts = upload.receivedParts
-        let sending: TransferItem
-        do {
-            sending = try await store.update(id, event: .uploadOpened, patch)
-        } catch {
-            if let now = try? await store.item(id), now.state == .cancelled {
-                // Cancelled while the upload was opening: cancel it on the
-                // regia too, and keep no token for it.
-                _ = try? await server.cancelUpload(uploadID: upload.uploadID)
-                return .done(now)
-            }
-            throw error
-        }
-        // The token is saved only for an upload the item holds. Not fatal if
-        // the Keychain refuses: reopening gives a new token.
-        if let token = upload.uploadToken {
-            try? tokens.save(token, for: upload.uploadID)
-        }
-        for index in upload.receivedParts {
-            staging.removePart(for: id, index: index)
-        }
-        if upload.status == .verifying || sending.missingParts.isEmpty {
-            return .poll
-        } else if let token = upload.uploadToken {
-            return .parts(token)
-        } else {
-            return .poll
-        }
+        if item.state == .sending { return item }
+        return try await openUpload(item)
     }
 
     /// Cancels an item: on the regia too when an upload is open. A video the
-    /// regia already delivered stays «consegnato».
+    /// regia already delivered stays «consegnato». Waits for whatever the
+    /// item is doing (e.g. an opening in flight) and runs right after it.
     @discardableResult
     public func cancel(_ id: UUID) async throws -> TransferItem {
+        cancelsWaiting[id, default: 0] += 1
+        await enterLane(id)
+        defer { leaveLane(id) }
+        if let waiting = cancelsWaiting[id], waiting > 1 {
+            cancelsWaiting[id] = waiting - 1
+        } else {
+            cancelsWaiting[id] = nil
+        }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         guard !item.state.isFinal else { return item }
         if let uploadID = item.uploadID {
@@ -379,19 +337,29 @@ public actor TransferCoordinator: PartEventSink {
                 {
                     return try await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
                 }
+                if Self.isRevocation(error) {
+                    revocationSeen(message: UploadRules.message(for: error))
+                }
                 // Otherwise (no network…) cancel on the phone anyway; the
                 // regia's half upload stays until its operator cancels it.
             }
             tokens.remove(for: uploadID)
         }
+        forgetRuntime(of: id)
         staging.removeAll(for: id)
-        return try await store.update(id, event: .cancel)
+        // The upload id is dropped: an ended item never names a live upload.
+        var patch = TransferPatch()
+        patch.uploadID = .some(nil)
+        patch.eventID = .some(nil)
+        return try await store.update(id, event: .cancel, patch)
     }
 
     /// «Riprova» on a stopped item: resume with the parts on the phone, or
     /// back to «da preparare» when they are gone.
     @discardableResult
     public func retry(_ id: UUID) async throws -> TransferItem {
+        await enterLane(id)
+        defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         guard item.state == .stopped else { return item }
         let partsReady =
@@ -411,6 +379,8 @@ public actor TransferCoordinator: PartEventSink {
     /// «da preparare» and the video is copied again.
     @discardableResult
     public func resendInCurrentEvening(_ id: UUID) async throws -> TransferItem {
+        await enterLane(id)
+        defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         guard item.state == .stopped else {
             throw TransferStoreError.illegal(IllegalTransition(from: item.state, event: .retry))
@@ -418,8 +388,8 @@ public actor TransferCoordinator: PartEventSink {
         if let uploadID = item.uploadID {
             await transport.cancel(uploadID: uploadID)
             tokens.remove(for: uploadID)
-            attempts = attempts.filter { $0.key.uploadID != uploadID }
         }
+        forgetRuntime(of: id)
         var patch = TransferPatch()
         patch.uploadID = .some(nil)
         patch.eventID = .some(nil)
@@ -431,8 +401,8 @@ public actor TransferCoordinator: PartEventSink {
             return try await store.update(id, event: .reprepare, patch)
         }
         eventID = nil
-        _ = try await store.update(id, event: .retry, patch)
-        return try await send(id)
+        let queued = try await store.update(id, event: .retry, patch)
+        return try await openUpload(queued)
     }
 
     /// Retries every item stopped by a wait (no evening, not assigned, regia
@@ -455,18 +425,23 @@ public actor TransferCoordinator: PartEventSink {
 
     /// After a launch (safe to call again later, e.g. back in the foreground):
     /// preparations cut by a quit start again (never one still running in
-    /// this process); uploads in flight ask the regia which parts it has and
-    /// resend only the others; part folders and upload tokens left by items
-    /// that no longer hold them are deleted.
+    /// this process); uploads in flight get a status check (scheduled: the
+    /// regia says which parts it has and only the others are resent); part
+    /// folders and upload tokens left by items that no longer hold them are
+    /// deleted.
     public func resumeAfterLaunch() async throws {
-        for item in try await store.items(in: [.preparing]) where !preparingNow.contains(item.id) {
-            _ = try? await reprepare(item.id)
+        for listed in try await store.items(in: [.preparing]) where !preparingNow.contains(listed.id) {
+            await enterLane(listed.id)
+            if let item = try? await store.item(listed.id), item.state == .preparing, !preparingNow.contains(item.id) {
+                _ = try? await reprepare(item.id)
+            }
+            leaveLane(listed.id)
         }
         for item in try await store.items(in: [.sending]) {
-            await pollStatus(item.id)
+            requestPoll(item.id)
         }
-        // Tokens listed BEFORE reading the items: a token saved meanwhile
-        // belongs to an upload an item already holds (saved after the item).
+        // Tokens listed BEFORE reading the items: a token is saved only after
+        // its item holds the upload, so one listed here is held, or orphaned.
         let stored = tokens.storedUploadIDs()
         let live = try await store.items().filter { !$0.state.isFinal }
         let held = Set(live.compactMap(\.uploadID))
@@ -479,74 +454,270 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     /// Asks the regia again about an item «in invio» (e.g. when the app comes
-    /// back to the foreground).
+    /// back to the foreground). Schedules the check and returns.
     public func refresh(_ id: UUID) async {
-        await pollStatus(id)
+        requestPoll(id)
     }
 
     /// One pass of the queue for the app: prepares the oldest «da preparare»
     /// items while few items hold parts, and sends the «in coda» ones. An
-    /// item that fails is skipped; the others still go.
+    /// item that fails is skipped; the others still go. One pass at a time:
+    /// a call while a pass runs returns at once.
     /// `source` gives the bytes of an item (nil: not readable now).
     public func runOnce(source: @Sendable (TransferItem) -> (any ChunkSource)?) async throws {
-        var withParts = try await store.items(in: [.preparing, .queued, .sending]).count
-        for item in try await store.items(in: [.toPrepare]) where withParts < configuration.maxItemsWithParts {
+        guard !passRunning else { return }
+        passRunning = true
+        defer { passRunning = false }
+        for item in try await store.items(in: [.toPrepare]) {
+            // Counted again before each one: items prepared elsewhere count too.
+            let withParts = try await store.items(in: [.preparing, .queued, .sending]).count
+            guard withParts < configuration.maxItemsWithParts else { break }
             guard let chunks = source(item) else {
                 _ = try? await store.update(item.id, event: .stop(.originalUnavailable))
                 continue
             }
             // One item's error never holds the others back.
-            guard let prepared = try? await prepare(item.id, from: chunks) else { continue }
-            if prepared.state == .queued { withParts += 1 }
+            _ = try? await prepare(item.id, from: chunks)
         }
         for item in try await store.items(in: [.queued]) {
             _ = try? await send(item.id)
         }
     }
 
-    // MARK: - Transport events
+    // MARK: - Opening (lane held)
 
-    public func handle(_ event: PartEvent) async {
-        guard let item = try? await store.item(uploadID: event.uploadID), item.state == .sending else {
-            // A late event of an upload that ended or was reopened.
+    /// Opens (or resumes) the upload of a queued item, then starts its
+    /// missing parts or schedules a status check. Every opening bumps the
+    /// epoch; nothing of an earlier opening is left travelling.
+    private func openUpload(_ item: TransferItem) async throws -> TransferItem {
+        let id = item.id
+        guard item.state == .queued, let size = item.size, let sha256 = item.sha256, let plan = item.plan else {
+            throw TransferStoreError.illegal(IllegalTransition(from: item.state, event: .uploadOpened))
+        }
+        guard Set(item.missingParts).isSubset(of: staging.existingParts(for: id)) else {
+            return try await reprepare(id)
+        }
+        let previous = item.uploadID
+        if let previous {
+            await transport.cancel(uploadID: previous)
+        }
+        if item.eventID != nil {
+            // A resume: ask `/me` which evening is open now.
+            eventID = nil
+        }
+        var opened: UploadOpenResult?
+        var openedIn: String?
+        for _ in 0..<2 {
+            let event: String
+            switch await currentEvent() {
+            case .success(let value): event = value
+            case .failure(let error): return try await stopForError(id, error)
+            }
+            if let bound = item.eventID, bound != event {
+                // Opened in another evening: it waits there, parts kept,
+                // nothing opened in this one.
+                return try await stop(id, .eventChanged)
+            }
+            let request = UploadCreate(
+                eventID: event, recordingID: item.recordingID, originalName: item.originalName, size: size,
+                sha256: sha256, partSize: plan.partSize, partCount: plan.partCount)
+            do {
+                opened = try await server.openUpload(request)
+                openedIn = event
+                break
+            } catch {
+                if case .api(let api) = error, api.code == .eventChanged || api.code == .noEventOpen {
+                    eventID = nil
+                    if api.code == .eventChanged { continue }
+                }
+                return try await stopForError(id, error)
+            }
+        }
+        guard let opened, let openedIn else {
+            // The evening changed twice in a row: wait like for no evening.
+            return try await stop(id, .noEventOpen)
+        }
+        let upload = opened.upload
+        if let previous, previous != upload.uploadID {
+            // Another upload now: the old one's token and counts mean nothing.
+            tokens.remove(for: previous)
+            forgetFailures(of: id)
+        }
+
+        if upload.status == .delivered {
+            // «già ricevuto»: the regia has this recording already.
+            var patch = TransferPatch()
+            patch.uploadID = upload.uploadID
+            patch.alreadyReceived = true
+            patch.confirmedParts = Array(0..<plan.partCount)
+            let delivered = try await store.update(id, event: .delivered, patch)
+            staging.removeAll(for: id)
+            tokens.remove(for: upload.uploadID)
+            forgetRuntime(of: id)
+            return delivered
+        }
+        if upload.partSize != plan.partSize || upload.partCount != plan.partCount {
+            // A resumed upload keeps its original part size: split again.
+            var patch = TransferPatch()
+            patch.partSize = upload.partSize
+            patch.uploadID = upload.uploadID
+            patch.eventID = openedIn
+            staging.removeAll(for: id)
+            forgetFailures(of: id)
+            return try await store.update(id, event: .reprepare, patch)
+        }
+        var patch = TransferPatch()
+        patch.uploadID = upload.uploadID
+        patch.eventID = openedIn
+        patch.confirmedParts = upload.receivedParts
+        let cancelling = cancelsWaiting[id] != nil
+        let missing = Set(0..<plan.partCount).subtracting(upload.receivedParts)
+        if upload.uploadToken == nil && upload.status == .receiving && !missing.isEmpty && !cancelling {
+            // An open upload without its token (a regia fault): nothing can
+            // travel. Wait, never loop.
+            return try await stop(id, .regiaNotReady, patch: patch)
+        }
+        patch.uploadEpoch = item.uploadEpoch + 1
+        let sending = try await store.update(id, event: .uploadOpened, patch)
+        for index in upload.receivedParts {
+            staging.removePart(for: id, index: index)
+        }
+        if cancelling {
+            // The cancel waiting for this lane runs next and cancels this
+            // upload on the regia: no token kept, nothing started.
+            return sending
+        }
+        // The token is saved only once the item holds the upload; no part
+        // travels without it.
+        if let token = upload.uploadToken {
+            do {
+                try tokens.save(token, for: upload.uploadID)
+            } catch {
+                return try await stop(id, .keychainUnavailable, ifUploadID: upload.uploadID)
+            }
+        }
+        guard upload.status == .receiving, !sending.missingParts.isEmpty, let token = upload.uploadToken else {
+            requestPoll(id)
+            return sending
+        }
+        await startParts(sending, token: token)
+        return try await store.item(id) ?? sending
+    }
+
+    /// Schedules the opening of an item put back «in coda» by the queue.
+    private func scheduleOpen(_ id: UUID) {
+        guard openScheduled.insert(id).inserted else { return }
+        scheduler.schedule(after: .zero) { [self] in await openStep(id) }
+    }
+
+    private func openStep(_ id: UUID) async {
+        await enterLane(id)
+        defer { leaveLane(id) }
+        openScheduled.remove(id)
+        guard let item = try? await store.item(id), item.state == .queued else { return }
+        _ = try? await openUpload(item)
+    }
+
+    /// True (and counted) while the item's automatic reopenings are within
+    /// `maxReopensPerWindow` per `reopenWindow`.
+    private func allowReopen(_ id: UUID) -> Bool {
+        let now = scheduler.uptime
+        var recent = (reopenTimes[id] ?? []).filter { now - $0 < configuration.reopenWindow }
+        guard recent.count < configuration.maxReopensPerWindow else {
+            reopenTimes[id] = recent
+            return false
+        }
+        recent.append(now)
+        reopenTimes[id] = recent
+        return true
+    }
+
+    /// The upload token is not (or no longer) known: reopening the upload
+    /// (idempotent per recording) gives a new one; past the limit, the item
+    /// waits.
+    private func reopen(_ item: TransferItem, uploadID: String) async {
+        await transport.cancel(uploadID: uploadID)
+        guard allowReopen(item.id) else {
+            _ = try? await stop(item.id, .regiaNotReady, ifUploadID: uploadID)
             return
         }
-        let key = PartKey(uploadID: event.uploadID, index: event.index)
-        switch event.result {
-        case .success(let received):
-            attempts[key] = nil
+        guard (try? await store.update(item.id, event: .retry, ifUploadID: uploadID)) != nil else { return }
+        scheduleOpen(item.id)
+    }
+
+    /// `upload_not_found`: the evening open now does not know the upload.
+    /// Opened in another evening, it is not lost: it waits there with its
+    /// parts and confirmations («serata cambiata»). In the evening it was
+    /// opened in, the regia lost it: back to «in coda» for a new upload
+    /// (opened by a scheduled step with `reopen`, else by the next
+    /// `runOnce`), within the reopening limit.
+    private func uploadLost(_ item: TransferItem, uploadID: String, reopen: Bool) async {
+        await transport.cancel(uploadID: uploadID)
+        eventID = nil
+        switch await currentEvent() {
+        case .failure(let error):
+            _ = try? await stopForError(item.id, error, ifUploadID: uploadID)
+        case .success(let open) where item.eventID != nil && item.eventID != open:
+            _ = try? await stop(item.id, .eventChanged, ifUploadID: uploadID)
+        case .success:
+            tokens.remove(for: uploadID)
             var patch = TransferPatch()
-            patch.confirm = [event.index]
-            guard let updated = try? await store.update(item.id, patch, ifUploadID: event.uploadID) else { return }
-            staging.removePart(for: item.id, index: event.index)
-            if received.status != .receiving || updated.missingParts.isEmpty {
-                await pollStatus(item.id)
+            patch.uploadID = .some(nil)
+            patch.confirmedParts = []
+            guard allowReopen(item.id) else {
+                _ = try? await stop(item.id, .regiaNotReady, patch: patch, ifUploadID: uploadID)
+                return
             }
-        case .failure(let failure):
-            await handleFailure(failure, item: item, key: key)
+            guard (try? await store.update(item.id, event: .retry, patch, ifUploadID: uploadID)) != nil else {
+                return
+            }
+            forgetFailures(of: item.id)
+            if reopen {
+                scheduleOpen(item.id)
+            }
         }
     }
 
-    private func handleFailure(_ failure: PartFailure, item: TransferItem, key: PartKey) async {
+    // MARK: - Transport events
+
+    public func handle(_ event: PartEvent) async {
+        let id = event.itemID
+        await enterLane(id)
+        defer { leaveLane(id) }
+        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == event.uploadID,
+            item.uploadEpoch == event.epoch
+        else {
+            // A late event of an upload that ended, or of an earlier opening.
+            return
+        }
+        let key = PartKey(itemID: id, uploadID: event.uploadID, index: event.index)
+        switch event.result {
+        case .success(let received):
+            failures[key] = nil
+            var patch = TransferPatch()
+            patch.confirm = [event.index]
+            guard let updated = try? await store.update(id, patch, ifUploadID: event.uploadID) else { return }
+            staging.removePart(for: id, index: event.index)
+            if received.status != .receiving || updated.missingParts.isEmpty {
+                requestPoll(id)
+            }
+        case .failure(let failure):
+            await partFailed(failure, item: item, key: key)
+        }
+    }
+
+    private func partFailed(_ failure: PartFailure, item: TransferItem, key: PartKey) async {
         switch failure {
         case .api(let api):
             switch api.code {
             case .uploadClosed:
-                await pollStatus(item.id)
+                requestPoll(item.id)
             case .tokenInvalid, .sessionExpired:
-                // The upload token is not (or no longer) known: reopening the
-                // upload (idempotent per recording) gives a new one. Parts
-                // fail together: only the event that wins the move back to
-                // «in coda» reopens; the others find the item moved and stop.
-                guard (try? await store.update(item.id, event: .retry, ifUploadID: key.uploadID)) != nil else {
-                    return
-                }
-                await transport.cancel(uploadID: key.uploadID)
-                _ = try? await send(item.id)
+                await reopen(item, uploadID: key.uploadID)
             case .uploadNotFound:
-                await uploadNotFound(item, uploadID: key.uploadID, sendAgain: true)
+                await uploadLost(item, uploadID: key.uploadID, reopen: true)
             case .deviceRevoked, .deviceUnknown:
-                await stopEverything(.pairingLost, message: api.bodyWasErrorShape ? api.message : nil)
+                _ = try? await revoked(item.id, message: api.bodyWasErrorShape ? api.message : nil)
             case .partOutOfRange:
                 // The regia's part count is not ours: write the parts again.
                 await transport.cancel(uploadID: key.uploadID)
@@ -564,9 +735,7 @@ public actor TransferCoordinator: PartEventSink {
                     await retryPart(item, key: key, exhausted: .regiaNotReady)
                 } else {
                     await transport.cancel(uploadID: key.uploadID)
-                    _ = try? await stop(
-                        item.id, UploadRules.stopReason(for: .api(api)),
-                        message: api.bodyWasErrorShape ? api.message : nil, ifUploadID: key.uploadID)
+                    _ = try? await stopForError(item.id, .api(api), ifUploadID: key.uploadID)
                 }
             }
         case .transport, .invalidResponse:
@@ -580,25 +749,38 @@ public actor TransferCoordinator: PartEventSink {
         }
     }
 
-    /// Sends one failed part again (only that one), or stops the item after
-    /// `maxPartAttempts` sends.
+    /// Schedules one failed part again (only that one), after
+    /// `retryDelay * failures`; stops the item at `maxPartAttempts` failures.
     private func retryPart(_ item: TransferItem, key: PartKey, exhausted: StopReason) async {
-        let sent = (attempts[key] ?? 1) + 1
-        if sent > configuration.maxPartAttempts {
-            attempts[key] = nil
+        let count = (failures[key] ?? 0) + 1
+        guard count < configuration.maxPartAttempts else {
             await transport.cancel(uploadID: key.uploadID)
             _ = try? await stop(item.id, exhausted, cleanup: exhausted.needsNewParts, ifUploadID: key.uploadID)
             return
         }
-        attempts[key] = sent
-        await sleeper.sleep(for: configuration.retryDelay * (sent - 1))
-        guard let current = try? await store.item(item.id), current.state == .sending,
-            current.uploadID == key.uploadID, !current.confirmedParts.contains(key.index),
-            let part = partUpload(current, index: key.index)
+        failures[key] = count
+        let epoch = item.uploadEpoch
+        scheduler.schedule(after: configuration.retryDelay * count) { [self] in
+            await resendStep(key, epoch: epoch)
+        }
+    }
+
+    private func resendStep(_ key: PartKey, epoch: Int) async {
+        let id = key.itemID
+        await enterLane(id)
+        defer { leaveLane(id) }
+        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == key.uploadID,
+            item.uploadEpoch == epoch, !item.confirmedParts.contains(key.index)
         else { return }
+        guard !(await transport.inFlight(uploadID: key.uploadID)).contains(key.index) else { return }
+        guard let part = partUpload(item, index: key.index) else {
+            // A part file is gone (storage cleaned up): write them again.
+            await transport.cancel(uploadID: key.uploadID)
+            _ = try? await reprepare(id)
+            return
+        }
         guard let token = tokens.token(for: key.uploadID) else {
-            guard (try? await store.update(item.id, event: .retry, ifUploadID: key.uploadID)) != nil else { return }
-            _ = try? await send(item.id)
+            await reopen(item, uploadID: key.uploadID)
             return
         }
         await transport.start([part], token: token)
@@ -606,165 +788,111 @@ public actor TransferCoordinator: PartEventSink {
 
     // MARK: - Status
 
-    /// Follows `GET /uploads/{id}` until the upload is final, parts are
-    /// missing (they are resent), or the poll budget is spent.
-    private func pollStatus(_ id: UUID) async {
-        guard !polling.contains(id) else { return }
-        polling.insert(id)
-        defer { polling.remove(id) }
-        for _ in 0..<configuration.maxStatusPolls {
-            guard let item = try? await store.item(id), item.state == .sending, let uploadID = item.uploadID else {
-                return
-            }
-            let status: UploadStatusOut
-            do {
-                status = try await server.uploadStatus(uploadID: uploadID)
-            } catch {
-                await statusFailed(item, error: error)
-                return
-            }
-            switch status.status {
-            // Every change below holds only while the item still has this
-            // upload: a late answer about an upload it left changes nothing,
-            // and the poll goes on with the upload the item holds now (its
-            // own poll was skipped while this one was running).
-            case .delivered:
-                if (try? await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)) == nil,
-                    await movedOn(id, from: uploadID)
-                {
-                    continue
-                }
-                return
-            case .failed:
-                tokens.remove(for: uploadID)
-                await transport.cancel(uploadID: uploadID)
-                let message = status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." }
-                if (try? await stop(
-                    id, .uploadFailed, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)) == nil,
-                    await movedOn(id, from: uploadID)
-                {
-                    continue
-                }
-                return
-            case .cancelled:
-                tokens.remove(for: uploadID)
-                await transport.cancel(uploadID: uploadID)
-                if (try? await stop(
-                    id, .cancelledByRegia, cleanup: true, forgetUpload: true, ifUploadID: uploadID)) == nil,
-                    await movedOn(id, from: uploadID)
-                {
-                    continue
-                }
-                return
-            case .verifying, .receiving:
-                var patch = TransferPatch()
-                patch.confirm = status.receivedParts
-                guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else {
-                    if await movedOn(id, from: uploadID) { continue }
-                    return
-                }
-                for index in status.receivedParts {
-                    staging.removePart(for: id, index: index)
-                }
-                if status.status == .receiving && !updated.missingParts.isEmpty {
-                    guard let token = tokens.token(for: uploadID) else {
-                        guard (try? await store.update(id, event: .retry, ifUploadID: uploadID)) != nil else { return }
-                        polling.remove(id)
-                        _ = try? await send(id)
-                        return
-                    }
-                    await startParts(of: id, token: token)
-                    return
-                }
-                await sleeper.sleep(for: configuration.statusPollInterval)
-            }
-        }
+    /// Schedules a status check with a new budget of `maxStatusPolls`,
+    /// unless one is already pending (then only the budget is renewed).
+    private func requestPoll(_ id: UUID) {
+        pollBudget[id] = configuration.maxStatusPolls
+        schedulePoll(id, after: .zero)
     }
 
-    /// True when the item is «in invio» with an upload other than `uploadID`.
-    private func movedOn(_ id: UUID, from uploadID: String) async -> Bool {
-        guard let now = try? await store.item(id), now.state == .sending, let current = now.uploadID else {
-            return false
-        }
-        return current != uploadID
+    private func schedulePoll(_ id: UUID, after delay: Duration) {
+        guard pollScheduled.insert(id).inserted else { return }
+        scheduler.schedule(after: delay) { [self] in await pollStep(id) }
     }
 
-    private func statusFailed(_ item: TransferItem, error: MobileAPIError) async {
-        if case .api(let api) = error {
-            switch api.code {
-            case .uploadNotFound:
-                if let uploadID = item.uploadID {
-                    await uploadNotFound(item, uploadID: uploadID, sendAgain: false)
-                }
-                return
-            case .deviceRevoked, .deviceUnknown:
-                await stopEverything(.pairingLost, message: api.bodyWasErrorShape ? api.message : nil)
-                return
-            default:
-                break
-            }
-        }
-        if let uploadID = item.uploadID {
-            await transport.cancel(uploadID: uploadID)
-        }
-        _ = try? await stop(
-            item.id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error),
-            ifUploadID: item.uploadID)
-    }
-
-    /// `upload_not_found`: the evening open now does not know the upload.
-    /// Opened in another evening, it is not lost: it waits there with its
-    /// parts and confirmations («serata cambiata»). In the evening it was
-    /// opened in, the regia lost it: back to «in coda» for a new upload
-    /// (sent at once with `sendAgain`, else by the next `runOnce`).
-    private func uploadNotFound(_ item: TransferItem, uploadID: String, sendAgain: Bool) async {
-        await transport.cancel(uploadID: uploadID)
-        eventID = nil
-        switch await currentEvent() {
-        case .failure(let error):
-            var patch = TransferPatch()
-            patch.stopMessage = UploadRules.message(for: error)
-            _ = try? await store.update(
-                item.id, event: .stop(UploadRules.stopReason(for: error)), patch, ifUploadID: uploadID)
-        case .success(let open) where item.eventID != nil && item.eventID != open:
-            _ = try? await store.update(item.id, event: .stop(.eventChanged), ifUploadID: uploadID)
-        case .success:
-            // Parts fail together: only the event that wins the move back to
-            // «in coda» goes on; the others find the upload gone and stop.
-            var patch = TransferPatch()
-            patch.uploadID = .some(nil)
-            patch.confirmedParts = []
-            guard (try? await store.update(item.id, event: .retry, patch, ifUploadID: uploadID)) != nil else { return }
-            tokens.remove(for: uploadID)
-            attempts = attempts.filter { $0.key.uploadID != uploadID }
-            if sendAgain {
-                _ = try? await send(item.id)
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    /// Starts every missing part that the transport does not already hold.
-    private func startParts(of id: UUID, token: Secret) async {
-        guard let item = try? await store.item(id), item.state == .sending, let uploadID = item.uploadID else {
+    /// One `GET /uploads/{id}` in the item's lane, and what its answer says:
+    /// final (delivered, failed, cancelled), parts missing (started again),
+    /// or still verifying (another check after `statusPollInterval`, within
+    /// the budget).
+    private func pollStep(_ id: UUID) async {
+        await enterLane(id)
+        defer { leaveLane(id) }
+        pollScheduled.remove(id)
+        let left = pollBudget[id] ?? 0
+        guard left > 0 else {
+            pollBudget[id] = nil
             return
         }
+        pollBudget[id] = left - 1
+        guard let item = try? await store.item(id), item.state == .sending, let uploadID = item.uploadID else {
+            pollBudget[id] = nil
+            return
+        }
+        let status: UploadStatusOut
+        do {
+            status = try await server.uploadStatus(uploadID: uploadID)
+        } catch {
+            pollBudget[id] = nil
+            await statusFailed(item, uploadID: uploadID, error: error)
+            return
+        }
+        switch status.status {
+        case .delivered:
+            pollBudget[id] = nil
+            _ = try? await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
+        case .failed:
+            pollBudget[id] = nil
+            tokens.remove(for: uploadID)
+            await transport.cancel(uploadID: uploadID)
+            let message = status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." }
+            _ = try? await stop(
+                id, .uploadFailed, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+        case .cancelled:
+            pollBudget[id] = nil
+            tokens.remove(for: uploadID)
+            await transport.cancel(uploadID: uploadID)
+            _ = try? await stop(id, .cancelledByRegia, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+        case .verifying, .receiving:
+            var patch = TransferPatch()
+            patch.confirm = status.receivedParts
+            guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else {
+                pollBudget[id] = nil
+                return
+            }
+            for index in status.receivedParts {
+                staging.removePart(for: id, index: index)
+            }
+            if status.status == .receiving && !updated.missingParts.isEmpty {
+                pollBudget[id] = nil
+                if let token = tokens.token(for: uploadID) {
+                    await startParts(updated, token: token)
+                } else {
+                    await reopen(updated, uploadID: uploadID)
+                }
+                return
+            }
+            if left > 1 {
+                schedulePoll(id, after: configuration.statusPollInterval)
+            } else {
+                pollBudget[id] = nil
+            }
+        }
+    }
+
+    private func statusFailed(_ item: TransferItem, uploadID: String, error: MobileAPIError) async {
+        if case .api(let api) = error, api.code == .uploadNotFound {
+            await uploadLost(item, uploadID: uploadID, reopen: false)
+            return
+        }
+        await transport.cancel(uploadID: uploadID)
+        _ = try? await stopForError(item.id, error, ifUploadID: uploadID)
+    }
+
+    // MARK: - Helpers (lane held)
+
+    /// Starts every missing part that the transport does not already hold.
+    private func startParts(_ item: TransferItem, token: Secret) async {
+        guard let uploadID = item.uploadID else { return }
         let busy = await transport.inFlight(uploadID: uploadID)
-        let wanted = item.missingParts.filter { !busy.contains($0) }
         var parts: [PartUpload] = []
-        for index in wanted {
+        for index in item.missingParts where !busy.contains(index) {
             guard let part = partUpload(item, index: index) else {
                 // A part file is gone (storage cleaned up): write them again.
                 await transport.cancel(uploadID: uploadID)
-                _ = try? await reprepare(id)
+                _ = try? await reprepare(item.id)
                 return
             }
             parts.append(part)
-        }
-        for part in parts {
-            let key = PartKey(uploadID: uploadID, index: part.index)
-            attempts[key] = attempts[key] ?? 1
         }
         if !parts.isEmpty {
             await transport.start(parts, token: token)
@@ -777,7 +905,9 @@ public actor TransferCoordinator: PartEventSink {
         else { return nil }
         let url = staging.partURL(for: item.id, index: index)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return PartUpload(uploadID: uploadID, index: index, fileURL: url, length: length, sha256: item.partHashes[index])
+        return PartUpload(
+            itemID: item.id, epoch: item.uploadEpoch, uploadID: uploadID, index: index, fileURL: url, length: length,
+            sha256: item.partHashes[index])
     }
 
     private func finishDelivered(_ id: UUID, uploadID: String, partCount: Int) async throws -> TransferItem {
@@ -786,24 +916,37 @@ public actor TransferCoordinator: PartEventSink {
         let item = try await store.update(id, event: .delivered, patch, ifUploadID: uploadID)
         tokens.remove(for: uploadID)
         staging.removeAll(for: id)
-        attempts = attempts.filter { $0.key.uploadID != uploadID }
+        forgetRuntime(of: id)
         return item
     }
 
     private func reprepare(_ id: UUID) async throws -> TransferItem {
         staging.removeAll(for: id)
+        forgetFailures(of: id)
         return try await store.update(id, event: .reprepare)
+    }
+
+    private func forgetFailures(of id: UUID) {
+        failures = failures.filter { $0.key.itemID != id }
+    }
+
+    /// Drops the in-memory bookkeeping of an item that ended.
+    private func forgetRuntime(of id: UUID) {
+        forgetFailures(of: id)
+        reopenTimes[id] = nil
+        pollBudget[id] = nil
     }
 
     /// Stops an item. `cleanup` deletes its parts; `forgetUpload` drops the
     /// upload the regia closed (failed, cancelled), so the next try opens a
-    /// new one in the evening open then.
+    /// new one in the evening open then; `patch` carries more changes.
     /// With `ifUploadID`, only while the item still holds that upload.
+    @discardableResult
     private func stop(
         _ id: UUID, _ reason: StopReason, message: String? = nil, cleanup: Bool = false, forgetUpload: Bool = false,
-        ifUploadID: String? = nil
+        patch base: TransferPatch = TransferPatch(), ifUploadID: String? = nil
     ) async throws -> TransferItem {
-        var patch = TransferPatch()
+        var patch = base
         patch.stopMessage = message
         if cleanup {
             patch.confirmedParts = []
@@ -822,23 +965,69 @@ public actor TransferCoordinator: PartEventSink {
             if cleanup { staging.removeAll(for: id) }
             throw error
         }
+        // A stopped item starts a new run when retried.
+        forgetFailures(of: id)
+        pollBudget[id] = nil
         if cleanup { staging.removeAll(for: id) }
         return item
     }
 
-    /// Revoked phone: nothing can travel until it pairs again. Revocation
-    /// ends every upload token at once (PROTOCOL.md § 6): all are deleted.
-    private func stopEverything(_ reason: StopReason, message: String?) async {
+    /// Stops an item for a regia error; a revocation stops everything.
+    @discardableResult
+    private func stopForError(_ id: UUID, _ error: MobileAPIError, ifUploadID: String? = nil) async throws
+        -> TransferItem
+    {
+        if Self.isRevocation(error) {
+            return try await revoked(id, message: UploadRules.message(for: error))
+        }
+        return try await stop(
+            id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error), ifUploadID: ifUploadID)
+    }
+
+    /// The phone is revoked (seen while working on `id`, whose lane is held):
+    /// that item stops now, every token goes, the other items stop in a
+    /// scheduled sweep (each in its own lane).
+    @discardableResult
+    private func revoked(_ id: UUID, message: String?) async throws -> TransferItem {
+        revocationSeen(message: message)
+        if let item = try await store.item(id), let uploadID = item.uploadID {
+            await transport.cancel(uploadID: uploadID)
+        }
+        return try await stop(id, .pairingLost, message: message)
+    }
+
+    /// Revocation ends every upload token at once (PROTOCOL.md § 6): all are
+    /// deleted now; every item still in the queue's hands stops in a
+    /// scheduled sweep.
+    private func revocationSeen(message: String?) {
+        eventID = nil
         for uploadID in tokens.storedUploadIDs() {
             tokens.remove(for: uploadID)
         }
-        guard let items = try? await store.items(in: [.queued, .sending]) else { return }
-        for item in items {
-            if let uploadID = item.uploadID {
-                await transport.cancel(uploadID: uploadID)
+        guard !revocationSweepScheduled else { return }
+        revocationSweepScheduled = true
+        scheduler.schedule(after: .zero) { [self] in await stopAllForPairing(message: message) }
+    }
+
+    private func stopAllForPairing(message: String?) async {
+        revocationSweepScheduled = false
+        guard let listed = try? await store.items(in: [.queued, .sending]) else { return }
+        for entry in listed {
+            await enterLane(entry.id)
+            if let item = try? await store.item(entry.id), item.state == .queued || item.state == .sending {
+                if let uploadID = item.uploadID {
+                    await transport.cancel(uploadID: uploadID)
+                    tokens.remove(for: uploadID)
+                }
+                _ = try? await stop(item.id, .pairingLost, message: message)
             }
-            _ = try? await stop(item.id, reason, message: message)
+            leaveLane(entry.id)
         }
+    }
+
+    static func isRevocation(_ error: MobileAPIError) -> Bool {
+        guard case .api(let api) = error else { return false }
+        return api.code == .deviceRevoked || api.code == .deviceUnknown
     }
 
     /// The evening to upload into: cached, or read from `GET /me`.

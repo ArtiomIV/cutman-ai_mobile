@@ -66,8 +66,7 @@ public actor ForegroundPartTransport: PartTransport {
             let task = Task { [weak self] in
                 guard let self else { return }
                 let result = await self.send(part, token: token)
-                await self.finish(
-                    key, generation: mine, event: PartEvent(uploadID: part.uploadID, index: part.index, result: result))
+                await self.finish(key, generation: mine, event: PartEvent(part: part, result: result))
             }
             tasks[key] = Running(generation: mine, task: task)
         }

@@ -47,13 +47,32 @@ struct FixedFreeSpace: FreeSpaceProbe {
     func availableBytes(at url: URL) -> Int64? { bytes }
 }
 
-/// Counts the waits instead of waiting.
-actor CountingSleeper: Sleeper {
-    private(set) var waits: [Duration] = []
+/// The tests' Keychain: the in-memory store, whose writes can be made to
+/// fail (as the Keychain does before the first unlock).
+final class GuardedSecretStore: SecretStore, @unchecked Sendable {
+    // @unchecked: `failing` is touched only under `lock`.
+    private let lock = NSLock()
+    private var failing = false
+    let inner: InMemorySecretStore
 
-    func sleep(for duration: Duration) async {
-        waits.append(duration)
+    init(_ inner: InMemorySecretStore) {
+        self.inner = inner
     }
+
+    var failWrites: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+
+    func data(for key: String) throws -> Data? { try inner.data(for: key) }
+
+    func set(_ data: Data, for key: String) throws {
+        if failWrites { throw SecretStoreError.keychain(-25308) }  // errSecInteractionNotAllowed
+        try inner.set(data, for: key)
+    }
+
+    func delete(_ key: String) throws { try inner.delete(key) }
+    func keys(withPrefix prefix: String) throws -> [String] { try inner.keys(withPrefix: prefix) }
 }
 
 /// A temporary folder, deleted when the test's environment goes away.
@@ -78,13 +97,15 @@ struct TestEnvironment {
     let folder = TemporaryFolder()
     let regia = FakeRegia()
     let secrets = InMemorySecretStore()
-    let sleeper = CountingSleeper()
+    let keychain: GuardedSecretStore
+    let scheduler = ManualScheduler()
     let staging: StagingArea
     let storeURL: URL
     var configuration: TransferConfiguration
     var freeSpace = FixedFreeSpace(bytes: 100 * 1024 * mib)
 
     init(partSize: Int64 = 8 * mib) {
+        keychain = GuardedSecretStore(secrets)
         staging = StagingArea(root: folder.url.appendingPathComponent("staging", isDirectory: true))
         storeURL = folder.url.appendingPathComponent("queue.store")
         var configuration = TransferConfiguration()
@@ -99,10 +120,7 @@ struct TestEnvironment {
         let container = try TransferStore.makeContainer(url: storeURL)
         let store = TransferStore(modelContainer: container)
         let transport = FakePartTransport(regia: regia)
-        let coordinator = TransferCoordinator(
-            store: store, server: regia, transport: transport, staging: staging,
-            tokens: UploadTokenVault(store: secrets), freeSpace: freeSpace, sleeper: sleeper,
-            configuration: configuration)
+        let coordinator = makeCoordinator(store: store, transport: transport)
         await coordinator.attach()
         return (coordinator, transport)
     }
@@ -120,12 +138,14 @@ struct TestEnvironment {
 final class Gate: @unchecked Sendable {
     // @unchecked: `isOpen` and `waiters` are touched only under `lock`.
     private let lock = NSLock()
-    private var isOpen = false
+    private var opened = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var isOpen: Bool { lock.withLock { opened } }
 
     func open() {
         let waiting = lock.withLock {
-            isOpen = true
+            opened = true
             defer { waiters = [] }
             return waiters
         }
@@ -135,7 +155,7 @@ final class Gate: @unchecked Sendable {
     func wait() async {
         await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
             let now = lock.withLock {
-                if isOpen { return true }
+                if opened { return true }
                 waiters.append(waiter)
                 return false
             }

@@ -68,6 +68,23 @@ actor FakeRegia: UploadServer {
     var statusHold: (reached: Gate, release: Gate)?
     /// The regia opens this evening just as the next `POST /uploads` arrives.
     var eveningOnNextOpen: String?
+    /// `GET /me` throws this (e.g. `device_revoked`).
+    var meError: MobileAPIError?
+    /// Errors `DELETE /uploads/{id}` throws before doing anything, in order.
+    var cancelErrors: [MobileAPIError] = []
+    /// The next `DELETE /uploads/{id}` opens `reached`, waits for `release`,
+    /// then does its work.
+    var cancelHold: (reached: Gate, release: Gate)?
+    /// `POST /uploads` answers an open upload with `upload_token: null`
+    /// (a server fault: the contract gives a token to every open upload).
+    var nullTokenOnOpen = false
+    /// Every part is refused with `token_invalid`.
+    var refuseAllTokens = false
+    /// Every part makes the regia lose its upload (`upload_not_found`).
+    var loseUploadOnEveryPart = false
+    /// `GET /uploads/{id}` requests running now, and the most at once.
+    private(set) var statusInFlight = 0
+    private(set) var maxStatusInFlight = 0
 
     private(set) var uploads: [String: Upload] = [:]
     private(set) var meCalls = 0
@@ -84,6 +101,12 @@ actor FakeRegia: UploadServer {
     func set(openHold: (reached: Gate, release: Gate)?) { self.openHold = openHold }
     func set(statusHold: (reached: Gate, release: Gate)?) { self.statusHold = statusHold }
     func set(eveningOnNextOpen: String?) { self.eveningOnNextOpen = eveningOnNextOpen }
+    func set(meError: MobileAPIError?) { self.meError = meError }
+    func set(cancelErrors: [MobileAPIError]) { self.cancelErrors = cancelErrors }
+    func set(cancelHold: (reached: Gate, release: Gate)?) { self.cancelHold = cancelHold }
+    func set(nullTokenOnOpen: Bool) { self.nullTokenOnOpen = nullTokenOnOpen }
+    func set(refuseAllTokens: Bool) { self.refuseAllTokens = refuseAllTokens }
+    func set(loseUploadOnEveryPart: Bool) { self.loseUploadOnEveryPart = loseUploadOnEveryPart }
 
     /// Puts an upload in a given state (a regia that already has something).
     func seed(_ upload: Upload) { uploads[upload.id] = upload }
@@ -128,6 +151,7 @@ actor FakeRegia: UploadServer {
 
     func me() async throws(MobileAPIError) -> MeOut {
         meCalls += 1
+        if let meError { throw meError }
         return meAnswer
     }
 
@@ -169,7 +193,7 @@ actor FakeRegia: UploadServer {
             uploads[existing.id] = existing
             return UploadOpenResult(
                 upload: UploadOpened(
-                    uploadID: existing.id, uploadToken: Secret(token), status: existing.status,
+                    uploadID: existing.id, uploadToken: nullTokenOnOpen ? nil : Secret(token), status: existing.status,
                     partSize: existing.partSize, partCount: existing.partCount,
                     receivedParts: existing.parts.keys.sorted()),
                 isNew: false)
@@ -181,13 +205,17 @@ actor FakeRegia: UploadServer {
         uploads[upload.id] = upload
         return UploadOpenResult(
             upload: UploadOpened(
-                uploadID: upload.id, uploadToken: Secret(token), status: .receiving, partSize: upload.partSize,
+                uploadID: upload.id, uploadToken: nullTokenOnOpen ? nil : Secret(token), status: .receiving,
+                partSize: upload.partSize,
                 partCount: upload.partCount, receivedParts: []),
             isNew: true)
     }
 
     func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
         statusCalls += 1
+        statusInFlight += 1
+        maxStatusInFlight = max(maxStatusInFlight, statusInFlight)
+        defer { statusInFlight -= 1 }
         if !statusErrors.isEmpty { throw statusErrors.removeFirst() }
         guard var upload = openUpload(uploadID) else { throw .api(ContractFixtures.error(.uploadNotFound)) }
         if upload.status == .verifying {
@@ -217,6 +245,12 @@ actor FakeRegia: UploadServer {
 
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
         cancelCalls += 1
+        if let hold = cancelHold {
+            cancelHold = nil
+            hold.reached.open()
+            await hold.release.wait()
+        }
+        if !cancelErrors.isEmpty { throw cancelErrors.removeFirst() }
         guard var upload = openUpload(uploadID) else { throw .api(ContractFixtures.error(.uploadNotFound)) }
         if upload.status == .delivered || upload.status == .failed {
             throw .api(ContractFixtures.error(.uploadClosed))
@@ -233,6 +267,11 @@ actor FakeRegia: UploadServer {
         -> Result<PartReceived, PartFailure>
     {
         guard var upload = openUpload(uploadID) else {
+            return .failure(.api(ContractFixtures.error(.uploadNotFound)))
+        }
+        if refuseAllTokens { return .failure(.api(ContractFixtures.error(.tokenInvalid))) }
+        if loseUploadOnEveryPart {
+            uploads[uploadID] = nil
             return .failure(.api(ContractFixtures.error(.uploadNotFound)))
         }
         guard upload.tokens.contains(token) else {
