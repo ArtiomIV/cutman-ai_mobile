@@ -101,7 +101,7 @@ actor EventCollector: PartEventSink {
     }
 }
 
-@Suite("Foreground part transport (pinned URLSession, not tried on the real server)")
+@Suite("Foreground part transport (pinned URLSession, against a stub; the real regia: InteropTransferTests)")
 struct ForegroundPartTransportTests {
     static let itemID = UUID()
 

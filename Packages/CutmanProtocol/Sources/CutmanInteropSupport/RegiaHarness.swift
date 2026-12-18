@@ -1,3 +1,4 @@
+import CryptoKit
 import CutmanProtocol
 import Foundation
 
@@ -34,6 +35,10 @@ public struct RegiaHarness: Sendable {
     /// The evening the harness opened.
     public let eventID: String
     public let hosts: [String]
+    /// The evening's ingest folder on this Mac: where a phone's delivered
+    /// file lands (T16.8). The macOS tests and the simulator (a process of
+    /// this Mac) read it to compare the delivered file with the source.
+    public let ingestDirectory: URL
 
     /// Whether the environment asks for the interop tests.
     public static var isRequested: Bool {
@@ -52,7 +57,8 @@ public struct RegiaHarness: Sendable {
         guard let object = try? JSONSerialization.jsonObject(with: Data(jsonLine.utf8)) as? [String: Any],
             let main = object["main_url"] as? String, let url = URL(string: main),
             let port = object["lan_port"] as? Int, let spki = object["spki"] as? String,
-            let eventID = object["event_id"] as? String, let hosts = object["hosts"] as? [String]
+            let eventID = object["event_id"] as? String, let hosts = object["hosts"] as? [String],
+            let ingest = object["ingest_dir"] as? String
         else {
             throw HarnessError("the harness line is not the documented JSON")
         }
@@ -63,11 +69,15 @@ public struct RegiaHarness: Sendable {
         guard (1...65535).contains(port), spki.utf8.count == 43, !eventID.isEmpty else {
             throw HarnessError("lan_port, spki or event_id out of shape")
         }
+        guard ingest.hasPrefix("/") else {
+            throw HarnessError("ingest_dir must be an absolute path")
+        }
         self.mainURL = url
         self.lanPort = port
         self.spki = spki
         self.eventID = eventID
         self.hosts = hosts
+        self.ingestDirectory = URL(fileURLWithPath: ingest, isDirectory: true)
     }
 
     // MARK: - The regia's API (as the regia page calls it)
@@ -128,6 +138,49 @@ public struct RegiaHarness: Sendable {
             }
         }
         return labels
+    }
+
+    /// The open evening's arrivals from the phones, as the regia lists
+    /// them (`GET /api/mobile/uploads`, oldest first).
+    public func uploads() async throws -> [RegiaUpload] {
+        let answer = try await call("GET", "/api/mobile/uploads")
+        guard let rows = answer["uploads"] as? [[String: Any]] else {
+            throw HarnessError("GET /api/mobile/uploads: no uploads list")
+        }
+        return try rows.map { row in
+            guard let id = row["upload_id"] as? String, let status = row["status"] as? String,
+                let partCount = row["part_count"] as? Int, let received = row["received_count"] as? Int
+            else { throw HarnessError("GET /api/mobile/uploads: a row out of shape") }
+            return RegiaUpload(
+                uploadID: id, deviceID: row["device_id"] as? String, label: row["label"] as? String,
+                originalName: row["original_name"] as? String, finalName: row["final_name"] as? String,
+                status: status, reason: row["reason"] as? String, receivedCount: received, partCount: partCount)
+        }
+    }
+
+    /// The regia's row of one upload.
+    public func upload(_ uploadID: String) async throws -> RegiaUpload {
+        guard let row = try await uploads().first(where: { $0.uploadID == uploadID }) else {
+            throw HarnessError("the regia does not list upload \(uploadID)")
+        }
+        return row
+    }
+
+    /// Lowercase hex SHA-256 of a file, read in 1 MiB chunks.
+    public static func sha256Hex(ofFileAt url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// One line of evidence in the test log (`interop evidence: ...`), so a
+    /// run's log shows what was compared even after the harness's folder is gone.
+    public static func evidence(_ line: String) {
+        print("interop evidence: \(line)")
     }
 
     // MARK: - The whole pairing, through the app's own code
@@ -214,6 +267,21 @@ public struct PairingState: Sendable, Equatable {
     public let matchCode: String?
     public let requestStatus: String?
     public let deviceName: String?
+}
+
+/// One phone's upload as the regia lists it (`GET /api/mobile/uploads`).
+public struct RegiaUpload: Sendable, Equatable {
+    public let uploadID: String
+    public let deviceID: String?
+    public let label: String?
+    public let originalName: String?
+    /// The name the regia gave the file in `ingest/` (once it chose one).
+    public let finalName: String?
+    /// `receiving`, `verifying`, `delivered`, `failed`, `cancelled`.
+    public let status: String
+    public let reason: String?
+    public let receivedCount: Int
+    public let partCount: Int
 }
 
 /// A phone paired and accepted by the regia.

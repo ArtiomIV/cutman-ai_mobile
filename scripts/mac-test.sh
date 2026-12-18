@@ -563,6 +563,9 @@ if [ "$interop" = "yes" ]; then
             record "interop: ${suite:0:40}" 1 0 "not run or not passed ($log)"
         fi
     done
+    # What the interop tests compared (source vs delivered SHA-256), for the summary.
+    interop_evidence="$(grep -h 'interop evidence:' "$run_dir"/swift-test-*.log "$run_dir/xcodebuild-test.log" 2>/dev/null |
+        sed -E 's/^.*interop evidence: //' | sort -u)"
     stop_harness
     if [ "$harness_rc" = "0" ]; then
         record "interop harness stopped" 0 0 "exit 0 (stdin closed)"
@@ -634,6 +637,10 @@ if [ "$our_count" -ne 0 ]; then
 fi
 if [ "$other_count" -ne 0 ]; then
     printf '%s\n' "$other_warnings" | head -n 20
+fi
+if [ -n "${interop_evidence:-}" ]; then
+    echo "interop evidence:"
+    printf '%s\n' "$interop_evidence" | sed 's/^/  /'
 fi
 echo "logs: $run_dir"
 if [ "$failed" -ne 0 ]; then

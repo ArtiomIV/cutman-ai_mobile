@@ -165,38 +165,99 @@ struct InteropTests {
         #expect(try await regia.eveningLabels()[phone.deviceID] == nil, "out of the evening")
     }
 
-    @Test("upload routes not built yet: 501 not_implemented, mapped as a server error")
-    func uploadsNotImplemented() async throws {
+    @Test("upload routes on the real regia: 201, resume 200 with a new token, GET with either token, DELETE, refusals")
+    func uploadRoutes() async throws {
         let key = SoftwareDeviceKey()
         let phone = try await regia.pair(
             key: key, deviceName: "Interop uploads", label: RegiaHarness.uniqueLabel("MAC"))
         let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key)
-        let size: Int64 = 20 * 1024 * 1024 + 7
         let partSize: Int64 = 8 * 1024 * 1024
         let create = UploadCreate(
-            eventID: regia.eventID, recordingID: "pk1-interop-recording", originalName: "IMG_0001.MOV", size: size,
-            sha256: String(repeating: "ab", count: 32), partSize: partSize, partCount: 3)
-        let uploadID = String(repeating: "u", count: 22)
+            eventID: regia.eventID, recordingID: "pk1-interop-routes-\(UUID().uuidString.prefix(8))",
+            originalName: "IMG_0001.MOV", size: 2 * partSize + 7, sha256: String(repeating: "ab", count: 32),
+            partSize: partSize, partCount: 3)
 
-        func expectNotImplemented(_ call: () async throws(MobileAPIError) -> Void) async {
+        // 201: a new upload, nothing received yet, its own token.
+        let opened = try await session.openUpload(create)
+        #expect(opened.isNew)
+        #expect(opened.upload.status == .receiving)
+        #expect(opened.upload.receivedParts.isEmpty)
+        #expect(opened.upload.partSize == partSize && opened.upload.partCount == 3)
+        let uploadID = opened.upload.uploadID
+        let firstToken = try #require(opened.upload.uploadToken)
+
+        // 200: the same recording resumes the same upload with a NEW token.
+        let resumed = try await session.openUpload(create)
+        #expect(!resumed.isNew)
+        #expect(resumed.upload.uploadID == uploadID)
+        #expect(resumed.upload.status == .receiving)
+        let secondToken = try #require(resumed.upload.uploadToken)
+        #expect(secondToken != firstToken)
+
+        // GET with the session and with both upload tokens (the earlier one stays valid).
+        let bySession = try await session.uploadStatus(uploadID: uploadID)
+        #expect(bySession.status == .receiving && bySession.receivedParts.isEmpty && bySession.partCount == 3)
+        #expect(bySession.reason == nil)
+        #expect(try await phone.client.uploadStatus(uploadID: uploadID, token: firstToken).status == .receiving)
+        #expect(try await phone.client.uploadStatus(uploadID: uploadID, token: secondToken).status == .receiving)
+        let listed = try await regia.upload(uploadID)
+        #expect(listed.deviceID == phone.deviceID)
+        #expect(listed.status == "receiving" && listed.finalName == nil && listed.partCount == 3)
+
+        // DELETE: cancelled, and the same answer again.
+        #expect(try await session.cancelUpload(uploadID: uploadID).status == .cancelled)
+        #expect(try await session.cancelUpload(uploadID: uploadID).status == .cancelled)
+        // The upload token still READS the final state after the end.
+        #expect(try await phone.client.uploadStatus(uploadID: uploadID, token: firstToken).status == .cancelled)
+        #expect(try await regia.upload(uploadID).status == "cancelled")
+        // A cancelled upload does not block the recording: 201, a new upload.
+        let again = try await session.openUpload(create)
+        #expect(again.isNew && again.upload.uploadID != uploadID)
+        #expect(try await session.cancelUpload(uploadID: again.upload.uploadID).status == .cancelled)
+
+        // Refusals, each with the contract's status and code.
+        func expectRefusal(
+            _ status: Int, _ code: APIErrorCode, _ call: () async throws(MobileAPIError) -> Void
+        ) async {
             do {
                 try await call()
-                Issue.record("a stub route answered 2xx")
+                Issue.record("expected \(status) \(code.rawValue), got 2xx")
             } catch {
                 guard case .api(let api) = error else {
-                    Issue.record("expected an API error, got \(error)")
+                    Issue.record("expected \(status) \(code.rawValue), got \(error)")
                     return
                 }
-                #expect(api.httpStatus == 501)
-                #expect(api.code == .notImplemented)
-                #expect(api.bodyWasErrorShape)
-                #expect(api.statusClass == .serverError)
+                #expect(api.httpStatus == status && api.code == code, "\(api.httpStatus) \(api.code.rawValue)")
+                #expect(api.bodyWasErrorShape && !api.message.isEmpty)
             }
         }
-        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.openUpload(create) }
-        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.uploadStatus(uploadID: uploadID) }
-        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.cancelUpload(uploadID: uploadID) }
-        #expect(await session.sessionOpenings == 1, "a 501 is not a session problem")
+        await expectRefusal(404, .uploadNotFound) { () throws(MobileAPIError) in
+            _ = try await session.uploadStatus(uploadID: String(repeating: "u", count: 22))
+        }
+        await expectRefusal(404, .uploadNotFound) { () throws(MobileAPIError) in
+            _ = try await session.cancelUpload(uploadID: String(repeating: "u", count: 22))
+        }
+        var heic = create
+        heic.recordingID += "-heic"
+        heic.originalName = "IMG_0001.HEIC"
+        await expectRefusal(415, .formatNotAllowed) { () throws(MobileAPIError) in _ = try await session.openUpload(heic) }
+        var huge = create
+        huge.recordingID += "-huge"
+        huge.size = 20_000_000_001
+        huge.partSize = 256 * 1024 * 1024
+        huge.partCount = Int((huge.size + huge.partSize - 1) / huge.partSize)
+        await expectRefusal(413, .fileTooLarge) { () throws(MobileAPIError) in _ = try await session.openUpload(huge) }
+        var otherEvening = create
+        otherEvening.eventID = "not-this-evening"
+        await expectRefusal(409, .eventChanged) { () throws(MobileAPIError) in
+            _ = try await session.openUpload(otherEvening)
+        }
+        var wrongCount = create
+        wrongCount.partCount = 4
+        await expectRefusal(422, .validationError) { () throws(MobileAPIError) in
+            _ = try await session.openUpload(wrongCount)
+        }
+        #expect(await session.sessionOpenings == 1, "no refusal is a session problem")
     }
 }
 

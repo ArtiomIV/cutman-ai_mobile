@@ -7,8 +7,10 @@ import Foundation
 /// iPhone (ARCHITETTURA § 9): when the app is suspended its tasks stop, and
 /// `resumeAfterLaunch` / `refresh` resend what the regia is missing.
 ///
-/// NOT yet tried against the real server (its part route answers `501`
-/// until the server tasks T16.6-T16.8).
+/// Tried against the real server (T16.8, `scripts/mac-test.sh --interop`):
+/// the interop suites carry a 20 MiB file through it in 8 MiB parts, on
+/// macOS and from the app on the simulator, and compare the delivered file's
+/// SHA-256 with the source. Not yet tried on a real iPhone over Wi-Fi.
 public actor ForegroundPartTransport: PartTransport {
     private let baseURL: URL
     private let session: URLSession
