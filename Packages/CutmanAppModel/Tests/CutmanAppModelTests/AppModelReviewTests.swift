@@ -1,3 +1,4 @@
+import CryptoKit
 import CutmanProtocol
 import CutmanTransfer
 import Foundation
@@ -16,6 +17,17 @@ final class KeyLog: @unchecked Sendable {
     func runtime(_ key: String) { lock.withLock { runtimeKeys.append(key) } }
     var pairing: [String] { lock.withLock { pairingKeys } }
     var runtime: [String] { lock.withLock { runtimeKeys } }
+}
+
+/// The stored device key, made (in software, as on the simulator) when
+/// there is none: the tests never depend on the Secure Enclave, which
+/// refuses keys while the Mac has no user logged in.
+func storedSoftwareKey(in store: any SecretStore) throws -> any DeviceKey {
+    if try store.data(for: DeviceKeyStore.storageKey) == nil {
+        // Kind byte 2 = software raw key (DeviceKeyStore's format).
+        try store.set(Data([2]) + P256.Signing.PrivateKey().rawRepresentation, for: DeviceKeyStore.storageKey)
+    }
+    return try DeviceKeyStore.load(from: store)
 }
 
 /// The fixes of the T16.15 review: pairing again, the old runtime's end,
@@ -41,7 +53,7 @@ struct AppModelReviewTests {
         let service = try Harness.accepting()
         var deps = h.dependencies()
         deps.makePairingService = {
-            keys.pairing(try DeviceKeyStore.loadOrCreate(in: secrets).publicKeyBase64)
+            keys.pairing(try storedSoftwareKey(in: secrets).publicKeyBase64)
             return service
         }
         let engine = h.engine
@@ -81,7 +93,7 @@ struct AppModelReviewTests {
         let record = Harness.record()
         #expect(throws: DeviceKeyError.missing) { try deps.makeRuntime(record) }
         #expect(secrets.keys.isEmpty, "no key created by the runtime")
-        _ = try DeviceKeyStore.loadOrCreate(in: secrets)
+        _ = try storedSoftwareKey(in: secrets)
         let runtime = try deps.makeRuntime(record)
         let session = try #require(runtime.regia as? SessionClient)
         #expect(session.tokenKey == record.sessionTokenKey)
@@ -281,7 +293,7 @@ struct AppModelReviewTests {
     func unpairWipesFirst() async throws {
         let h = try Harness()
         try h.savePairing()
-        _ = try DeviceKeyStore.loadOrCreate(in: h.secrets)
+        _ = try storedSoftwareKey(in: h.secrets)
         let live = try await h.seeds.sending(confirmed: 1)
         let secrets = h.secrets
         let seenAtCancel = EventLog()
@@ -305,7 +317,7 @@ struct AppModelReviewTests {
         let flaky = FlakySecrets()
         let h = try Harness(secrets: flaky)
         try h.savePairing()
-        _ = try DeviceKeyStore.loadOrCreate(in: flaky)
+        _ = try storedSoftwareKey(in: flaky)
         flaky.failDeletes([DeviceKeyStore.storageKey])
         let model = h.model()
         await model.start(loop: false)
@@ -416,7 +428,7 @@ struct AppModelReviewTests {
         for code in [APIErrorCode.deviceRevoked, .deviceUnknown] {
             let h = try Harness()
             try h.savePairing()
-            _ = try DeviceKeyStore.loadOrCreate(in: h.secrets)
+            _ = try storedSoftwareKey(in: h.secrets)
             try h.secrets.set("t", for: Harness.record().sessionTokenKey)
             let model = h.model(me: .failure(.api(APIError(httpStatus: 401, code: code, message: "x"))))
             await model.start(loop: false)
