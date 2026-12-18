@@ -1,0 +1,68 @@
+import Foundation
+import Testing
+
+@testable import CutmanMobile
+
+/// Checks the Info.plist the app ships with. The tests run hosted in the app,
+/// so `Bundle.main` is the app bundle.
+@Suite("App configuration")
+struct AppConfigurationTests {
+    private func value(_ key: String) -> Any? {
+        Bundle.main.object(forInfoDictionaryKey: key)
+    }
+
+    @Test("bundle identity and version")
+    func identity() {
+        #expect(Bundle.main.bundleIdentifier == "com.artiomivanov.cutmanai")
+        #expect(value("CFBundleDisplayName") as? String == "CutManAI")
+        #expect(value("CFBundleShortVersionString") as? String == "0.1.0")
+        #expect(value("CFBundleVersion") as? String == "1")
+    }
+
+    @Test("App Transport Security allows only the local network")
+    func appTransportSecurity() throws {
+        let ats = try #require(value("NSAppTransportSecurity") as? [String: Any])
+        #expect(ats["NSAllowsLocalNetworking"] as? Bool == true)
+        #expect(ats["NSAllowsArbitraryLoads"] == nil)
+        #expect(Set(ats.keys) == ["NSAllowsLocalNetworking"])
+    }
+
+    @Test(
+        "every permission has an explanation",
+        arguments: [
+            "NSLocalNetworkUsageDescription",
+            "NSCameraUsageDescription",
+            "NSPhotoLibraryUsageDescription",
+        ]
+    )
+    func usageDescription(key: String) throws {
+        let text = try #require(value(key) as? String)
+        #expect(text.count > 20)
+    }
+
+    @Test("portrait only")
+    func portraitOnly() {
+        let orientations = value("UISupportedInterfaceOrientations") as? [String]
+        #expect(orientations == ["UIInterfaceOrientationPortrait"])
+    }
+}
+
+@Suite("Tabs")
+struct AppTabTests {
+    @Test("four tabs in order, with Italian labels")
+    func labels() {
+        #expect(AppTab.allCases.map(\.title) == ["Video", "Trasferimenti", "Connessione", "Impostazioni"])
+    }
+
+    @Test("accessibility identifiers are unique")
+    func identifiersAreUnique() {
+        let ids = AppTab.allCases.flatMap { [$0.tabIdentifier, $0.screenIdentifier] }
+        #expect(Set(ids).count == ids.count)
+    }
+
+    @Test("every tab says what it will hold", arguments: AppTab.allCases)
+    func summaries(tab: AppTab) {
+        #expect(!tab.summary.isEmpty)
+        #expect(!tab.systemImage.isEmpty)
+    }
+}
