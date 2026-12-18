@@ -84,6 +84,13 @@ public protocol PartEventSink: AnyObject, Sendable {
 ///   the queue resends what `GET /uploads/{id}` says is missing.
 /// - The transport never deletes part files and never decides that a video is
 ///   delivered: the queue does both, after the regia's answer.
+/// - The queue awaits `start`, `inFlight` and `cancel` while it holds an
+///   item's lane. They must return without waiting for the queue: never
+///   await `sink.handle` inside them (it needs that same lane: deadlock).
+///   Events are sent from the transport's own tasks.
+/// - `start` is idempotent per (upload id, index, epoch): a part already
+///   queued for that opening is not queued twice; the same part of a newer
+///   opening replaces the old one (whose event is then never sent).
 public protocol PartTransport: Sendable {
     /// Sets where events go (the queue calls it once, before any `start`).
     func attach(_ sink: any PartEventSink) async

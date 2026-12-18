@@ -23,6 +23,10 @@ public struct TransferConfiguration: Sendable {
     /// that clears by itself (`retryWaiting` tries again later).
     public var maxReopensPerWindow = 3
     public var reopenWindow: Duration = .seconds(60)
+    /// Times a status check may start parts again after a part's answer said
+    /// `upload_closed` (the regia contradicting itself) before the item stops
+    /// with a wait that clears by itself. A confirmed part resets the count.
+    public var maxClosedRechecks = 3
 
     public init() {}
 }
@@ -163,6 +167,13 @@ public actor TransferCoordinator: PartEventSink {
     private var openScheduled: Set<UUID> = []
     /// When each item's upload was reopened by the queue (`uptime`).
     private var reopenTimes: [UUID: [Duration]] = [:]
+    /// Items put back «in coda» by an automatic reopening, and the `uptime`
+    /// of their scheduled opening: no other caller opens them earlier.
+    private var notBefore: [UUID: Duration] = [:]
+    /// Items whose part was answered `upload_closed` since their last status check.
+    private var closedSeen: Set<UUID> = []
+    /// Status checks that started parts again after an `upload_closed`.
+    private var closedRechecks: [UUID: Int] = [:]
     private var revocationSweepScheduled = false
     /// Items whose parts are being written now, in this process.
     private var preparingNow: Set<UUID> = []
@@ -309,7 +320,21 @@ public actor TransferCoordinator: PartEventSink {
         defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         if item.state == .sending { return item }
+        if item.state == .queued, let until = notBefore[id], scheduler.uptime < until {
+            // Reopened by the queue: its scheduled step opens it, not earlier.
+            return item
+        }
         return try await openUpload(item)
+    }
+
+    /// Cancels asked for `id` and still waiting for its lane (for the tests).
+    func cancelsWaitingCount(_ id: UUID) -> Int {
+        cancelsWaiting[id] ?? 0
+    }
+
+    /// Callers waiting for `id`'s lane, the holder not counted (for the tests).
+    func laneWaiters(_ id: UUID) -> Int {
+        lanes[id]?.count ?? 0
     }
 
     /// Cancels an item: on the regia too when an upload is open. A video the
@@ -473,7 +498,13 @@ public actor TransferCoordinator: PartEventSink {
             let withParts = try await store.items(in: [.preparing, .queued, .sending]).count
             guard withParts < configuration.maxItemsWithParts else { break }
             guard let chunks = source(item) else {
-                _ = try? await store.update(item.id, event: .stop(.originalUnavailable))
+                // Decided in the lane, on the item as it is now: the list
+                // read above may be stale.
+                await enterLane(item.id)
+                if let current = try? await store.item(item.id), current.state == .toPrepare {
+                    _ = try? await stop(item.id, .originalUnavailable)
+                }
+                leaveLane(item.id)
                 continue
             }
             // One item's error never holds the others back.
@@ -497,6 +528,7 @@ public actor TransferCoordinator: PartEventSink {
         guard Set(item.missingParts).isSubset(of: staging.existingParts(for: id)) else {
             return try await reprepare(id)
         }
+        notBefore[id] = nil
         let previous = item.uploadID
         if let previous {
             await transport.cancel(uploadID: previous)
@@ -604,8 +636,10 @@ public actor TransferCoordinator: PartEventSink {
         return try await store.item(id) ?? sending
     }
 
-    /// Schedules the opening of an item put back «in coda» by the queue.
+    /// Schedules the opening of an item put back «in coda» by the queue;
+    /// until then `send` (and so `runOnce`, `retryWaiting`) leaves it alone.
     private func scheduleOpen(_ id: UUID, after delay: Duration) {
+        notBefore[id] = scheduler.uptime + delay
         guard openScheduled.insert(id).inserted else { return }
         scheduler.schedule(after: delay) { [self] in await openStep(id) }
     }
@@ -649,10 +683,9 @@ public actor TransferCoordinator: PartEventSink {
     /// `upload_not_found`: the evening open now does not know the upload.
     /// Opened in another evening, it is not lost: it waits there with its
     /// parts and confirmations («serata cambiata»). In the evening it was
-    /// opened in, the regia lost it: back to «in coda» for a new upload
-    /// (opened by a scheduled step with `reopen`, else by the next
-    /// `runOnce`), within the reopening limit.
-    private func uploadLost(_ item: TransferItem, uploadID: String, reopen: Bool) async {
+    /// opened in, the regia lost it: back to «in coda» for a new upload,
+    /// opened by a scheduled step, within the reopening limit.
+    private func uploadLost(_ item: TransferItem, uploadID: String) async {
         await transport.cancel(uploadID: uploadID)
         eventID = nil
         switch await currentEvent() {
@@ -673,9 +706,7 @@ public actor TransferCoordinator: PartEventSink {
                 return
             }
             forgetFailures(of: item.id)
-            if reopen {
-                scheduleOpen(item.id, after: delay)
-            }
+            scheduleOpen(item.id, after: delay)
         }
     }
 
@@ -695,6 +726,8 @@ public actor TransferCoordinator: PartEventSink {
         switch event.result {
         case .success(let received):
             failures[key] = nil
+            closedSeen.remove(id)
+            closedRechecks[id] = nil
             var patch = TransferPatch()
             patch.confirm = [event.index]
             guard let updated = try? await store.update(id, patch, ifUploadID: event.uploadID) else { return }
@@ -712,11 +745,14 @@ public actor TransferCoordinator: PartEventSink {
         case .api(let api):
             switch api.code {
             case .uploadClosed:
+                // The status check says what the regia has; if it asks for
+                // parts again, that counts (`maxClosedRechecks`).
+                closedSeen.insert(item.id)
                 requestPoll(item.id)
             case .tokenInvalid, .sessionExpired:
                 await reopen(item, uploadID: key.uploadID)
             case .uploadNotFound:
-                await uploadLost(item, uploadID: key.uploadID, reopen: true)
+                await uploadLost(item, uploadID: key.uploadID)
             case .deviceRevoked, .deviceUnknown:
                 _ = try? await revoked(item.id, message: api.bodyWasErrorShape ? api.message : nil)
             case .partOutOfRange:
@@ -855,6 +891,17 @@ public actor TransferCoordinator: PartEventSink {
             }
             if status.status == .receiving && !updated.missingParts.isEmpty {
                 pollBudget[id] = nil
+                if closedSeen.remove(id) != nil {
+                    let rechecks = (closedRechecks[id] ?? 0) + 1
+                    guard rechecks <= configuration.maxClosedRechecks else {
+                        // A part says closed, the status says receiving, again
+                        // and again: wait instead of going round.
+                        await transport.cancel(uploadID: uploadID)
+                        _ = try? await stop(id, .regiaNotReady, ifUploadID: uploadID)
+                        return
+                    }
+                    closedRechecks[id] = rechecks
+                }
                 if let token = tokens.token(for: uploadID) {
                     await startParts(updated, token: token)
                 } else {
@@ -872,7 +919,7 @@ public actor TransferCoordinator: PartEventSink {
 
     private func statusFailed(_ item: TransferItem, uploadID: String, error: MobileAPIError) async {
         if case .api(let api) = error, api.code == .uploadNotFound {
-            await uploadLost(item, uploadID: uploadID, reopen: false)
+            await uploadLost(item, uploadID: uploadID)
             return
         }
         await transport.cancel(uploadID: uploadID)
@@ -936,6 +983,9 @@ public actor TransferCoordinator: PartEventSink {
         forgetFailures(of: id)
         reopenTimes[id] = nil
         pollBudget[id] = nil
+        notBefore[id] = nil
+        closedSeen.remove(id)
+        closedRechecks[id] = nil
     }
 
     /// Stops an item. `cleanup` deletes its parts; `forgetUpload` drops the
@@ -969,6 +1019,9 @@ public actor TransferCoordinator: PartEventSink {
         // A stopped item starts a new run when retried.
         forgetFailures(of: id)
         pollBudget[id] = nil
+        notBefore[id] = nil
+        closedSeen.remove(id)
+        closedRechecks[id] = nil
         if cleanup { staging.removeAll(for: id) }
         return item
     }
@@ -1018,15 +1071,22 @@ public actor TransferCoordinator: PartEventSink {
         guard let listed = try? await store.items(in: [.toPrepare, .queued, .sending, .stopped]) else { return }
         for entry in listed where !preparingNow.contains(entry.id) {
             await enterLane(entry.id)
-            if let item = try? await store.item(entry.id), Self.travels(item), !preparingNow.contains(item.id) {
-                if let uploadID = item.uploadID {
-                    await transport.cancel(uploadID: uploadID)
-                    tokens.remove(for: uploadID)
-                }
-                _ = try? await stop(item.id, .pairingLost, message: message)
-            }
+            await stopForPairing(entry.id, message: message)
             leaveLane(entry.id)
         }
+    }
+
+    /// One item of the sweep (lane held). The decision is taken on the item
+    /// read in the lane, and `preparingNow` is checked again after the last
+    /// suspension: a preparation started meanwhile is left to end.
+    private func stopForPairing(_ id: UUID, message: String?) async {
+        guard let item = try? await store.item(id), Self.travels(item), !preparingNow.contains(id) else { return }
+        if let uploadID = item.uploadID {
+            await transport.cancel(uploadID: uploadID)
+            tokens.remove(for: uploadID)
+        }
+        guard !preparingNow.contains(id) else { return }
+        _ = try? await stop(id, .pairingLost, message: message)
     }
 
     /// An item the revocation sweep stops.

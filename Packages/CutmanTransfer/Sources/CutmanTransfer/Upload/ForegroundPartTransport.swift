@@ -27,6 +27,7 @@ public actor ForegroundPartTransport: PartTransport {
 
     private struct Running {
         let generation: UInt64
+        let epoch: Int
         let task: Task<Void, Never>
     }
 
@@ -70,7 +71,12 @@ public actor ForegroundPartTransport: PartTransport {
     public func start(_ parts: [PartUpload], token: Secret) {
         for part in parts {
             let key = Key(uploadID: part.uploadID, index: part.index)
-            guard tasks[key] == nil else { continue }
+            if let running = tasks[key] {
+                // The same opening's part is already on its way; an earlier
+                // opening's is replaced (its end sends no event).
+                guard running.epoch < part.epoch else { continue }
+                running.task.cancel()
+            }
             generation += 1
             let mine = generation
             let task = Task { [weak self] in
@@ -78,7 +84,7 @@ public actor ForegroundPartTransport: PartTransport {
                 let result = await self.send(part, token: token)
                 await self.finish(key, generation: mine, event: PartEvent(part: part, result: result))
             }
-            tasks[key] = Running(generation: mine, task: task)
+            tasks[key] = Running(generation: mine, epoch: part.epoch, task: task)
         }
     }
 

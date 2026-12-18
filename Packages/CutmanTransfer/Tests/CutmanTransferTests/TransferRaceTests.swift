@@ -7,21 +7,12 @@ import Testing
 /// 20 MiB + a bit in 8 MiB parts: three parts, the last one short.
 private let raceFileSize = Int(20 * mib) + 4321
 
-/// Waits (up to `seconds`) for `condition`. Used where the OLD code did
-/// something at once that the queue must now do only in its turn: the
-/// test gives the old behaviour time to show, then goes on either way.
-private func eventually(_ seconds: Double = 1, _ condition: @Sendable () async -> Bool) async -> Bool {
-    let deadline = Date().addingTimeInterval(seconds)
-    while Date() < deadline {
-        if await condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return await condition()
-}
-
 /// The races and loops found in the T16.13 reviews, fixed by one lane per
-/// item, an epoch per opening and bounded reopenings. Every test failed on
-/// the queue of 0dd051b (`nullTokenIsBounded` never ended there).
+/// item, an epoch per opening and bounded reopenings. The first thirteen
+/// failed on the queue of 0dd051b (`nullTokenIsBounded` never ended there);
+/// the reopen timing, `upload_closed` and stale-pass tests came with 89fac36's
+/// review. No test sleeps: they wait on gates, on the coordinator's lane and
+/// cancel counters, and on the manual scheduler.
 @Suite("Queue: races and bounded loops", .timeLimit(.minutes(1)))
 struct TransferRaceTests {
     private func prepared(
@@ -71,8 +62,9 @@ struct TransferRaceTests {
         let sending = Task { try await coordinator.send(ready.id) }
         await starting.reached.wait()  // opened; its parts about to start
         let cancelling = Task { try await coordinator.cancel(ready.id) }
+        await waitUntil { await coordinator.cancelsWaitingCount(ready.id) == 1 }
         // The old queue ran the cancel at once, up to its DELETE.
-        _ = await eventually { deleting.reached.isOpen }
+        #expect(!deleting.reached.isOpen, "the cancel waits for the opening in its lane")
         starting.release.open()
         _ = try? await sending.value
         deleting.release.open()
@@ -103,7 +95,8 @@ struct TransferRaceTests {
         let late = Task {
             await transport.inject(partEvent(first, .failure(.api(ContractFixtures.error(.uploadNotFound)))))
         }
-        _ = await eventually { await env.regia.openCalls.count == 2 }
+        await waitUntil { await coordinator.laneWaiters(ready.id) == 1 }  // the event waits behind the cancel
+        #expect(await env.regia.openCalls.count == 1, "nothing reopened while the cancel runs")
         hold.release.open()
         let cancelled = try await cancelling.value
         await late.value
@@ -113,9 +106,8 @@ struct TransferRaceTests {
         #expect(try await item(coordinator, ready.id).state == .cancelled)
         #expect(await transport.pending().isEmpty, "nothing reopened is left travelling")
         #expect(env.secrets.keys.isEmpty)
-        if let reopened = await env.regia.upload(recordingID: "pk1-recording-a") {
-            #expect(reopened.status == .cancelled, "an upload opened meanwhile is cancelled too")
-        }
+        #expect(await env.regia.openCalls.count == 1, "the late event, after the cancel, reopened nothing")
+        #expect(await env.regia.upload(recordingID: "pk1-recording-a") == nil, "no upload opened meanwhile")
     }
 
     @Test("a reopening that gets another upload id deletes the old upload's token at once")
@@ -148,7 +140,7 @@ struct TransferRaceTests {
         await env.regia.set(refuseAllTokens: true)
         await env.drive(transport)
         let opens = await env.regia.openCalls.count
-        #expect(opens <= 4, "the first open and at most 3 reopens (\(opens))")
+        #expect((2...4).contains(opens), "the first open and 1 to 3 reopens (\(opens))")
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason?.clearsByItself == true)
     }
@@ -162,7 +154,7 @@ struct TransferRaceTests {
         await env.regia.set(loseUploadOnEveryPart: true)
         await env.drive(transport)
         let opens = await env.regia.openCalls.count
-        #expect(opens <= 4, "the first open and at most 3 reopens (\(opens))")
+        #expect((2...4).contains(opens), "the first open and 1 to 3 reopens (\(opens))")
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason?.clearsByItself == true)
     }
@@ -275,35 +267,29 @@ struct TransferRaceTests {
         await transport.deliver(uploadID, 0)
         await transport.deliver(uploadID, 1)
         await env.settle()
-        // The phone lost the token: the next status check reopens the upload.
+        // The phone lost the token: the status check below reopens the upload.
         try env.secrets.delete("upload-token." + uploadID)
-        let starting = (reached: Gate(), release: Gate())
-        await transport.set(inFlightHold: starting)
-        let first = Task {
-            await coordinator.refresh(ready.id)
-            await env.settle()
-        }
-        await starting.reached.wait()  // reopened; the missing part about to start
         let status = (reached: Gate(), release: Gate())
         await env.regia.set(statusHold: status)
-        let second = Task {
+        await coordinator.refresh(ready.id)
+        #expect(env.scheduler.pendingSteps == 1)
+        let first = Task { _ = await env.scheduler.runNext() }
+        await status.reached.wait()  // its GET is held
+        // Asked again and again meanwhile: one more check at most, waiting.
+        for _ in 0..<5 {
             await coordinator.refresh(ready.id)
-            await env.settle()
         }
-        _ = await eventually { status.reached.isOpen }
-        starting.release.open()
-        // While that answer is held, ask again and again (the old queue lost
-        // its «polling» marker when the reopening poll ended).
-        _ = await eventually {
-            await coordinator.refresh(ready.id)
-            return await env.regia.maxStatusInFlight > 1
-        }
+        #expect(env.scheduler.pendingSteps == 1, "one check pending, not one per ask")
+        let second = Task { _ = await env.scheduler.runNext() }
+        await waitUntil { await coordinator.laneWaiters(ready.id) == 1 }  // it waits for the lane
+        #expect(await env.regia.statusCalls == 1)
         status.release.open()
         await first.value
         await second.value
         await env.drive(transport)
 
         #expect(await env.regia.maxStatusInFlight == 1)
+        #expect(await env.regia.openCalls.count == 2, "reopened once for the lost token")
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
     }
@@ -333,6 +319,83 @@ struct TransferRaceTests {
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
+    }
+
+    // MARK: - Reopen timing, closed uploads, passes on stale lists
+
+    @Test("an item put back «in coda» by a reopening waits for its scheduled time: no pass opens it earlier")
+    func reopenDelayHonouredByPasses() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: raceFileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.fail(uploadID, 0, with: .api(ContractFixtures.error(.tokenInvalid)))
+        #expect(try await item(coordinator, ready.id).state == .queued)
+        #expect(env.scheduler.pendingSteps == 1, "its opening is scheduled")
+        try await coordinator.runOnce(source: { _ in nil })
+        #expect(try await coordinator.send(ready.id).state == .queued)
+        try await coordinator.retryWaiting()
+        #expect(await env.regia.openCalls.count == 1, "nobody opened it before its time")
+        await env.settle()
+        #expect(env.scheduler.waits == [env.configuration.retryDelay])
+        #expect(await env.regia.openCalls.count == 2, "its scheduled step opened it")
+        #expect(try await item(coordinator, ready.id).state == .sending)
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
+    @Test("parts answered upload_closed while the status says receiving, again and again: a wait, not a loop")
+    func uploadClosedContradictionIsBounded() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: raceFileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        let closed = PartFailure.api(ContractFixtures.error(.uploadClosed))
+        for _ in 0..<2 {
+            await transport.fail(uploadID, 0, with: closed)
+            await env.settle()
+        }
+        // A part confirmed: the count starts again.
+        await transport.deliver(uploadID, 1)
+        await env.settle()
+        let cap = env.configuration.maxClosedRechecks
+        for _ in 0..<cap {
+            await transport.fail(uploadID, 0, with: closed)
+            await env.settle()
+            #expect(try await item(coordinator, ready.id).state == .sending)
+        }
+        await transport.fail(uploadID, 0, with: closed)
+        await env.settle()
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .regiaNotReady)
+        #expect(now.stopReason?.clearsByItself == true)
+        #expect(await transport.pending().isEmpty, "nothing left travelling")
+        #expect(await transport.startCalls.count == 1 + 2 + cap, "part 0 restarted once per status check")
+    }
+
+    @Test("a pass never stops an item that moved on after the pass listed it")
+    func passDecidesOnTheItemAsItIsNow() async throws {
+        var env = TestEnvironment()
+        env.configuration.maxItemsWithParts = 3
+        let (coordinator, _) = try await env.launch()
+        let gated = GatedChunkSource(data: testBytes(count: 9_000_000, seed: 1))
+        let a = try await coordinator.enqueue(env.video(recording: "pk1-a", size: 9_000_000))
+        let b = try await coordinator.enqueue(env.video(recording: "pk1-b", size: 9_000_001))
+        let source: @Sendable (TransferItem) -> (any ChunkSource)? = { item in
+            item.recordingID == "pk1-a" ? gated : nil  // b: not readable by this pass
+        }
+        let pass = Task { try await coordinator.runOnce(source: source) }
+        await gated.reached.wait()  // the pass listed a and b; a is being prepared
+        // Meanwhile b is prepared by another caller.
+        let readyB = try await coordinator.prepare(
+            b.id, from: MemoryChunkSource(data: testBytes(count: 9_000_001, seed: 2)))
+        #expect(readyB.state == .queued)
+        gated.release.open()
+        try await pass.value
+        await env.settle()
+        #expect(try await item(coordinator, a.id).state == .sending)
+        let nowB = try await item(coordinator, b.id)
+        #expect(nowB.state == .sending, "b was queued when the pass reached it: sent, not stopped as unreadable")
     }
 
     // MARK: - Passes

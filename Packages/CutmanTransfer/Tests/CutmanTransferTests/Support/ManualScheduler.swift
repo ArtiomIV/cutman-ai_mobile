@@ -40,19 +40,26 @@ final class ManualScheduler: StepScheduler, @unchecked Sendable {
         }
     }
 
+    /// Runs the earliest step only; `false` when none is pending.
+    @discardableResult
+    func runNext() async -> Bool {
+        let next: Job? = lock.withLock {
+            guard let index = jobs.indices.min(by: { (jobs[$0].due, jobs[$0].order) < (jobs[$1].due, jobs[$1].order) })
+            else { return nil }
+            let job = jobs.remove(at: index)
+            clock = max(clock, job.due)
+            return job
+        }
+        guard let next else { return false }
+        await next.step()
+        return true
+    }
+
     /// Runs every step, including those the steps schedule (bounded, so a
     /// bug cannot loop forever).
     func runAll(limit: Int = 500) async {
         for _ in 0..<limit {
-            let next: Job? = lock.withLock {
-                guard let index = jobs.indices.min(by: { (jobs[$0].due, jobs[$0].order) < (jobs[$1].due, jobs[$1].order) })
-                else { return nil }
-                let job = jobs.remove(at: index)
-                clock = max(clock, job.due)
-                return job
-            }
-            guard let next else { return }
-            await next.step()
+            guard await runNext() else { return }
         }
     }
 }
@@ -78,6 +85,15 @@ extension TestEnvironment {
             await settle()
             if await transport.pending().isEmpty && scheduler.pendingSteps == 0 { return }
         }
+    }
+}
+
+/// Waits until `condition` holds: a state the code under test reaches (a
+/// caller queued in a lane…), checked every millisecond, never a fixed sleep.
+/// The suite's time limit bounds it.
+func waitUntil(_ condition: @Sendable () async -> Bool) async {
+    while !(await condition()) {
+        try? await Task.sleep(for: .milliseconds(1))
     }
 }
 

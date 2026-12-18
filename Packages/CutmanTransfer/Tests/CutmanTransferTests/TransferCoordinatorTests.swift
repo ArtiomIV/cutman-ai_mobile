@@ -1008,6 +1008,7 @@ struct TransferCoordinatorTests {
         await hold.reached.wait()
         // The cancel waits for the opening in flight, then runs right after it.
         let cancelling = Task { try await coordinator.cancel(ready.id) }
+        await waitUntil { await coordinator.cancelsWaitingCount(ready.id) == 1 }  // queued behind the opening
         hold.release.open()
         _ = try await sending.value
         #expect(try await cancelling.value.state == .cancelled)
@@ -1039,7 +1040,7 @@ struct TransferCoordinatorTests {
         let event = Task {
             await transport.inject(partEvent(lateEvent, .failure(.api(ContractFixtures.error(.uploadNotFound)))))
         }
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await coordinator.laneWaiters(ready.id) == 1 }
         #expect(try await item(coordinator, ready.id).state == .sending, "the event waits for the check")
         hold.release.open()
         await poll.value

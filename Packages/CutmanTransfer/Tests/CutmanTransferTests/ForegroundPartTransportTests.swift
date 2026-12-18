@@ -115,12 +115,12 @@ struct ForegroundPartTransportTests {
         return ForegroundPartTransport(baseURL: URL(string: "https://\(host):8711/m/v1")!, configuration: configuration)
     }
 
-    private func part(length: Int = 1000, index: Int = 3) throws -> PartUpload {
+    private func part(length: Int = 1000, index: Int = 3, epoch: Int = 1) throws -> PartUpload {
         let data = testBytes(count: length, seed: UInt64(index))
         let url = folder.url.appendingPathComponent(String(format: "part-%05d", index))
         try data.write(to: url)
         return PartUpload(
-            itemID: Self.itemID, epoch: 1, uploadID: uploadID, index: index, fileURL: url, length: Int64(length),
+            itemID: Self.itemID, epoch: epoch, uploadID: uploadID, index: index, fileURL: url, length: Int64(length),
             sha256: sha256Hex(data))
     }
 
@@ -216,6 +216,26 @@ struct ForegroundPartTransportTests {
             return
         }
         #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
+    }
+
+    @Test("start twice for the same opening: one request; a newer opening's part replaces the old one")
+    func startIsIdempotentPerEpoch() async throws {
+        let host = "regia-epoch.test"
+        PartStubProtocol.register(host: host, status: 200, body: ContractFixtures.data("part_received"), delay: 0.3)
+        let transport = transport(host: host)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        let first = try part(epoch: 1)
+        await transport.start([first], token: token)
+        await transport.start([first], token: token)
+        await transport.start([try part(epoch: 2)], token: token)
+        await transport.start([first], token: token)  // an earlier opening's start, late: ignored
+        #expect(await transport.inFlight(uploadID: uploadID) == [3])
+        let events = await sink.waitForEvents(1)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(await sink.events.count == 1, "one event, the newest opening's")
+        #expect(events.first?.epoch == 2)
+        #expect(PartStubProtocol.requests(host: host).count <= 2, "the same opening's part never went twice")
     }
 
     @Test("an error body becomes the contract's error")
