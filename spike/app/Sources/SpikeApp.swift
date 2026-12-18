@@ -50,10 +50,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
+        AppStateBox.shared.set(AppStateBox.name(application.applicationState))
+        BackgroundCompletion.add(completionHandler)
         EventLog.shared.log(
             "bg_events_launch", result: "iOS woke the app for the session",
-            detail: "id=\(identifier) state=\(AppStateBox.name(application.applicationState))")
-        BackgroundCompletion.handler = completionHandler
+            detail: "id=\(identifier) handlers waiting=\(BackgroundCompletion.handlers.count)")
         Uploader.shared.start()
     }
 

@@ -79,16 +79,24 @@ struct TaskKey: Sendable, Hashable {
     }
 }
 
-/// Called on main when iOS has delivered every event of the background session.
+/// The completion handlers of `handleEventsForBackgroundURLSession`, called on
+/// main when iOS has delivered every event of the background session. A LIST:
+/// on the simulator iOS called that method several times in a row (5 times in
+/// 7 ms) before one `urlSessionDidFinishEvents`; keeping only the last
+/// handler would leave the others uncalled.
 @MainActor
 enum BackgroundCompletion {
-    static var handler: (() -> Void)?
+    static var handlers: [() -> Void] = []
+
+    static func add(_ handler: @escaping () -> Void) {
+        handlers.append(handler)
+    }
 
     static func fire() {
-        let pending = handler
-        handler = nil
-        pending?()
-        EventLog.shared.log("bg_completion_called", result: pending == nil ? "none stored" : "called")
+        let pending = handlers
+        handlers.removeAll()
+        for handler in pending { handler() }
+        EventLog.shared.log("bg_completion_called", result: "\(pending.count) handlers called")
     }
 }
 
