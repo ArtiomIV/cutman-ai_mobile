@@ -2,27 +2,27 @@ import XCTest
 
 /// Launches the app, finds the four tabs, opens each one and keeps a
 /// screenshot of every screen in the test results.
+///
+/// Tabs are found by their label: on iOS 26 an accessibility identifier set
+/// inside SwiftUI's `.tabItem` does not reach the tab bar button. Each screen
+/// is then checked through its own identifier.
 @MainActor
 final class TabNavigationUITests: XCTestCase {
     private struct ExpectedTab {
-        let tabIdentifier: String
         let label: String
         let screenIdentifier: String
-        let name: String
+        let screenshotName: String
     }
 
     // Kept apart from AppTab on purpose: the UI test checks what the user sees.
     private let expectedTabs = [
-        ExpectedTab(tabIdentifier: "tab.videos", label: "Video", screenIdentifier: "screen.videos", name: "video"),
+        ExpectedTab(label: "Video", screenIdentifier: "screen.videos", screenshotName: "tab-video"),
         ExpectedTab(
-            tabIdentifier: "tab.transfers", label: "Trasferimenti", screenIdentifier: "screen.transfers",
-            name: "trasferimenti"),
+            label: "Trasferimenti", screenIdentifier: "screen.transfers", screenshotName: "tab-trasferimenti"),
         ExpectedTab(
-            tabIdentifier: "tab.connection", label: "Connessione", screenIdentifier: "screen.connection",
-            name: "connessione"),
+            label: "Connessione", screenIdentifier: "screen.connection", screenshotName: "tab-connessione"),
         ExpectedTab(
-            tabIdentifier: "tab.settings", label: "Impostazioni", screenIdentifier: "screen.settings",
-            name: "impostazioni"),
+            label: "Impostazioni", screenIdentifier: "screen.settings", screenshotName: "tab-impostazioni"),
     ]
 
     func testFourTabsOpenTheirScreens() throws {
@@ -39,13 +39,12 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertEqual(tabBar.buttons.count, expectedTabs.count, "Unexpected number of tabs")
 
         for tab in expectedTabs {
-            let button = tabBar.buttons[tab.tabIdentifier]
+            let button = tabBar.buttons[tab.label]
             guard button.waitForExistence(timeout: 10) else {
                 attachHierarchy(of: app)
-                XCTFail("Tab \(tab.tabIdentifier) not found")
+                XCTFail("Tab \(tab.label) not found")
                 return
             }
-            XCTAssertEqual(button.label, tab.label)
 
             button.tap()
 
@@ -56,7 +55,7 @@ final class TabNavigationUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars[tab.label].exists, "Title \(tab.label) missing")
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "tab-\(tab.name)"
+            screenshot.name = tab.screenshotName
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }

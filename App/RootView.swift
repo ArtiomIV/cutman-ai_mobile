@@ -11,7 +11,6 @@ struct RootView: View {
                 PlaceholderScreen(tab: tab)
                     .tabItem {
                         Label(tab.title, systemImage: tab.systemImage)
-                            .accessibilityIdentifier(tab.tabIdentifier)
                     }
                     .tag(tab)
             }

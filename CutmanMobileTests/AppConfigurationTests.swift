@@ -54,9 +54,9 @@ struct AppTabTests {
         #expect(AppTab.allCases.map(\.title) == ["Video", "Trasferimenti", "Connessione", "Impostazioni"])
     }
 
-    @Test("accessibility identifiers are unique")
+    @Test("screen identifiers are unique")
     func identifiersAreUnique() {
-        let ids = AppTab.allCases.flatMap { [$0.tabIdentifier, $0.screenIdentifier] }
+        let ids = AppTab.allCases.map(\.screenIdentifier)
         #expect(Set(ids).count == ids.count)
     }
 

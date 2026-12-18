@@ -41,9 +41,8 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Accessibility identifier of the tab bar button (UI tests).
-    var tabIdentifier: String { "tab.\(rawValue)" }
-
-    /// Accessibility identifier of the screen content (UI tests).
+    /// Accessibility identifier of the screen content (UI tests). The tab bar
+    /// buttons have none: on iOS 26 an identifier set inside `.tabItem` does
+    /// not reach the UITabBar button, so UI tests find tabs by their label.
     var screenIdentifier: String { "screen.\(rawValue)" }
 }
