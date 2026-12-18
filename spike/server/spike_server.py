@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["cryptography"]
+# dependencies = ["cryptography>=46,<49"]  # 49+ has no Intel Mac wheel (same pin as cutman-ai)
 # ///
 """CutManAI mobile, M0 spike server (T16.2). THROWAWAY CODE.
 
@@ -10,8 +10,12 @@ certificate pinned by its SPKI, and a big file sent in numbered parts. It is
 NOT the real server (that is `cutman-ai/cutman/mobile/`) and nothing here is
 reused by it.
 
-    uv run --with cryptography spike/server/spike_server.py --port 8711 --dir <out>
-    uv run --with cryptography spike/server/spike_server.py --selftest
+    uv run spike/server/spike_server.py --port 8711 --dir <out>
+    uv run spike/server/spike_server.py --selftest
+
+(the dependency, cryptography < 49, is declared in the script header above:
+49 and later ship no package for Intel Macs, and `uv run --with cryptography`
+alone would try to compile it there).
 
 SECURITY: there is no authentication beyond the TLS pin the phone checks.
 Anyone on the same network can upload files into <out>. Run it ONLY on a
