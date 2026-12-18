@@ -40,10 +40,16 @@ struct AppConfigurationTests {
         #expect(text.count > 20)
     }
 
-    @Test("portrait only")
+    @Test("iPhone only")
+    func iPhoneOnly() {
+        #expect(value("UIDeviceFamily") as? [Int] == [1])
+    }
+
+    @Test("portrait only, with no iPad orientations")
     func portraitOnly() {
         let orientations = value("UISupportedInterfaceOrientations") as? [String]
         #expect(orientations == ["UIInterfaceOrientationPortrait"])
+        #expect(value("UISupportedInterfaceOrientations~ipad") == nil)
     }
 }
 

@@ -16,7 +16,6 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
-    TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 
@@ -44,6 +43,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.artiomivanov.cutmanai
         PRODUCT_NAME: CutmanMobile
+        # iPhone only. Set on the target: XcodeGen's iOS preset sets "1,2" at
+        # target level, which would override a project-level value.
+        TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -59,14 +61,6 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # iPhone only (TARGETED_DEVICE_FAMILY 1): this key is never used, but
-        # without it Xcode warns "All interface orientations must be supported
-        # unless the app requires full screen".
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: >-
           CutManAI usa la rete locale per inviare i tuoi video al computer di regia.
         NSCameraUsageDescription: >-
