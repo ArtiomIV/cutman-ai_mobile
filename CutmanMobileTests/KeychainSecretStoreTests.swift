@@ -1,3 +1,4 @@
+import CryptoKit
 import CutmanProtocol
 import Foundation
 import Security
@@ -66,9 +67,13 @@ struct KeychainSecretStoreTests {
         let again = try DeviceKeyStore.loadOrCreate(in: store)
         #expect(again.publicKeyDER == key.publicKeyDER)
         #expect(key.publicKeyDER.count == 91)
-        #if targetEnvironment(simulator)
-            // No Secure Enclave on the simulator: the software fallback.
-            #expect(key is SoftwareDeviceKey)
-        #endif
+        // The simulator has a Secure Enclave when its Mac has one (T2 or
+        // Apple silicon): then the key must live there.
+        #expect((key is SecureEnclaveDeviceKey) == SecureEnclave.isAvailable)
+
+        let message = Data("cutman-mobile-session-v1\n".utf8) + Data(repeating: 5, count: 32)
+            + Data("nZD7qyLolFzSogA0227i5w".utf8)
+        let signature = try P256.Signing.ECDSASignature(derRepresentation: try again.sign(message))
+        #expect(try P256.Signing.PublicKey(derRepresentation: key.publicKeyDER).isValidSignature(signature, for: message))
     }
 }

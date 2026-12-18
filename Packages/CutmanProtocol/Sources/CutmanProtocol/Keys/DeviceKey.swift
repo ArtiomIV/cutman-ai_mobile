@@ -54,7 +54,8 @@ public struct SecureEnclaveDeviceKey: DeviceKey {
     }
 }
 
-/// A software key, for the simulator (no Secure Enclave) and the tests.
+/// A software key, for the tests and for a simulator or Mac without a
+/// Secure Enclave (the simulator has one when its Mac does).
 public struct SoftwareDeviceKey: DeviceKey {
     private let key: P256.Signing.PrivateKey
 
@@ -74,6 +75,20 @@ public struct SoftwareDeviceKey: DeviceKey {
     }
 }
 
+// Keys never print their material: a failed test expectation or a log line
+// shows only the kind of key.
+extension SecureEnclaveDeviceKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "SecureEnclaveDeviceKey(<private>)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
+extension SoftwareDeviceKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "SoftwareDeviceKey(<private>)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
 public enum DeviceKeyError: Error, Sendable, Equatable {
     /// The access control of the Secure Enclave key could not be built.
     case accessControl
@@ -88,9 +103,9 @@ public enum DeviceKeyError: Error, Sendable, Equatable {
 ///
 /// One item, `storageKey`: a kind byte (1 = Secure Enclave blob, 2 = software
 /// raw key) followed by the key data. An existing key is always reused (a new
-/// key means pairing again). A software key is allowed only where there is no
-/// Secure Enclave to prefer: the simulator, macOS test runs, or when the
-/// caller says so explicitly.
+/// key means pairing again). The Secure Enclave is used whenever it is
+/// available (also on a simulator whose Mac has one); a software key only
+/// where there is none and only off a real iPhone.
 public enum DeviceKeyStore {
     public static let storageKey = "device-signing-key"
 
@@ -99,8 +114,8 @@ public enum DeviceKeyStore {
         case software = 2
     }
 
-    /// Whether this build may fall back to a software key: never on a real
-    /// iPhone.
+    /// Whether this build may fall back to a software key when there is no
+    /// Secure Enclave: never on a real iPhone.
     public static var softwareKeyAllowed: Bool {
         #if os(iOS) && !targetEnvironment(simulator)
             false

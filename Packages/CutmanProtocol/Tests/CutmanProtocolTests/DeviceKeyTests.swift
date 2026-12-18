@@ -70,6 +70,20 @@ struct DeviceKeyTests {
         #expect(signature.count <= 72)
     }
 
+    @Test("a key never prints its private material")
+    func keysAreRedacted() throws {
+        let key = SoftwareDeviceKey()
+        let raw = key.rawRepresentation
+        let rawForms = [raw.base64EncodedString(), raw.map { String(format: "%02x", $0) }.joined(), "\(Array(raw))"]
+        for text in allRenderings(of: key) + allRenderings(of: [key as any DeviceKey]) {
+            #expect(text.contains("<private>"), "\(text)")
+            for form in rawForms {
+                #expect(!text.contains(form))
+            }
+        }
+        #expect(String(describing: key) == "SoftwareDeviceKey(<private>)")
+    }
+
     @Test("publicKeyDER is a 91-byte P-256 SubjectPublicKeyInfo")
     func publicKeyShape() throws {
         let key = SoftwareDeviceKey()
@@ -142,6 +156,9 @@ struct DeviceKeyTests {
         #expect(key is SecureEnclaveDeviceKey)
         let stored = try #require(try store.data(for: DeviceKeyStore.storageKey))
         #expect(stored.first == 1)
+        for text in allRenderings(of: key) {
+            #expect(!text.contains("dataRepresentation") && text.contains("SecureEnclaveDeviceKey(<private>)"), "\(text)")
+        }
         #expect(key.publicKeyDER.count == 91)
 
         let message = try SessionMessage.build(nonce: Data(repeating: 3, count: 32), deviceID: "nZD7qyLolFzSogA0227i5w")
