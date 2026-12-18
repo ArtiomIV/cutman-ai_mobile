@@ -59,6 +59,14 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # iPhone only (TARGETED_DEVICE_FAMILY 1): this key is never used, but
+        # without it Xcode warns "All interface orientations must be supported
+        # unless the app requires full screen".
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: >-
           CutManAI usa la rete locale per inviare i tuoi video al computer di regia.
         NSCameraUsageDescription: >-
