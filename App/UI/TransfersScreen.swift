@@ -17,10 +17,36 @@ struct TransfersScreen: View {
             }
             ForEach(model.rows) { row in
                 TransferRowView(row: row, isBusy: model.busy.contains(row.id)) { action in
-                    Task { await model.perform(action, on: row.id) }
+                    if action == .remove {
+                        Task { await model.requestRemove(row.id) }
+                    } else {
+                        Task { await model.perform(action, on: row.id) }
+                    }
+                }
+                // On the row: iOS 26 shows the dialog as a popover from it.
+                .confirmationDialog(
+                    model.pendingRemoval?.text ?? "", isPresented: removalAsked(for: row.id), titleVisibility: .visible
+                ) {
+                    Button("Togli", role: .destructive) {
+                        Task { await model.confirmRemoval(row.id) }
+                    }
+                    Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text("In regia l'invio a metà viene annullato. Il video resta in galleria.")
                 }
             }
         }
+    }
+}
+
+extension TransfersScreen {
+    /// The question of «Togli» is shown on its own row only.
+    fileprivate func removalAsked(for id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { model.pendingRemoval?.id == id },
+            set: { shown in
+                if !shown, model.pendingRemoval?.id == id { model.pendingRemoval = nil }
+            })
     }
 }
 

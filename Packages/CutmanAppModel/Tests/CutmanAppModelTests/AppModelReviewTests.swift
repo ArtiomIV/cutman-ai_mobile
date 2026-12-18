@@ -160,7 +160,8 @@ struct AppModelReviewTests {
         #expect(question.text.hasPrefix("Il video è a metà invio ("))
         #expect(question.text.hasSuffix("). Toglierlo?"))
         #expect(model.items.count == 1, "nothing removed before the answer")
-        await model.confirmRemoval()
+        model.pendingRemoval = nil  // the dialog closes before its action's task runs
+        await model.confirmRemoval(question.id)
         #expect(model.pendingRemoval == nil)
         #expect(model.items.isEmpty)
         #expect(await h.engine.calls.contains("cancel"))

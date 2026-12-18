@@ -35,6 +35,8 @@
         case eveningMode
         case toastRefused
         case toastWorking
+        case removeConfirm
+        case unpairing
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
@@ -79,8 +81,8 @@
         private var tab: AppTab {
             switch self {
             case .videos, .videosNotice, .videosEmpty, .toastRefused: .videos
-            case .transfers, .transfersStopped, .transfersLongName: .transfers
-            case .settings, .confirmUnpair, .eveningMode, .toastWorking: .settings
+            case .transfers, .transfersStopped, .transfersLongName, .removeConfirm: .transfers
+            case .settings, .confirmUnpair, .eveningMode, .toastWorking, .unpairing: .settings
             default: .connection
             }
         }
@@ -110,7 +112,9 @@
             let preferences = AppPreferences(store: InMemoryKeyValueStore())
             preferences.remember(eventID: "evening-0", name: "Mestre 18/12")
             if self == .videos { preferences.autoSendSince = Date() }
-            if [.settings, .confirmUnpair, .toastWorking].contains(self) { Self.fillStaging(staging, bytes: 3_200_000_000) }
+            if [.settings, .confirmUnpair, .toastWorking, .unpairing].contains(self) {
+                Self.fillStaging(staging, bytes: 3_200_000_000)
+            }
             if case .answers = regia {
                 try? PairingRecordStore(store: secrets).save(
                     PairingRecord(
@@ -124,10 +128,11 @@
                 makeRuntime: { _ in
                     guard case .answers(let result) = regia else { throw AppDependencies.RuntimeError.noAddress }
                     return PairedRuntime(
-                        regia: FixtureRegia(result: result), engine: FixtureEngine(store: store, staging: staging),
-                        forgetSession: {})
+                        regia: FixtureRegia(result: result), engine: FixtureEngine(store: store, staging: staging))
                 })
             let model = AppModel(dependencies: dependencies, tab: tab, pairingPhase: pairingPhase, cameraState: cameraState)
+            // «Scollega» still waiting for the regia (its cancel never answers).
+            if self == .unpairing { model.unpairCancelTimeout = .seconds(600) }
             switch self {
             case .scanner, .cameraDenied: model.openScanner()
             case .scannerRefused:
@@ -150,6 +155,17 @@
                     // After the screen is laid out: the dialog anchors to its button.
                     try? await Task.sleep(for: .milliseconds(800))
                     model.isConfirmingUnpair = true
+                }
+                if fixture == .removeConfirm,
+                    let sending = model.items.first(where: { $0.uploadID != nil && $0.state == .sending })
+                {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    await model.requestRemove(sending.id)
+                }
+                if fixture == .unpairing {
+                    await model.start(loop: false)
+                    try? await Task.sleep(for: .milliseconds(800))
+                    Task { await model.unpair() }
                 }
             }
             return model
@@ -182,7 +198,11 @@
                 _ = try await seeds.stopped(.formatNotAllowed, name: "IMG_0420.HEIC", size: 4_000_000)
                 _ = try await seeds.sending(
                     "Finale_Campionato_Italiano_Superleggeri_Round12_KO.MOV", size: 12_400_000_000, fraction: 0.31)
-            case .settings, .confirmUnpair, .toastWorking:
+            case .removeConfirm:
+                _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
+                _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
+                _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)
+            case .settings, .confirmUnpair, .toastWorking, .unpairing:
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
                 _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)
             default:
@@ -266,13 +286,22 @@
         }
     }
 
-    /// The regia's `/me`, fixed.
+    /// The regia's `/me`, fixed. A cancel never answers (the «Scollega»
+    /// fixture shows the wait).
     private struct FixtureRegia: RegiaStatusSource {
         let result: Result<MeOut, MobileAPIError>
 
         func me() async throws(MobileAPIError) -> MeOut {
             try result.get()
         }
+
+        func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
+            try? await Task.sleep(for: .seconds(3600))
+            throw .transport(.cancelled)
+        }
+
+        func close() async {}
+        func detachStore() async {}
     }
 
     /// A queue that never moves by itself: the screen stays as seeded.
@@ -284,6 +313,7 @@
         func foreground() async {}
         func runOnce(source: any VideoSource) async {}
         func retryWaiting() async {}
+        func shutdown() async {}
 
         func enqueue(_ new: NewTransfer) async throws -> TransferItem {
             try await OfflineEngine(store: store, staging: staging).enqueue(new)
@@ -297,7 +327,7 @@
             try await current(id)
         }
 
-        func cancel(_ id: UUID) async throws -> TransferItem {
+        func cancel(_ id: UUID) async throws -> CancelOutcome {
             try await OfflineEngine(store: store, staging: staging).cancel(id)
         }
 

@@ -27,9 +27,21 @@ struct SettingsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
             }
-            if model.record != nil {
-                Button("Scollega questo telefono") { model.isConfirmingUnpair = true }
+            if model.record != nil || model.isUnpairing {
+                Button {
+                    model.isConfirmingUnpair = true
+                } label: {
+                    if model.isUnpairing {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(Palette.red)
+                            Text("Scollego il telefono…")
+                        }
+                    } else {
+                        Text("Scollega questo telefono")
+                    }
+                }
                     .buttonStyle(.danger)
+                    .disabled(model.isUnpairing)
                     // On the button: iOS 26 shows the dialog as a popover from it.
                     .confirmationDialog(
                         "Scollegare questo telefono?", isPresented: $model.isConfirmingUnpair,

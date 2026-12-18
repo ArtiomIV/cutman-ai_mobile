@@ -90,7 +90,8 @@ public final class AppModel {
     @ObservationIgnored private var lastCancelFlush: Date?
 
     static let failoverAfter = 3
-    static let unpairCancelTimeout: Duration = .seconds(3)
+    /// How long «Scollega» waits for the regia's cancels (fixtures: longer).
+    @ObservationIgnored public var unpairCancelTimeout: Duration = .seconds(3)
     static let cancelFlushInterval: TimeInterval = 60
 
     private var records: PairingRecordStore { PairingRecordStore(store: deps.secrets) }
@@ -546,7 +547,7 @@ public final class AppModel {
         // 3. The regia, best effort and quick.
         if let session {
             if !openUploads.isEmpty {
-                await Self.withTimeout(Self.unpairCancelTimeout) {
+                await Self.withTimeout(unpairCancelTimeout) {
                     for uploadID in openUploads {
                         _ = try? await session.cancelUpload(uploadID: uploadID)
                     }
@@ -738,11 +739,11 @@ public final class AppModel {
         await perform(.remove, on: id)
     }
 
-    /// «Togli» confirmed in the question.
-    public func confirmRemoval() async {
-        guard let question = pendingRemoval else { return }
-        pendingRemoval = nil
-        await perform(.remove, on: question.id)
+    /// «Togli» confirmed in the question (the id is the question's: the
+    /// dialog may already have cleared `pendingRemoval` when this runs).
+    public func confirmRemoval(_ id: UUID) async {
+        if pendingRemoval?.id == id { pendingRemoval = nil }
+        await perform(.remove, on: id)
     }
 
     public func perform(_ action: TransferAction, on id: UUID) async {

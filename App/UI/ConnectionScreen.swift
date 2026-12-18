@@ -25,6 +25,15 @@ private struct NotPairedPanel: View {
 
     var body: some View {
         StatusPill(text: model.connection.pillText, role: model.connection.role)
+        if let explanation = model.connection.explanation {
+            // The regia removed this phone: why it is no longer paired.
+            Card(border: model.connection.role == .stopped ? Palette.red : Palette.border) {
+                Text(explanation)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         Card {
             Text("Collega questo telefono alla regia")
                 .font(.headline)
@@ -153,6 +162,8 @@ private struct PairingPanel: View {
             }
             Button("Annulla") { model.cancelPairing() }
                 .buttonStyle(.ghost)
+                // Accepted and being saved: too late to cancel.
+                .disabled(model.pairing.isFinishing)
                 .padding(.top, 24)
         default:
             if let outcome = model.pairing.phase.outcome {
