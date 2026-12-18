@@ -63,9 +63,9 @@ enum Paths {
     static var documents: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
-    static let protection: [FileAttributeKey: Any] = [
-        .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
-    ]
+    static var protection: [FileAttributeKey: Any] {
+        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+    }
 
     static func makeDirectory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: protection)
@@ -151,7 +151,7 @@ final class EventLog: @unchecked Sendable {
         let ms = Int64((now.timeIntervalSince1970 * 1000).rounded())
         let state = AppStateBox.shared.state
         let fields: [String] = [
-            String(ms), Self.iso.string(from: now), launchId, state, event, upload,
+            String(ms), now.formatted(Self.iso), launchId, state, event, upload,
             part.map(String.init) ?? "", task.map(String.init) ?? "", bytes.map(String.init) ?? "",
             http.map(String.init) ?? "", result, error, detail,
         ]
@@ -198,11 +198,7 @@ final class EventLog: @unchecked Sendable {
         return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
-    private static let iso: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
+    private static let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 }
 
 // MARK: - Errors as text
