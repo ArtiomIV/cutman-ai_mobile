@@ -158,13 +158,25 @@ step_pid=""
 ) </dev/null >/dev/null 2>&1 &
 watcher_pid=$!
 disown "$watcher_pid"  # out of the job table: no «Terminated» line when it is stopped
+# Stops the current step's command with all its children.
+kill_step() {
+    [ -n "$step_pid" ] || return 0
+    kill -TERM -- "-$step_pid" 2>/dev/null
+    local waited=0
+    while kill -0 "$step_pid" 2>/dev/null && [ "$waited" -lt 5 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    kill -KILL -- "-$step_pid" 2>/dev/null
+    step_pid=""
+    rm -f "$lock/step.pgid"
+}
 on_signal() {
-    echo "mac-test: interrupted, stopping the current step"
-    if [ -n "$step_pid" ]; then
-        kill -TERM -- "-$step_pid" 2>/dev/null
-        sleep 3
-        kill -KILL -- "-$step_pid" 2>/dev/null
-    fi
+    # The ssh session may be gone: a write to it must not kill this shell
+    # (SIGPIPE) before the cleanup. Stop first, say it after.
+    trap '' PIPE
+    kill_step
+    echo "mac-test: interrupted, current step stopped" 2>/dev/null
     exit 130
 }
 trap on_signal INT TERM HUP
@@ -201,7 +213,7 @@ stop_harness() {
     harness_pid=""
     rm -f "$lock/harness.pgid"
 }
-trap 'stop_harness; kill "$watcher_pid" 2>/dev/null; rm -rf "$lock"' EXIT
+trap 'trap "" PIPE; kill_step; stop_harness; kill "$watcher_pid" 2>/dev/null; rm -rf "$lock"' EXIT
 
 # Rule of the project: one xcodebuild at a time on this Mac (8 GB).
 if pgrep -x xcodebuild >/dev/null; then
