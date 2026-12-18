@@ -27,6 +27,11 @@ public struct TransferConfiguration: Sendable {
     /// `upload_closed` (the regia contradicting itself) before the item stops
     /// with a wait that clears by itself. A confirmed part resets the count.
     public var maxClosedRechecks = 3
+    /// Waits before the queue tries again by itself an item stopped
+    /// «disco della regia pieno» (`507`, or a join that ran out of disk): the
+    /// n-th stop in a row waits the n-th delay, the last one repeats. Gentle:
+    /// the regia's operator needs time to make room.
+    public var diskFullRetryDelays: [Duration] = [.seconds(30), .seconds(60), .seconds(120)]
 
     public init() {}
 }
@@ -119,6 +124,10 @@ public enum UploadRules {
 ///   when the upload ends (delivered, failed, cancelled);
 /// - `no_event_open` / `not_assigned` are waits, not errors: the item stops
 ///   with a reason that `retryWaiting` clears by itself;
+/// - `507 disk_full` (a part, an opening, or a join that ran out of room) is
+///   a timed wait: the item keeps its parts and the queue tries again by
+///   itself after `diskFullRetryDelays`, never sooner (`retryWaiting` skips
+///   it until then); «Riprova» is the shortcut;
 /// - an upload belongs to the evening it was opened in (ARCHITETTURA § 6.2):
 ///   if the regia has another evening open, the item stops with
 ///   «serata cambiata», keeps its parts and resumes when that evening is open
@@ -175,6 +184,14 @@ public actor TransferCoordinator: PartEventSink {
     private var closedSeen: Set<UUID> = []
     /// Status checks that started parts again after an `upload_closed`.
     private var closedRechecks: [UUID: Int] = [:]
+    /// «Disco della regia pieno» stops of each item in a row (a confirmed
+    /// part or the end of the item resets it): picks the next delay.
+    private var diskFullStops: [UUID: Int] = [:]
+    /// The timed retry pending for each item stopped «disco della regia
+    /// pieno»: its ticket (a later stop or «Riprova» makes it stale) and when
+    /// it is due (`uptime`); until then `retryWaiting` leaves the item alone.
+    private var diskFullWaits: [UUID: (ticket: Int, due: Duration)] = [:]
+    private var diskFullTickets = 0
     private var revocationSweepScheduled = false
     /// Items whose parts are being written now, in this process.
     private var preparingNow: Set<UUID> = []
@@ -388,6 +405,15 @@ public actor TransferCoordinator: PartEventSink {
         defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         guard item.state == .stopped else { return item }
+        // «Riprova» now: a timed retry still pending has nothing left to do.
+        diskFullWaits[id] = nil
+        return try await retryStopped(item)
+    }
+
+    /// A stopped item back «in coda» with the parts on the phone, or back to
+    /// «da preparare» when they are gone (lane held).
+    private func retryStopped(_ item: TransferItem) async throws -> TransferItem {
+        let id = item.id
         let partsReady =
             item.plan != nil && Set(item.missingParts).isSubset(of: staging.existingParts(for: id))
         if item.stopReason?.needsNewParts == true || !partsReady {
@@ -438,6 +464,10 @@ public actor TransferCoordinator: PartEventSink {
     public func retryWaiting() async throws {
         eventID = nil
         for item in try await store.items(in: [.stopped]) where item.stopReason?.clearsByItself == true {
+            if item.stopReason == .regiaDiskFull, let wait = diskFullWaits[item.id], scheduler.uptime < wait.due {
+                // Its timed retry comes later: a full disk is not asked again sooner.
+                continue
+            }
             do {
                 let next = try await retry(item.id)
                 if next.state == .queued {
@@ -729,6 +759,7 @@ public actor TransferCoordinator: PartEventSink {
             failures[key] = nil
             closedSeen.remove(id)
             closedRechecks[id] = nil
+            diskFullStops[id] = nil
             var patch = TransferPatch()
             patch.confirm = [event.index]
             guard let updated = try? await store.update(id, patch, ifUploadID: event.uploadID) else { return }
@@ -769,9 +800,10 @@ public actor TransferCoordinator: PartEventSink {
                 await retryPart(
                     item, key: key, exhausted: api.code == .serverBusy ? .regiaNotReady : .regiaUnreachable)
             case .diskFull:
-                // The regia's disk is full: resending only fills it again.
-                // Stopped at once with its reason; the parts stay on the phone
-                // and «Riprova» resumes the same upload once there is room.
+                // The regia's disk is full: resending at once only fills it
+                // again. Stopped with its reason, the parts stay on the phone;
+                // the queue resumes the same upload by itself after a gentle
+                // wait (`diskFullRetryDelays`), «Riprova» sooner.
                 await transport.cancel(uploadID: key.uploadID)
                 _ = try? await stopForError(item.id, .api(api), ifUploadID: key.uploadID)
             default:
@@ -1001,6 +1033,38 @@ public actor TransferCoordinator: PartEventSink {
         notBefore[id] = nil
         closedSeen.remove(id)
         closedRechecks[id] = nil
+        diskFullStops[id] = nil
+        diskFullWaits[id] = nil
+    }
+
+    /// The timed retry of an item just stopped «disco della regia pieno».
+    private func scheduleDiskFullRetry(_ id: UUID) {
+        let count = (diskFullStops[id] ?? 0) + 1
+        diskFullStops[id] = count
+        let delays = configuration.diskFullRetryDelays
+        let delay = delays.isEmpty ? Duration.seconds(120) : delays[min(count, delays.count) - 1]
+        diskFullTickets += 1
+        let ticket = diskFullTickets
+        diskFullWaits[id] = (ticket, scheduler.uptime + delay)
+        scheduler.schedule(after: delay) { [self] in await diskFullStep(id, ticket: ticket) }
+    }
+
+    /// The timed retry: the same upload resumed with the parts on the phone
+    /// (a new `POST /uploads` that the regia answers with what it has), or,
+    /// when the parts are gone (a join that failed), back to «da preparare»
+    /// for the next pass, which copies the video again and opens a new upload.
+    /// Still full: the item stops again and waits the next delay.
+    private func diskFullStep(_ id: UUID, ticket: Int) async {
+        await enterLane(id)
+        defer { leaveLane(id) }
+        guard diskFullWaits[id]?.ticket == ticket else { return }
+        diskFullWaits[id] = nil
+        guard let item = try? await store.item(id), item.state == .stopped, item.stopReason == .regiaDiskFull,
+            let next = try? await retryStopped(item)
+        else { return }
+        if next.state == .queued {
+            _ = try? await openUpload(next)
+        }
     }
 
     /// Stops an item. `cleanup` deletes its parts; `forgetUpload` drops the
@@ -1030,6 +1094,13 @@ public actor TransferCoordinator: PartEventSink {
         } catch {
             if cleanup { staging.removeAll(for: id) }
             throw error
+        }
+        // A full disk is asked again by itself, later; any other stop drops
+        // a timed retry still pending.
+        if reason == .regiaDiskFull {
+            scheduleDiskFullRetry(id)
+        } else {
+            diskFullWaits[id] = nil
         }
         // A stopped item starts a new run when retried.
         forgetFailures(of: id)

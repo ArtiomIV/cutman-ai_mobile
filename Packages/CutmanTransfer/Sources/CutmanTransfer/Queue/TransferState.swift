@@ -128,7 +128,11 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     case fileTooLarge = "file_too_large"
     /// `415 format_not_allowed`: not `.mov`, `.mp4`, `.m4v`.
     case formatNotAllowed = "format_not_allowed"
-    /// `507 disk_full`: no room on the regia's disk.
+    /// `507 disk_full`: no room on the regia's disk. A wait too (it clears
+    /// by itself), but a timed one: the queue tries again on its own after
+    /// `TransferConfiguration.diskFullRetryDelays` (30 s, 60 s, then every
+    /// 2 min), never sooner; «Riprova» is the manual shortcut. Declared here
+    /// only to keep the order of `allCases`.
     case regiaDiskFull = "regia_disk_full"
     /// The regia refused the file (`failed`, e.g. whole-file `checksum_mismatch`)
     /// or a part kept failing: it must be prepared again.
@@ -145,7 +149,9 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     /// True when the queue retries by itself once the condition clears.
     public var clearsByItself: Bool {
         switch self {
-        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable: true
+        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable,
+            .regiaDiskFull:
+            true
         default: false
         }
     }
@@ -176,7 +182,7 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
         case .phoneStorageError: "Errore di scrittura sul telefono."
         case .fileTooLarge: "Il video supera il limite di 20 GB."
         case .formatNotAllowed: "Formato non accettato: solo .mov, .mp4, .m4v."
-        case .regiaDiskFull: "Il disco della regia è pieno."
+        case .regiaDiskFull: "Il disco della regia è pieno: riprovo da solo tra poco."
         case .uploadFailed: "La regia ha rifiutato il file: va rimandato."
         case .cancelledByRegia: "La regia ha annullato l'invio."
         case .pairingLost: "Il telefono non è più collegato: inquadra di nuovo il QR."

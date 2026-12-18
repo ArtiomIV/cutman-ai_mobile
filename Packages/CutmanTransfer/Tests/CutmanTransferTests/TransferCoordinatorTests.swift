@@ -713,7 +713,7 @@ struct TransferCoordinatorTests {
         #expect(await env.regia.assembled(uploadID) == data)
     }
 
-    @Test("a part answered 507 disk_full: stopped at once «disco della regia pieno», parts kept, «Riprova» resumes")
+    @Test("a part answered 507 disk_full: «disco della regia pieno», parts kept, the queue resumes by itself after 30 s, 60 s, then every 2 min")
     func partDiskFull() async throws {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
@@ -723,27 +723,65 @@ struct TransferCoordinatorTests {
         await transport.deliver(uploadID, 0)
         await env.settle()
         await transport.fail(uploadID, 2, with: .api(ContractFixtures.error(.diskFull)))
-        await env.settle()
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .regiaDiskFull)
-        #expect(now.stopMessage == ContractFixtures.error(.diskFull).message)
-        #expect(env.scheduler.waits.isEmpty, "never resent into a full disk")
+        #expect(now.stopReason?.clearsByItself == true, "a wait, not a hard stop")
+        #expect(now.stopMessage == ContractFixtures.error(.diskFull).message, "the regia's own sentence")
+        #expect(now.uploadID == uploadID, "the upload is kept: it resumes")
         #expect(await transport.cancelCalls.contains(uploadID))
         #expect(await transport.pending().isEmpty, "part 1 no longer travels either")
         #expect(env.staging.existingParts(for: ready.id) == [1, 2])
+        #expect(env.scheduler.waits == [.seconds(30)], "never resent at once into a full disk")
 
-        // Not a wait that clears by itself: the regia's operator makes room first.
+        // The app's passes leave it alone until its time.
         try await coordinator.retryWaiting()
         #expect(try await item(coordinator, ready.id).state == .stopped)
-        #expect(try await coordinator.retry(ready.id).state == .queued, "parts on the phone: no new copy")
-        #expect(try await coordinator.send(ready.id).uploadID == uploadID, "the same upload, resumed")
+        #expect(await env.regia.openCalls.count == 1)
+
+        // Still full at each try (POST /uploads answers 507): 60 s, then every 2 min.
+        await env.regia.set(openErrors: Array(repeating: .api(ContractFixtures.error(.diskFull)), count: 3))
+        for _ in 0..<3 {
+            #expect(await env.scheduler.runNext())
+            now = try await item(coordinator, ready.id)
+            #expect(now.state == .stopped && now.stopReason == .regiaDiskFull)
+        }
+        #expect(env.scheduler.waits == [.seconds(30), .seconds(60), .seconds(120), .seconds(120)])
+        #expect(await env.regia.openCalls.count == 4)
+        #expect(env.staging.existingParts(for: ready.id) == [1, 2], "the parts stay on the phone")
+        #expect(await transport.startCalls == [[0, 1, 2]], "no part sent into the full disk")
+
+        // Room again: the timed retry resumes the same upload with the missing parts only.
+        #expect(await env.scheduler.runNext())
+        #expect(await transport.startCalls == [[0, 1, 2], [1, 2]])
+        #expect(try await item(coordinator, ready.id).uploadID == uploadID)
         await env.drive(transport)
         now = try await item(coordinator, ready.id)
         #expect(now.state == .delivered)
         #expect(await env.regia.assembled(uploadID) == data)
+        #expect(env.scheduler.pendingSteps == 0)
     }
 
-    @Test("the regia's join ran out of disk (failed, reason disk_full): «disco della regia pieno», a new upload on retry")
+    @Test("«Riprova» on «disco della regia pieno» is the shortcut: resumed now, the timed retry then does nothing")
+    func diskFullManualRetry() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.diskFull)))
+        #expect(try await item(coordinator, ready.id).stopReason == .regiaDiskFull)
+        #expect(env.scheduler.pendingSteps == 1)
+
+        #expect(try await coordinator.retry(ready.id).state == .queued, "parts on the phone: no new copy")
+        #expect(try await coordinator.send(ready.id).uploadID == uploadID, "the same upload, resumed")
+        #expect(await env.regia.openCalls.count == 2)
+        await env.drive(transport)  // runs the stale timed retry too
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.openCalls.count == 2, "the timed retry found nothing to do")
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
+
+    @Test("the regia's join ran out of disk (failed, disk_full): «disco della regia pieno», by itself back to «da preparare», then a new upload")
     func joinDiskFull() async throws {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
@@ -752,16 +790,26 @@ struct TransferCoordinatorTests {
         let data = testBytes(count: fileSize)
         let ready = try await prepared(env, coordinator, data: data)
         let first = try #require(try await coordinator.send(ready.id).uploadID)
-        await env.drive(transport)
+        await transport.deliverAll()
         var now = try await item(coordinator, ready.id)
+        for _ in 0..<10 where now.state != .stopped {
+            #expect(await env.scheduler.runNext())
+            now = try await item(coordinator, ready.id)
+        }
         #expect(now.state == .stopped && now.stopReason == .regiaDiskFull)
+        #expect(now.stopReason?.clearsByItself == true)
         #expect(now.stopText == StopReason.regiaDiskFull.label)
         #expect(now.uploadID == nil && now.eventID == nil, "a failed upload keeps nothing in its evening")
         #expect(env.staging.itemIDsOnDisk().isEmpty)
         #expect(env.secrets.keys.isEmpty)
+        #expect(env.scheduler.waits == [.seconds(30)])
 
+        // The timed retry: the parts are gone (confirmed ones were deleted), so a new copy.
         await env.regia.set(failVerification: false)
-        #expect(try await coordinator.retry(ready.id).state == .toPrepare, "confirmed parts are gone: copied again")
+        #expect(await env.scheduler.runNext())
+        #expect(try await item(coordinator, ready.id).state == .toPrepare)
+        #expect(await env.regia.openCalls.count == 1, "no POST before the parts exist")
+        // The next pass copies the video again and opens a NEW upload (the failed one is over).
         _ = try await coordinator.prepare(ready.id, from: MemoryChunkSource(data: data))
         let second = try #require(try await coordinator.send(ready.id).uploadID)
         #expect(second != first)
