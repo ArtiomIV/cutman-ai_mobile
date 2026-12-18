@@ -138,8 +138,8 @@ struct AppModelReviewTests {
         try await waitUntil { await gate.reached }
         // While runOnce is still «preparing», a new item appears in the store.
         let added = try await h.seeds.preparing("IMG_LENTO.MOV")
-        try await waitUntil { model.items.contains { $0.id == added.id } }
-        #expect(model.rows.first { $0.id == added.id }?.statusText.contains("Preparo") == true)
+        // (Seeded in two writes, «in coda» then «preparo»: the list shows both in turn.)
+        try await waitUntil { model.rows.first { $0.id == added.id }?.statusText == "Preparo la copia da inviare…" }
         let runs = await h.engine.calls.filter { $0 == "runOnce" }.count
         #expect(runs == 1, "runOnce never overlaps itself")
         await gate.open()
