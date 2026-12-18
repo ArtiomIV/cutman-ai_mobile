@@ -52,16 +52,26 @@ struct InteropOnIOSTests {
         }
     }
 
-    @Test("a wrong pin is refused by iOS before any request")
+    @Test("a wrong pin is refused by iOS before any request: the QR's code is not spent")
     func wrongPin() async throws {
         let invite = try PairingInvite(uri: try await regia.openPairingWindow())
         let endpoint = try #require(invite.endpoints.first)
         let wrongPin = String(repeating: "A", count: 43)
+        let key = try DeviceKeyStore.loadOrCreate(in: InMemorySecretStore())
+        let request = PairingRequest(
+            code: invite.code, deviceName: "Interop iOS wrong pin", publicKey: key.publicKeyBase64, platform: .ios,
+            osVersion: "26.3", appVersion: "0.1.0")
+        // The real code, under the wrong pin: refused in the TLS handshake.
         await #expect(throws: MobileAPIError.serverIdentityMismatch) {
-            try await MobileAPIClient(endpoint: endpoint, pin: wrongPin).health()
+            try await MobileAPIClient(endpoint: endpoint, pin: wrongPin).startPairing(request)
         }
         let state = try await regia.pairingState()
+        #expect(state.windowOpen)
         #expect(state.windowUsed == false, "the QR's code was not spent")
-        try await regia.closePairingWindow()
+        // The same code then pairs with the right pin.
+        let started = try await MobileAPIClient(endpoint: endpoint, pin: invite.spkiPin).startPairing(request)
+        #expect(started.status == .pending)
+        #expect(try await regia.pairingState().matchCode == started.matchCode)
+        try await regia.closePairingWindow()  // the request stays undecided: expire it
     }
 }

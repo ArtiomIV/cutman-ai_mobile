@@ -97,7 +97,14 @@ struct InteropTests {
         // restart of the regia, or a token from an older session).
         let stale = String(repeating: "A", count: 43)
         try store.set(stale, for: SessionClient.tokenStorageKey)
-        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key, store: store)
+        // The session's client records every exchange (path, bearer, status),
+        // so the test sees the stale token really go out and come back 401.
+        let recorder = RecordingPinnedDelegate(pin: regia.spki)
+        let urlSession = URLSession(
+            configuration: MobileAPIClient.makeSessionConfiguration(), delegate: recorder, delegateQueue: nil)
+        defer { urlSession.finishTasksAndInvalidate() }
+        let recorded = MobileAPIClient(baseURL: phone.endpoint.baseURL, session: urlSession)
+        let session = SessionClient(api: recorded, deviceID: phone.deviceID, key: key, store: store)
 
         // The stale token alone: a token the regia does not know is token_invalid.
         do {
@@ -114,6 +121,17 @@ struct InteropTests {
         #expect(await session.sessionOpenings == 1, "exactly one new session")
         let saved = try #require(try store.string(for: SessionClient.tokenStorageKey))
         #expect(saved != stale, "the new token replaced the stale one")
+
+        // Exactly: /me with the stale token -> 401, a new session, /me with the new token -> 200.
+        let exchanges = recorder.exchanges
+        let meCalls = exchanges.filter { $0.path.hasSuffix("/me") }
+        try #require(meCalls.count == 2, "\(exchanges.map(\.summary))")
+        #expect(meCalls[0].bearer == stale && meCalls[0].status == 401, "the stale token was tried first")
+        #expect(meCalls[1].bearer == saved && meCalls[1].status == 200, "then the new session's token")
+        #expect(
+            exchanges.map(\.path).map { $0.replacingOccurrences(of: "/m/v1", with: "") }
+                == ["/me", "/session/challenge", "/session", "/me"],
+            "\(exchanges.map(\.summary))")
     }
 
     @Test("a phone the regia revoked: device_revoked, the session forgotten")
@@ -179,5 +197,48 @@ struct InteropTests {
         await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.uploadStatus(uploadID: uploadID) }
         await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.cancelUpload(uploadID: uploadID) }
         #expect(await session.sessionOpenings == 1, "a 501 is not a session problem")
+    }
+}
+
+/// A pinned session delegate that also records every finished exchange:
+/// path, bearer token and HTTP status (tests only).
+private final class RecordingPinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    // @unchecked: `log` is touched only under `lock`.
+    struct Exchange: Sendable {
+        let path: String
+        let bearer: String?
+        let status: Int?
+
+        var summary: String { "\(path) \(status.map(String.init) ?? "-")" }
+    }
+
+    private let evaluator: PinnedTrustEvaluator
+    private let lock = NSLock()
+    private var log: [Exchange] = []
+
+    init(pin: String) {
+        evaluator = PinnedTrustEvaluator(expectedPin: pin)
+    }
+
+    var exchanges: [Exchange] { lock.withLock { log } }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let decision = evaluator.evaluate(
+            authenticationMethod: challenge.protectionSpace.authenticationMethod,
+            serverTrust: challenge.protectionSpace.serverTrust)
+        completionHandler(decision.disposition, decision.credential)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let request = task.originalRequest
+        let authorization = request?.value(forHTTPHeaderField: "Authorization")
+        let bearer = authorization.flatMap { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil }
+        let exchange = Exchange(
+            path: request?.url?.path ?? "", bearer: bearer, status: (task.response as? HTTPURLResponse)?.statusCode)
+        lock.withLock { log.append(exchange) }
     }
 }

@@ -131,6 +131,43 @@ take_lock() {
 }
 take_lock || exit 75
 
+# --- interruption: stop what runs, whatever ended the run ---
+# Job control: every background job (a step's command, the harness) gets its
+# own process group, so a whole tree (xcodebuild and its tests, uv and the
+# server) can be stopped at once. Background jobs read /dev/null, never this
+# script's stdin (it is the script itself, coming over ssh).
+set -m
+main_pid=$$
+step_pid=""
+# Ctrl+C on Windows or a dropped network closes the ssh session: this script
+# is then orphaned (parent pid 1) and gets a TERM from this watcher. If the
+# script is already gone, the watcher stops what it left behind.
+(
+    while sleep 5; do
+        if ! kill -0 "$main_pid" 2>/dev/null; then
+            for file in "$lock/step.pgid" "$lock/harness.pgid"; do
+                [ -s "$file" ] && kill -KILL -- "-$(cat "$file")" 2>/dev/null
+            done
+            rm -rf "$lock"
+            exit 0
+        fi
+        if [ "$(ps -o ppid= -p "$main_pid" | tr -d ' ')" = "1" ]; then
+            kill -TERM "$main_pid" 2>/dev/null
+        fi
+    done
+) </dev/null >/dev/null 2>&1 &
+watcher_pid=$!
+on_signal() {
+    echo "mac-test: interrupted, stopping the current step"
+    if [ -n "$step_pid" ]; then
+        kill -TERM -- "-$step_pid" 2>/dev/null
+        sleep 3
+        kill -KILL -- "-$step_pid" 2>/dev/null
+    fi
+    exit 130
+}
+trap on_signal INT TERM HUP
+
 # --- the interop harness (only with --interop) ---
 harness_pid=""
 harness_line=""
@@ -146,16 +183,24 @@ stop_harness() {
     done
     if kill -0 "$harness_pid" 2>/dev/null; then
         echo "mac-test: the harness did not stop in 30 s, killing it"
-        pkill -TERM -P "$harness_pid" 2>/dev/null
-        kill -TERM "$harness_pid" 2>/dev/null
+        # Its own process group (set -m): uv and the server together.
+        kill -TERM -- "-$harness_pid" 2>/dev/null
+        waited=0
+        while kill -0 "$harness_pid" 2>/dev/null && [ "$waited" -lt 5 ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        kill -KILL -- "-$harness_pid" 2>/dev/null
+        wait "$harness_pid" 2>/dev/null
         harness_rc=124
     else
         wait "$harness_pid" 2>/dev/null
         harness_rc=${harness_rc:-$?}
     fi
     harness_pid=""
+    rm -f "$lock/harness.pgid"
 }
-trap 'stop_harness; rm -rf "$lock"' EXIT
+trap 'stop_harness; kill "$watcher_pid" 2>/dev/null; rm -rf "$lock"' EXIT
 
 # Rule of the project: one xcodebuild at a time on this Mac (8 GB).
 if pgrep -x xcodebuild >/dev/null; then
@@ -192,8 +237,21 @@ step() {
     echo "==> $name"
     # fd 7 (the harness's stdin, with --interop) is not handed down: a
     # process left behind by a step must not keep the harness alive.
-    "$@" >"$log" 2>&1 7>&-
-    step_rc=$?
+    if declare -F "$1" >/dev/null; then
+        # A function of this script: in this shell (it sets variables).
+        "$@" >"$log" 2>&1 7>&-
+        step_rc=$?
+    else
+        # A command: in the background, in its own process group, so that
+        # an interruption (trap above) can stop it with all its children.
+        "$@" </dev/null >"$log" 2>&1 7>&- &
+        step_pid=$!
+        echo "$step_pid" >"$lock/step.pgid"
+        wait "$step_pid"
+        step_rc=$?
+        step_pid=""
+        rm -f "$lock/step.pgid"
+    fi
     step_seconds=$((SECONDS - start))
     if [ "$step_rc" -ne 0 ]; then
         echo "---- last lines of $log"
@@ -247,6 +305,12 @@ start_harness() {
         echo "pytest is running on the Mac (the server's test copy is in use)"
         return 75
     fi
+    # Nobody edits it by hand: tracked changes there are not ours to drop.
+    if [ -n "$(git -C "$server_repo" status --porcelain --untracked-files=no)" ]; then
+        echo "the server's test copy has local changes, not resetting it:"
+        git -C "$server_repo" status --short --untracked-files=no
+        return 1
+    fi
     git -C "$server_repo" fetch --quiet origin || return 1
     git -C "$server_repo" reset --quiet --hard "origin/$server_branch" || return 1
     echo "server at $(git -C "$server_repo" log --oneline -1)"
@@ -257,6 +321,7 @@ start_harness() {
     (cd "$server_repo" && exec "$uv" run --quiet python scripts/mobile_dev_server.py \
         <"$fifo" >"$run_dir/harness.json" 2>"$run_dir/harness.log") &
     harness_pid=$!
+    echo "$harness_pid" >"$lock/harness.pgid"
     exec 7>"$fifo"
     local waited=0
     while [ ! -s "$run_dir/harness.json" ] && [ "$waited" -lt 300 ]; do
@@ -269,6 +334,7 @@ start_harness() {
     # Loopback only, in-memory keyring: anything else is not the harness we expect.
     printf '%s' "$harness_line" | grep -q '"main_url": "http://127.0.0.1:' || { echo "main_url is not loopback"; return 1; }
     printf '%s' "$harness_line" | grep -q '"keyring": "memory"' || { echo "keyring is not the in-memory one"; return 1; }
+    printf '%s' "$harness_line" | grep -q '"hosts": \["127.0.0.1"\]' || { echo "hosts are not loopback only"; return 1; }
     echo "harness: $harness_line"
 }
 if [ "$interop" = "yes" ]; then
@@ -288,6 +354,11 @@ fi
 
 # --- clean build: no cached objects, so every warning is printed again ---
 if [ "$build_mode" = "clean" ]; then
+    # Never pull the build folders from under a running SwiftPM build.
+    if pgrep -f 'swift-build|swift-test|swiftpm-testing-helper' >/dev/null; then
+        echo "mac-test: a SwiftPM build or test is running on the Mac, try again later" >&2
+        exit 75
+    fi
     rm -rf "$derived_data"
     for package in $packages; do
         rm -rf "Packages/$package/.build"
@@ -467,6 +538,35 @@ step "xcodebuild build (device)" "$run_dir/xcodebuild-device.log" \
     -derivedDataPath "$derived_data" \
     CODE_SIGNING_ALLOWED=NO
 record "xcodebuild build (device)" "$step_rc" "$step_seconds" "generic/platform=iOS, CODE_SIGNING_ALLOWED=NO"
+
+# --- the interop tests' code must never be in the app (only in its test bundle) ---
+interop_absent() {
+    local products="$derived_data/Build/Products" app hits found=0
+    for app in "$products/Debug-iphoneos/CutmanMobile.app" "$products/Debug-iphonesimulator/CutmanMobile.app"; do
+        [ -d "$app" ] || { echo "missing: $app"; return 1; }
+        # Every file of the app (binary, debug dylib, frameworks), not PlugIns:
+        # that is where the hosted test bundle lives.
+        hits="$(find "$app" -path "$app/PlugIns" -prune -o -type f -print0 |
+            xargs -0 grep -a -l -e RegiaHarness -e CUTMAN_INTEROP_HARNESS 2>/dev/null || true)"
+        if [ -n "$hits" ]; then
+            echo "interop code in the app: $hits"
+            found=1
+        else
+            echo "clean: $app"
+        fi
+    done
+    # Control: the same search does find it in the test bundle.
+    local bundle="$products/Debug-iphonesimulator/CutmanMobile.app/PlugIns/CutmanMobileTests.xctest"
+    if grep -r -a -q -e RegiaHarness "$bundle" 2>/dev/null; then
+        echo "control: found in CutmanMobileTests.xctest"
+    else
+        echo "control failed: not found in $bundle"
+        return 1
+    fi
+    return "$found"
+}
+step "interop code not in the app" "$run_dir/interop-absent.log" interop_absent
+record "interop code not in the app" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/interop-absent.log" | cut -c1-60)"
 
 # --- warnings: ours (a path in the repo or one of our targets) vs the rest ---
 all_warnings="$(warnings_in "$run_dir"/*.log)"
