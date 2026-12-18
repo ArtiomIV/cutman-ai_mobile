@@ -109,7 +109,7 @@ struct InteropTransferTests {
         #expect(try await regia.upload(uploadID).status == "delivered")
     }
 
-    @Test("the foreground transport alone: a verified part sent again is 200 (idempotent), a wrong X-Part-SHA256 is 422")
+    @Test("the foreground transport alone: a verified part again is 200 (idempotent), a wrong X-Part-SHA256 422, out of the evening 403")
     func partsIdempotentAndChecked() async throws {
         let regia = try RegiaHarness.fromEnvironment()
         let key = SoftwareDeviceKey()
@@ -153,6 +153,21 @@ struct InteropTransferTests {
         #expect(api.bodyWasErrorShape && !api.message.isEmpty)
         let between = try await phone.client.uploadStatus(uploadID: uploadID, token: token)
         #expect(between.status == .receiving && between.receivedParts == [0, 1])
+        // Taken out of the evening («Togli dalla serata»): a part is refused
+        // 403 not_assigned on its head, nothing kept; back in, it goes on.
+        try await regia.removeFromEvening(deviceID: phone.deviceID)
+        let outside = try await LiveQueue.sendDirectly(part(2), token: token, phone: phone)
+        switch outside {
+        case .failure(.api(let api)):
+            #expect(api.httpStatus == 403 && api.code == .notAssigned, "\(api.httpStatus) \(api.code.rawValue)")
+            RegiaHarness.evidence("PUT while out of the evening: \(api.httpStatus) \(api.code.rawValue)")
+        case .failure(.transport(let code)):
+            RegiaHarness.evidence("PUT while out of the evening: connection ended before the answer (URLError \(code.rawValue))")
+        default:
+            Issue.record("a part of a phone out of the evening was not refused: \(outside)")
+        }
+        try await regia.addToEvening(deviceID: phone.deviceID, label: label)
+        #expect(try await phone.client.uploadStatus(uploadID: uploadID, token: token).receivedParts == [0, 1])
         // Part 2 right: the last one, «verifying»; then GET until delivered.
         let last = try await LiveQueue.sendDirectly(part(2), token: token, phone: phone).get()
         #expect(last.status == .verifying && last.receivedCount == 3)

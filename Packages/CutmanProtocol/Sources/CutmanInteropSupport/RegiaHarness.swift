@@ -128,6 +128,17 @@ public struct RegiaHarness: Sendable {
         _ = try await call("POST", "/api/mobile/devices/\(deviceID)/revoke")
     }
 
+    /// «Togli dalla serata»: the phone stays paired; its uploads are refused
+    /// (`403 not_assigned`) until it is added again.
+    public func removeFromEvening(deviceID: String) async throws {
+        _ = try await call("DELETE", "/api/mobile/evening/devices/\(deviceID)")
+    }
+
+    /// «Aggiungi alla serata» with a label.
+    public func addToEvening(deviceID: String, label: String) async throws {
+        _ = try await call("POST", "/api/mobile/evening/devices", body: ["device_id": deviceID, "label": label])
+    }
+
     /// The labels of the phones in the open evening, by device id.
     public func eveningLabels() async throws -> [String: String] {
         let evening = try await call("GET", "/api/mobile/evening")
@@ -193,7 +204,15 @@ public struct RegiaHarness: Sendable {
     /// Scans a fresh QR (parsed by `PairingInvite`), asks to pair with
     /// `key` through a client pinned to the QR's `spki`, has the regia
     /// accept it with `label`, and polls until the phone learns its id.
+    ///
+    /// The tests share ONE evening, which holds at most 5 phones (the
+    /// regia's default), and they run one at a time: so a pairing first
+    /// takes the earlier tests' phones out of the evening («Togli dalla
+    /// serata»; they stay paired). Only the phone paired now is in it.
     public func pair(key: any DeviceKey, deviceName: String, label: String) async throws -> PairedPhone {
+        for deviceID in try await eveningLabels().keys {
+            try await removeFromEvening(deviceID: deviceID)
+        }
         let invite = try PairingInvite(uri: try await openPairingWindow())
         guard invite.spkiPin == spki, invite.port == lanPort, let endpoint = invite.endpoints.first else {
             throw HarnessError("the QR does not name the harness's port and pin")
