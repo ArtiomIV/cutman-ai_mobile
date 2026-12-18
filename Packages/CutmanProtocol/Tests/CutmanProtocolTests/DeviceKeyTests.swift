@@ -135,6 +135,15 @@ struct DeviceKeyTests {
         }
     }
 
+    @Test("load never creates a key: missing is an error, an existing one is returned")
+    func loadNeverCreates() throws {
+        let store = InMemorySecretStore()
+        #expect(throws: DeviceKeyError.missing) { try DeviceKeyStore.load(from: store) }
+        #expect(store.keys.isEmpty, "nothing created")
+        let made = try DeviceKeyStore.loadOrCreate(in: store, useSecureEnclave: false, allowSoftwareKey: true)
+        #expect(try DeviceKeyStore.load(from: store).publicKeyDER == made.publicKeyDER)
+    }
+
     @Test("a stored key that cannot be read is an error, never silently replaced")
     func unreadableKey() throws {
         for garbage in [Data(), Data([9, 1, 2]), Data([2, 1, 2, 3]), Data([1, 1, 2, 3])] {

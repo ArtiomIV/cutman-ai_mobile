@@ -105,6 +105,8 @@ public enum DeviceKeyError: Error, Sendable, Equatable {
     case secureEnclaveUnavailable
     /// The stored key is not readable (wrong format or another device's).
     case unreadableStoredKey
+    /// No key is stored (`load`, which never creates one).
+    case missing
 }
 
 /// Loads the phone's key from a `SecretStore`, or creates and stores it.
@@ -153,6 +155,15 @@ public enum DeviceKeyStore {
         #else
             throw DeviceKeyError.secureEnclaveUnavailable
         #endif
+    }
+
+    /// The stored key, never a new one: a paired phone whose key is gone
+    /// must pair again, and a new key would only earn `signature_invalid`.
+    /// Throws `DeviceKeyError.missing` when there is none, and the store's
+    /// error when it cannot be read (e.g. the Keychain still locked).
+    public static func load(from store: any SecretStore) throws -> any DeviceKey {
+        guard let stored = try store.data(for: storageKey) else { throw DeviceKeyError.missing }
+        return try restore(stored, allowSoftwareKey: true)
     }
 
     /// Forgets the key (before pairing again from scratch).

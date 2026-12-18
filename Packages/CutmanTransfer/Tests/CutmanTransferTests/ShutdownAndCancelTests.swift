@@ -61,6 +61,49 @@ struct ShutdownAndCancelTests {
         #expect(try await item(coordinator, ready.id) == before)
     }
 
+    @Test("shutdown while POST /uploads is answering: the late answer is not written, no part starts")
+    func shutdownDuringOpen() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(openHold: hold)
+        let sending = Task { try await coordinator.send(ready.id) }
+        await hold.reached.wait()
+        await coordinator.shutdown()
+        hold.release.open()
+        let answer = try await sending.value
+        #expect(answer.state == .queued && answer.uploadID == nil, "the item as it was")
+        #expect(try await item(coordinator, ready.id) == ready)
+        #expect(await transport.startCalls.isEmpty, "no part sent with the old pairing")
+        #expect(env.secrets.keys.isEmpty, "no upload token kept from the old regia")
+        #expect(env.scheduler.pendingSteps == 0)
+    }
+
+    @Test("shutdown while GET /uploads/{id} is answering: the late status is not written")
+    func shutdownDuringPoll() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.deliver(uploadID, 0)
+        await env.settle()
+        let before = try await item(coordinator, ready.id)
+        let starts = await transport.startCalls
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(statusHold: hold)
+        await coordinator.refresh(ready.id)
+        let poll = Task { _ = await env.scheduler.runNext() }
+        await hold.reached.wait()
+        await coordinator.shutdown()
+        hold.release.open()
+        await poll.value
+        await env.scheduler.runAll()
+        #expect(try await item(coordinator, ready.id) == before)
+        #expect(await transport.startCalls == starts)
+        #expect(await env.regia.openCalls.count == 1)
+    }
+
     @Test("cancel outcome: an open upload is cancelled on the regia")
     func cancelledOnRegia() async throws {
         let env = TestEnvironment()

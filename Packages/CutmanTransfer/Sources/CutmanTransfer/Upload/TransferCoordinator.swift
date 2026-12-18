@@ -352,7 +352,7 @@ public actor TransferCoordinator: PartEventSink {
         await enterLane(id)
         defer { leaveLane(id) }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
-        if item.state == .sending { return item }
+        if item.state == .sending || isShutDown { return item }
         if item.state == .queued, let until = notBefore[id], scheduler.uptime < until {
             // Reopened by the queue: its scheduled step opens it, not earlier.
             return item
@@ -612,6 +612,7 @@ public actor TransferCoordinator: PartEventSink {
             case .success(let value): event = value
             case .failure(let error): return try await stopForError(id, error)
             }
+            if isShutDown, let current = try await store.item(id) { return current }
             if let bound = item.eventID, bound != event {
                 // Opened in another evening: it waits there, parts kept,
                 // nothing opened in this one.
@@ -631,6 +632,11 @@ public actor TransferCoordinator: PartEventSink {
                 }
                 return try await stopForError(id, error)
             }
+        }
+        if isShutDown, let current = try await store.item(id) {
+            // Shut down while the regia answered: this runtime writes nothing
+            // more (the new pairing's queue owns the item now).
+            return current
         }
         guard let opened, let openedIn else {
             // The evening changed twice in a row: wait like for no evening.
@@ -942,6 +948,7 @@ public actor TransferCoordinator: PartEventSink {
             await statusFailed(item, uploadID: uploadID, error: error)
             return
         }
+        guard !isShutDown else { return }
         let afterClosed = closedSeen.remove(id) != nil
         switch status.status {
         case .delivered:
@@ -1005,6 +1012,7 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     private func statusFailed(_ item: TransferItem, uploadID: String, error: MobileAPIError) async {
+        guard !isShutDown else { return }
         if case .api(let api) = error, api.code == .uploadNotFound {
             await uploadLost(item, uploadID: uploadID)
             return
