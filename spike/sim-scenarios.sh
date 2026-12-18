@@ -5,7 +5,15 @@
 #   spike/sim-scenarios.sh                       # every scenario
 #   spike/sim-scenarios.sh happy wrongpin        # only these
 #
-# Scenarios: happy wrongpin background kill cancel address local
+# Scenarios: happy wrongpin background kill cancel address local gallery
+# (the default set), plus `remote`, which sends to a spike server running on
+# ANOTHER computer (for example the Windows regia) instead of the Mac:
+#
+#   SPIKE_REMOTE_HOST=192.168.1.8 SPIKE_REMOTE_PIN=<pin> [SPIKE_REMOTE_MB=2048] \
+#       spike/sim-scenarios.sh remote
+#
+# `gallery` needs the photo fixtures that scripts/mac-test.sh puts in the
+# simulator once; it grants the spike app photo access (its own TCC row).
 #
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree);
 # 2. on the Mac: fast-forwards ~/dev/cutman-ai_mobile, builds the spike app
@@ -35,16 +43,23 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 2
 fi
 sha="$(git rev-parse HEAD)"
-scenarios="${*:-happy wrongpin background kill cancel address local}"
+scenarios="${*:-happy wrongpin background kill cancel address local gallery}"
 for s in $scenarios; do
-    [[ "$s" =~ ^(happy|wrongpin|background|kill|cancel|address|local)$ ]] || { echo "unknown scenario: $s" >&2; exit 2; }
+    [[ "$s" =~ ^(happy|wrongpin|background|kill|cancel|address|local|gallery|remote)$ ]] || { echo "unknown scenario: $s" >&2; exit 2; }
 done
+remote_host="${SPIKE_REMOTE_HOST:-}"
+remote_pin="${SPIKE_REMOTE_PIN:-}"
+remote_mb="${SPIKE_REMOTE_MB:-2048}"
+if [[ " $scenarios " == *" remote "* ]]; then
+    [[ "$remote_host" =~ ^[A-Za-z0-9._-]+$ && "$remote_pin" =~ ^[A-Za-z0-9_-]{43}$ && "$remote_mb" =~ ^[0-9]+$ ]] ||
+        { echo "remote needs SPIKE_REMOTE_HOST and SPIKE_REMOTE_PIN (43 chars)" >&2; exit 2; }
+fi
 git push --quiet "$mac_remote" "$branch"
 
 ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$mac_host" \
-    "bash -s -- $(printf '%q ' "$branch" "$sha" "$scenarios")" <<'REMOTE'
+    "bash -s -- $(printf '%q ' "$branch" "$sha" "$scenarios" "${remote_host:--}" "${remote_pin:--}" "$remote_mb")" <<'REMOTE'
 set -uo pipefail
-branch="$1"; sha="$2"; scenarios="$3"
+branch="$1"; sha="$2"; scenarios="$3"; remote_host="$4"; remote_pin="$5"; remote_mb="$6"
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 repo="$HOME/dev/cutman-ai_mobile"
 uv="$HOME/.local/bin/uv"
@@ -139,6 +154,30 @@ agrep() { awk -F, -v e="$1" '$5 == e' "$2/app.csv" 2>/dev/null | cut -d, -f3- | 
 collect() {
     cp "$(app_csv)" "$1/app.csv" 2>/dev/null || true
     grep -E 'PART|UPLOAD|TLS handshake failed|OPEN|refused|ABORTED' "$1/server.log" | sed 's/^/    server: /' | tail -n "${2:-12}"
+}
+
+# The spike app's photo access, written as the system writes a user's
+# «Consenti accesso completo» (same fix as scripts/mac-test.sh: `simctl
+# privacy grant` alone leaves a row tccd reads as "not determined").
+grant_photos_spike() {
+    local db="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/TCC/TCC.db"
+    xcrun simctl privacy "$udid" grant photos "$bundle" || return 1
+    sqlite3 "$db" "UPDATE access SET auth_value = 2, auth_reason = 2, auth_version = 2
+        WHERE service = 'kTCCServicePhotos' AND client = '$bundle';" || return 1
+    [ "$(sqlite3 "$db" "SELECT auth_value || '/' || auth_version FROM access
+        WHERE service = 'kTCCServicePhotos' AND client = '$bundle';")" = "2/2" ] || return 1
+    xcrun simctl spawn "$udid" launchctl stop com.apple.tccd
+}
+
+# wait_app EVENT PATTERN SECONDS: until the app's log has EVENT with PATTERN
+wait_app() {
+    local end=$((SECONDS + $3)) csv
+    while [ $SECONDS -lt $end ]; do
+        csv="$(app_csv)"
+        awk -F, -v e="$1" '$5 == e' "$csv" 2>/dev/null | grep -q -- "$2" && return 0
+        sleep 5
+    done
+    return 1
 }
 
 results=""
@@ -274,6 +313,41 @@ for scenario in $scenarios; do
         wait_server upload_complete "$dir" 120; rc=$?
         sleep 2; collect "$dir" 4
         verdict local $rc "host $local_name: complete=$([ $rc -eq 0 ] && echo yes || echo no)"
+        ;;
+    gallery)
+        manifest="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/cutman-photo-fixtures.tsv"
+        if [ ! -s "$manifest" ]; then
+            verdict gallery 1 "no photo fixtures in the simulator (run scripts/mac-test.sh once)"
+            continue
+        fi
+        start_server "$dir" || continue
+        reset_app
+        grant_photos_spike >"$dir/grant.log" 2>&1 || { verdict gallery 1 "photo access not granted"; continue; }
+        launch --set-host 127.0.0.1 --set-port $port --set-pin "$pin" --set-part-mb 16 --auto-send-latest-video
+        wait_server upload_complete "$dir" 120; rc=$?
+        sleep 2; collect "$dir" 4
+        agrep prepared "$dir" | cut -c1-300 | sed 's/^/  app: /'
+        got="$(ls "$dir/server" | grep -E '^[0-9a-f]{16}_' | head -1)"
+        sha="$([ -n "$got" ] && shasum -a 256 "$dir/server/$got" | awk '{print $1}')"
+        match="$(awk -F'\t' -v s="$sha" '$3 == s {print $1}' "$manifest")"
+        original=$(agrep prepared "$dir" | grep -c 'original resource')
+        [ $rc -eq 0 ] && [ -n "$match" ] && [ "$original" -ge 1 ] && r=0 || r=1
+        verdict gallery $r "PhotoKit original: received ${got:-nothing}, sha256 equal to fixture ${match:-NONE}, path=$([ "$original" -ge 1 ] && echo 'original resource' || echo other)"
+        rm -f "$dir/server/$got"
+        ;;
+    remote)
+        mkdir -p "$dir"
+        reset_app
+        launch --set-host "$remote_host" --set-port $port --set-pin "$remote_pin" --set-part-mb 64 \
+            --auto-test-connection --auto-synthetic-mb "$remote_mb"
+        wait_app server_status 'complete,' 1500; rc=$?
+        cp "$(app_csv)" "$dir/app.csv"
+        for e in connection_test prepared upload_opened open_failed server_status; do agrep $e "$dir" | cut -c1-200 | sed 's/^/  app: /'; done
+        first=$(awk -F, '$5 == "task_sending"' "$dir/app.csv" | head -1 | cut -d, -f1)
+        last=$(awk -F, '$5 == "all_parts_sent"' "$dir/app.csv" | head -1 | cut -d, -f1)
+        rate="-"
+        [ -n "$first" ] && [ -n "$last" ] && rate=$(awk -v b=$((remote_mb * 1048576)) -v a="$first" -v z="$last" 'BEGIN { printf "%.1f", b / ((z - a) / 1000) / 1e6 }')
+        verdict remote $rc "$remote_mb MiB to $remote_host: complete=$([ $rc -eq 0 ] && echo yes || echo no), parts failed=$(aev part_failed "$dir"), $rate MB/s (first part sent -> all parts sent)"
         ;;
     esac
     stop_server

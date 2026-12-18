@@ -227,6 +227,10 @@ final class Uploader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         case .asset: label = "video dalla galleria"
         }
         lock.withLock { preparing = Preparing(label: label, bytes: 0, total: total) }
+        // The screen stays on while the parts are written: an auto-lock now
+        // would suspend the app before any task exists.
+        await MainActor.run { UIApplication.shared.isIdleTimerDisabled = true }
+        defer { Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false } }
         let started = Date()
         do {
             let writer = try PartWriter(directory: Paths.partsDir(localId), partSize: partSize)

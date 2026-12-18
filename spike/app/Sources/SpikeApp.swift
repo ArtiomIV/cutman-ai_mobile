@@ -1,4 +1,5 @@
 // M0 spike (T16.2), THROWAWAY: app entry, app delegate, launch-argument automation.
+import Photos
 import SwiftUI
 import UIKit
 
@@ -16,6 +17,7 @@ struct SpikeApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     private var observers: [NSObjectProtocol] = []
     private var refresher: Timer?
+    private var lastTick = Date()
 
     func application(
         _ application: UIApplication,
@@ -34,9 +36,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             AppStateBox.shared.set(state)
             EventLog.shared.log("launch_state", result: state, detail: "first main-loop turn after launch")
         }
-        refresher = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        // Also a suspension detector: the timer cannot fire while the app is
+        // suspended, so a gap well over 1 s between two fires means iOS
+        // suspended the app and has just resumed it.
+        lastTick = Date()
+        refresher = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [self] _ in
             MainActor.assumeIsolated {
-                AppStateBox.shared.set(AppStateBox.name(UIApplication.shared.applicationState))
+                let now = Date()
+                let gap = now.timeIntervalSince(lastTick)
+                lastTick = now
+                let state = AppStateBox.name(UIApplication.shared.applicationState)
+                AppStateBox.shared.set(state)
+                if gap > 3 {
+                    EventLog.shared.log(
+                        "resumed_after_gap", result: String(format: "%.1f s without running", gap),
+                        detail: "the app was suspended (or the main thread blocked); now \(state)")
+                }
             }
         }
         observeLifecycle()
@@ -83,6 +98,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 ///   --set-host H --set-port N --set-pin P --set-part-mb M   persist settings
 ///   --auto-test-connection                                   «Prova connessione»
 ///   --auto-synthetic-mb N                                    send a synthetic file of N MiB
+///   --auto-send-latest-video                                 send the newest video of the library
+///                                                            (PhotoKit original resource)
 ///   --auto-resume                                            «Riprendi» after 2 s
 ///   --auto-change-host H [--auto-change-port N] [--auto-change-after S]
 ///                                                            «Cambia indirizzo» after S s (default 2)
@@ -115,6 +132,7 @@ enum Automation {
         let exitAfter = value("--auto-exit-after").flatMap(Double.init)
         let testConnection = flag("--auto-test-connection")
         let resume = flag("--auto-resume")
+        let latestVideo = flag("--auto-send-latest-video")
         guard arguments.contains(where: { $0.hasPrefix("--") }) else { return }
         EventLog.shared.log("automation", detail: arguments.joined(separator: " "))
 
@@ -153,6 +171,18 @@ enum Automation {
             if let synthetic {
                 await Uploader.shared.send(
                     .synthetic(bytes: synthetic * 1_048_576), partSize: Settings.partMB * 1_048_576)
+            }
+            if latestVideo {
+                let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                let options = PHFetchOptions()
+                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                options.fetchLimit = 1
+                guard let asset = PHAsset.fetchAssets(with: .video, options: options).firstObject else {
+                    EventLog.shared.log("pick_failed", result: "no video in the library (access \(status.rawValue))")
+                    return
+                }
+                await Uploader.shared.send(
+                    .asset(localIdentifier: asset.localIdentifier), partSize: Settings.partMB * 1_048_576)
             }
         }
     }
