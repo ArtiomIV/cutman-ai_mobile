@@ -146,8 +146,12 @@ step() {
     fi
 }
 
+# Every "warning:" line of the logs, without the timestamp that tools such as
+# appintentsmetadataprocessor put in front (so repeats collapse).
 warnings_in() {
-    grep -hE '(^|: )warning: ' "$@" 2>/dev/null | sort -u
+    grep -hE '(^|[^[:alnum:]_])warning: ' "$@" 2>/dev/null |
+        sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+ //; s/\[[0-9]+:[0-9]+\] / /' |
+        sort -u
 }
 
 # --- 1. sync the working copy to the pushed commit ---
