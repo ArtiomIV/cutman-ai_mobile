@@ -199,11 +199,20 @@ test_seconds=$step_seconds
 counts="no xcresult"
 if [ -d "$result_bundle" ]; then
     json="$(xcrun xcresulttool get test-results summary --path "$result_bundle" --compact 2>/dev/null || true)"
+    # Top-level counts are tests; per-device counts are runs (one per
+    # argument of a parameterized Swift Testing test). Parsed with JXA,
+    # which every Mac has.
     total="$(printf '%s' "$json" | grep -oE '"totalTestCount":[0-9]+' | grep -oE '[0-9]+$' || true)"
-    passed="$(printf '%s' "$json" | grep -oE '"passedTests":[0-9]+' | grep -oE '[0-9]+$' || true)"
-    failed_tests="$(printf '%s' "$json" | grep -oE '"failedTests":[0-9]+' | grep -oE '[0-9]+$' || true)"
-    skipped="$(printf '%s' "$json" | grep -oE '"skippedTests":[0-9]+' | grep -oE '[0-9]+$' || true)"
-    counts="${total:-?} tests: ${passed:-?} passed, ${failed_tests:-?} failed, ${skipped:-?} skipped"
+    counts="$(osascript -l JavaScript -e '
+function run(argv) {
+    var j = JSON.parse(argv[0]);
+    var runs = 0;
+    (j.devicesAndConfigurations || []).forEach(function (d) {
+        runs += d.passedTests + d.failedTests + d.skippedTests;
+    });
+    return j.totalTestCount + " tests (" + runs + " runs): " + j.passedTests + " passed, " +
+        j.failedTests + " failed, " + j.skippedTests + " skipped";
+}' "$json" 2>/dev/null || echo "unreadable xcresult summary")"
     if [ "${total:-0}" = "0" ]; then
         test_rc=1
         counts="$counts (no tests ran)"
