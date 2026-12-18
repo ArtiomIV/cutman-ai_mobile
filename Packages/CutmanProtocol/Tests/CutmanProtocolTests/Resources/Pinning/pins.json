@@ -1,0 +1,7 @@
+{
+  "_how": "Self-signed test certificates made with LibreSSL 3.3.6 on the Mac (private keys discarded). Pin = openssl x509 -inform DER -in <cert> -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64, then base64url without padding.",
+  "p256_a.der": "B9XlUiDXj-yn2GsyIgPaf3Acqd8gpTNeEE2mBhDSg8A",
+  "p256_b.der": "Xo_Y6mAp5Ariu-TLo_EuhuXU58zc5TX3yewPcoM-rnM",
+  "p384.der": "JyaFm_VnMljz1io0-bF8hZTzuIB1JAo1VVmGbtZ6osg",
+  "rsa2048.der": "9dBBcvtKxFOf-iCpCGNarEMfShN72FdF2qi4qJmZNRk"
+}

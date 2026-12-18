@@ -1,0 +1,191 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// The phone's P-256 signing key (PROTOCOL.md § 4-5): its public half is sent
+/// once at pairing, the private half signs every session challenge.
+public protocol DeviceKey: Sendable {
+    /// DER SubjectPublicKeyInfo (91 bytes): `public_key` of `POST /pairing`,
+    /// after standard base64.
+    var publicKeyDER: Data { get }
+    /// DER ECDSA P-256/SHA-256 signature of `message` (hashed here: pass the
+    /// message, not a digest).
+    func sign(_ message: Data) throws -> Data
+}
+
+extension DeviceKey {
+    /// `public_key` as `POST /pairing` wants it: standard base64 with padding.
+    public var publicKeyBase64: String { publicKeyDER.base64EncodedString() }
+}
+
+/// The production key: created inside the Secure Enclave, never leaves it.
+/// `dataRepresentation` is an opaque blob that only this device's Secure
+/// Enclave can use; it is what the Keychain keeps.
+public struct SecureEnclaveDeviceKey: DeviceKey {
+    private let key: SecureEnclave.P256.Signing.PrivateKey
+
+    /// A new key. Usable after the first unlock (background uploads re-open
+    /// the session while the phone is locked), never synced or migrated to
+    /// another device.
+    public static func create() throws -> SecureEnclaveDeviceKey {
+        var error: Unmanaged<CFError>?
+        guard
+            let access = SecAccessControlCreateWithFlags(
+                nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, &error)
+        else {
+            throw DeviceKeyError.accessControl
+        }
+        return SecureEnclaveDeviceKey(key: try SecureEnclave.P256.Signing.PrivateKey(accessControl: access))
+    }
+
+    public init(dataRepresentation: Data) throws {
+        key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: dataRepresentation)
+    }
+
+    private init(key: SecureEnclave.P256.Signing.PrivateKey) {
+        self.key = key
+    }
+
+    public var dataRepresentation: Data { key.dataRepresentation }
+    public var publicKeyDER: Data { key.publicKey.derRepresentation }
+
+    public func sign(_ message: Data) throws -> Data {
+        try key.signature(for: message).derRepresentation
+    }
+}
+
+/// A software key, for the simulator (no Secure Enclave) and the tests.
+public struct SoftwareDeviceKey: DeviceKey {
+    private let key: P256.Signing.PrivateKey
+
+    public init() {
+        key = P256.Signing.PrivateKey()
+    }
+
+    public init(rawRepresentation: Data) throws {
+        key = try P256.Signing.PrivateKey(rawRepresentation: rawRepresentation)
+    }
+
+    public var rawRepresentation: Data { key.rawRepresentation }
+    public var publicKeyDER: Data { key.publicKey.derRepresentation }
+
+    public func sign(_ message: Data) throws -> Data {
+        try key.signature(for: message).derRepresentation
+    }
+}
+
+public enum DeviceKeyError: Error, Sendable, Equatable {
+    /// The access control of the Secure Enclave key could not be built.
+    case accessControl
+    /// This is a real iPhone without a usable Secure Enclave: the app refuses
+    /// a software key there.
+    case secureEnclaveUnavailable
+    /// The stored key is not readable (wrong format or another device's).
+    case unreadableStoredKey
+}
+
+/// Loads the phone's key from a `SecretStore`, or creates and stores it.
+///
+/// One item, `storageKey`: a kind byte (1 = Secure Enclave blob, 2 = software
+/// raw key) followed by the key data. An existing key is always reused (a new
+/// key means pairing again). A software key is allowed only where there is no
+/// Secure Enclave to prefer: the simulator, macOS test runs, or when the
+/// caller says so explicitly.
+public enum DeviceKeyStore {
+    public static let storageKey = "device-signing-key"
+
+    enum Kind: UInt8 {
+        case secureEnclave = 1
+        case software = 2
+    }
+
+    /// Whether this build may fall back to a software key: never on a real
+    /// iPhone.
+    public static var softwareKeyAllowed: Bool {
+        #if os(iOS) && !targetEnvironment(simulator)
+            false
+        #else
+            true
+        #endif
+    }
+
+    /// - Parameter useSecureEnclave: injectable for tests; defaults to
+    ///   `SecureEnclave.isAvailable`.
+    public static func loadOrCreate(
+        in store: any SecretStore,
+        useSecureEnclave: Bool = SecureEnclave.isAvailable,
+        allowSoftwareKey: Bool = softwareKeyAllowed
+    ) throws -> any DeviceKey {
+        if let stored = try store.data(for: storageKey) {
+            return try restore(stored, allowSoftwareKey: allowSoftwareKey)
+        }
+        if useSecureEnclave {
+            let key = try SecureEnclaveDeviceKey.create()
+            try store.set(Data([Kind.secureEnclave.rawValue]) + key.dataRepresentation, for: storageKey)
+            return key
+        }
+        guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
+        let key = SoftwareDeviceKey()
+        try store.set(Data([Kind.software.rawValue]) + key.rawRepresentation, for: storageKey)
+        return key
+    }
+
+    /// Forgets the key (before pairing again from scratch).
+    public static func delete(from store: any SecretStore) throws {
+        try store.delete(storageKey)
+    }
+
+    private static func restore(_ stored: Data, allowSoftwareKey: Bool) throws -> any DeviceKey {
+        guard let first = stored.first, let kind = Kind(rawValue: first) else {
+            throw DeviceKeyError.unreadableStoredKey
+        }
+        let body = Data(stored.dropFirst())
+        switch kind {
+        case .secureEnclave:
+            guard let key = try? SecureEnclaveDeviceKey(dataRepresentation: body) else {
+                throw DeviceKeyError.unreadableStoredKey
+            }
+            return key
+        case .software:
+            guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
+            guard let key = try? SoftwareDeviceKey(rawRepresentation: body) else {
+                throw DeviceKeyError.unreadableStoredKey
+            }
+            return key
+        }
+    }
+}
+
+/// The bytes the phone signs to open a session (PROTOCOL.md § 5):
+///
+///     "cutman-mobile-session-v1\n" || nonce (32 raw bytes) || device_id (ASCII)
+public enum SessionMessage {
+    public static let prefix = Data("cutman-mobile-session-v1\n".utf8)
+
+    public enum BuildError: Error, Sendable, Equatable {
+        case invalidNonce
+        case invalidDeviceID
+    }
+
+    public static func build(nonce: Data, deviceID: String) throws(BuildError) -> Data {
+        guard nonce.count == 32 else { throw .invalidNonce }
+        guard Base64URL.isID(deviceID) else { throw .invalidDeviceID }
+        return prefix + nonce + Data(deviceID.utf8)
+    }
+
+    /// `nonce` as `POST /session/challenge` returns it: standard base64.
+    public static func build(nonceBase64: String, deviceID: String) throws(BuildError) -> Data {
+        guard let nonce = Data(base64Encoded: nonceBase64), nonce.base64EncodedString() == nonceBase64 else {
+            throw .invalidNonce
+        }
+        return try build(nonce: nonce, deviceID: deviceID)
+    }
+
+    /// The `signature` field of `POST /session`: the key's DER signature of
+    /// the message, standard base64.
+    public static func signature(
+        nonceBase64: String, deviceID: String, key: any DeviceKey
+    ) throws -> String {
+        try key.sign(build(nonceBase64: nonceBase64, deviceID: deviceID)).base64EncodedString()
+    }
+}
