@@ -1,52 +1,54 @@
-import CutmanProtocol
+import CutmanAppModel
 import SwiftUI
+import UIKit
 
-/// The app shell: one tab per screen. No logic lives here.
+/// The app shell: one tab per screen, the scanner and «modalità serata» over
+/// everything, the message of the last action on top. No logic lives here:
+/// every rule is in `AppModel` (package CutmanAppModel).
 struct RootView: View {
-    @State private var selection: AppTab = .videos
+    @Bindable var model: AppModel
+    /// Fixtures freeze the screen (no loop, no camera check).
+    var isLive = true
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView(selection: $selection) {
-            ForEach(AppTab.allCases) { tab in
-                PlaceholderScreen(tab: tab)
-                    .tabItem {
-                        Label(tab.title, systemImage: tab.systemImage)
-                    }
-                    .tag(tab)
-            }
+        TabView(selection: $model.selectedTab) {
+            VideoScreen(model: model)
+                .tabItem { Label(AppTab.videos.title, systemImage: AppTab.videos.systemImage) }
+                .tag(AppTab.videos)
+            TransfersScreen(model: model)
+                .tabItem { Label(AppTab.transfers.title, systemImage: AppTab.transfers.systemImage) }
+                .tag(AppTab.transfers)
+            ConnectionScreen(model: model)
+                .tabItem { Label(AppTab.connection.title, systemImage: AppTab.connection.systemImage) }
+                .tag(AppTab.connection)
+            SettingsScreen(model: model)
+                .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.systemImage) }
+                .tag(AppTab.settings)
+        }
+        .tint(Palette.yellow)
+        .toasts(model.toast)
+        .fullScreenCover(isPresented: $model.isScannerOpen) {
+            ScannerScreen(model: model, checksCamera: isLive)
+                .toasts(model.toast)
+                .preferredColorScheme(.dark)
+        }
+        .fullScreenCover(isPresented: $model.isEveningMode) {
+            EveningModeView(model: model)
+                .toasts(model.toast)
+                .preferredColorScheme(.dark)
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: model.isEveningMode, initial: true) { _, on in
+            // «Modalità serata»: the screen stays on while it is shown.
+            UIApplication.shared.isIdleTimerDisabled = on
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard isLive else { return }
+            model.setActive(phase == .active)
+        }
+        .task {
+            await model.start(loop: isLive)
         }
     }
-}
-
-/// Stand-in for a screen that is not built yet: its title and one line.
-struct PlaceholderScreen: View {
-    let tab: AppTab
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 48))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(tab.summary)
-                    .font(.body)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(tab.screenIdentifier)
-                if tab == .settings {
-                    Text("Protocollo \(ProtocolVersion.current)")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(tab.title)
-        }
-    }
-}
-
-#Preview {
-    RootView()
 }

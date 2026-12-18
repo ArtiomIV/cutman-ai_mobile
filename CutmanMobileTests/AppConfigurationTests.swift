@@ -1,3 +1,4 @@
+import CutmanAppModel
 import Foundation
 import Testing
 
@@ -66,9 +67,8 @@ struct AppTabTests {
         #expect(Set(ids).count == ids.count)
     }
 
-    @Test("every tab says what it will hold", arguments: AppTab.allCases)
-    func summaries(tab: AppTab) {
-        #expect(!tab.summary.isEmpty)
+    @Test("every tab has an icon", arguments: AppTab.allCases)
+    func icons(tab: AppTab) {
         #expect(!tab.systemImage.isEmpty)
     }
 }

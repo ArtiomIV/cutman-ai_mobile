@@ -26,6 +26,8 @@ packages:
     path: Packages/CutmanTransfer
   CutmanLibrary:
     path: Packages/CutmanLibrary
+  CutmanAppModel:
+    path: Packages/CutmanAppModel
 
 targets:
   CutmanMobile:
@@ -39,6 +41,7 @@ targets:
       - package: CutmanProtocol
       - package: CutmanTransfer
       - package: CutmanLibrary
+      - package: CutmanAppModel
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.artiomivanov.cutmanai
