@@ -1,0 +1,44 @@
+# M0 — Risultati sul simulatore (T16.2)
+
+> 2026-12-18 · Mac di Artiom (Intel, macOS 15.7, Xcode 26.3), simulatore **iPhone 17, iOS 26.3.1**, server di
+> prova sullo stesso Mac. Si rifà con un comando da Windows: `spike/sim-scenarios.sh` (stampa PASS/FAIL e
+> le righe di prova; i log restano sul Mac in `~/dev/logs/spike/<run>/`).
+> **Il simulatore non è un iPhone.** Gira sul Mac, con la rete del Mac. Non blocca lo schermo, non ha il
+> permesso «rete locale» e nelle prove l'app in background non è stata sospesa. Questi risultati dicono che la
+> logica dell'app e del server funziona; i rischi del § 9 si misurano sul telefono (`CHECKLIST.md`).
+
+## Prove
+
+| Prova | Risultato | Note |
+|---|---|---|
+| Build simulatore e `generic/platform=iOS` (firma spenta) | OK | 0 warning nel codice dello spike (resta quello di `appintentsmetadataprocessor`, di Xcode) |
+| Server `--selftest`, Windows e Mac | OK | 18 controlli: TLS ≥ 1.2, pin, pezzi in disordine e doppi, 3 connessioni insieme, hash sbagliato, sha256 finale. Sul Mac Intel serve `cryptography < 49`, come nel server vero |
+| **happy**: 400 MiB, pezzi da 64 MiB | OK | 7/7 pezzi, sha256 OK. iOS apre **6 connessioni insieme** (default della sessione in background: `httpMaximumConnectionsPerHost` = 6) e manda **una sfida TLS al delegate per ogni connessione nuova** (6), non per ogni pezzo |
+| **wrongpin**: impronta sbagliata | OK | In primo piano: rifiuto, `-999`, nessuna richiesta parte. In background (impronta cambiata a metà invio, server senza keep-alive): la sfida rifiutata fa fallire subito il task con `-999`, **iOS non riprova da solo**; il server vede `TLS handshake failed`. Con l'impronta giusta, «Riprendi» completa |
+| **background**: un'altra app davanti (Impostazioni), server senza keep-alive, 2 MB/s per connessione | OK | Tutti i 13 pezzi arrivano con l'app dietro; le sfide delle connessioni nuove ricevono risposta con l'app in `background`. **Non rappresentativo**: l'app non è stata sospesa (ha continuato a scrivere nel registro) |
+| **kill**: `simctl terminate` a metà invio, server senza keep-alive | OK | `nsurlsessiond` tiene i 13 task; quando finiscono i primi pezzi **iOS riavvia l'app in background** (avvio nuovo, `handleEventsForBackgroundURLSession`, «13 tasks alive»), l'app risponde alle sfide delle connessioni nuove e tutto arriva senza toccare l'app. È il caso «processo chiuso dal sistema», non la chiusura forzata dell'utente |
+| `handleEventsForBackgroundURLSession` chiamato più volte | Corretto nello spike | Nella prova *kill* iOS lo chiama **fino a 5 volte in 7 ms** prima di un solo `urlSessionDidFinishEvents`. La prima versione dello spike teneva un solo completion handler e perdeva gli altri; ora li tiene tutti e li chiama tutti (2, 5, 1 nei log) |
+| **cancel**: tutti i task annullati + uscita a metà (come una chiusura forzata), poi «Riprendi» | OK | 6/13 pezzi già arrivati; il server dice 7 mancanti, l'app ne rimanda 7, ogni pezzo accettato **una volta sola**, nessun doppione, sha256 OK. La chiusura forzata vera (scorrere via l'app) col simulatore non si può fare |
+| **address**: da `127.0.0.1` all'IP del Mac a metà invio | OK dopo una correzione | 7 task annullati, stato chiesto al nuovo indirizzo, 7 pezzi rimessi in coda. Al primo giro 6 hanno avuto **409**: il server teneva ancora per circa 1 s le connessioni vecchie annullate. Ora un 409 si riprova dopo 3 s (massimo 5 volte) e tutto arriva |
+| **local**: nome `MacBook-Pro-di-Artiom.local` | OK | **Non rappresentativo**: il simulatore usa il resolver del Mac, non il Wi-Fi dell'iPhone |
+
+## Cosa il simulatore NON prova
+
+- Sfida TLS con l'app **sospesa** sul telefono (rischio 1): tempi e limiti con cui iOS sveglia l'app.
+- Schermo bloccato e protezione dei file (le parti hanno la protezione «fino al primo sblocco»).
+- Wi-Fi staccato e riattaccato; velocità reale sul Wi-Fi; tre telefoni insieme.
+- Permesso «rete locale» e nomi `.local` risolti dall'iPhone.
+- Chiusura forzata dall'utente (motivo `user force-quit the app` nel registro).
+- Video HDR originale dalla galleria (il simulatore non ha video HDR dell'iPhone).
+- Installazione da Xcode 26.3 su iOS 27.
+
+## Cosa serve sapere per M1 e T16.13
+
+1. **Un pezzo rimandato mentre il server lo sta ancora ricevendo** su una connessione che sta morendo succede
+   davvero, dopo «Cambia indirizzo» e dopo un annullamento. Il server vero ha bisogno di una regola: rifiuto
+   «occupato, riprova» (come lo spike) oppure «vince l'ultimo arrivato».
+2. **Tutti i completion handler** di `handleEventsForBackgroundURLSession` vanno conservati e chiamati.
+3. Il numero di sfide TLS segue le **connessioni**, non i pezzi: con il keep-alive del server, 64 pezzi su 6
+   connessioni sono 6 sfide. Se il server vero tiene vive le connessioni tra un pezzo e l'altro (timeout
+   del keep-alive più lungo della pausa tra due pezzi), iOS deve svegliare l'app molte meno volte. Sul telefono
+   si misura con la prova 1 (senza keep-alive, il caso peggiore) contro la prova 2 (con keep-alive).

@@ -277,6 +277,8 @@ for scenario in $scenarios; do
         ;;
     esac
     stop_server
+    # keep the evidence (CSV, logs), not the received payloads (100-400 MB each)
+    rm -f "$dir"/server/*.bin "$dir"/server/*.part
 done
 
 echo
