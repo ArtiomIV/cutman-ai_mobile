@@ -132,11 +132,18 @@ public actor TransferCoordinator: PartEventSink {
         self.configuration = configuration
     }
 
-    /// Connects the transport's events to this queue. Call once at launch,
-    /// before `resumeAfterLaunch`.
+    /// Connects the transport's events to this queue and creates the staging
+    /// folder. Call once at launch, before `resumeAfterLaunch`.
+    ///
+    /// Nothing runs by itself: the app drives the queue with `runOnce`
+    /// (prepare and send), `retryWaiting` (waits that may have cleared) and
+    /// `refresh` / `resumeAfterLaunch` (ask the regia again), e.g. on a timer
+    /// while «modalità serata» is on and when the app comes back.
     public func attach() async {
         guard !attached else { return }
         attached = true
+        // The staging folder exists and is excluded from backups.
+        try? staging.prepareRoot()
         await transport.attach(self)
     }
 
@@ -398,14 +405,17 @@ public actor TransferCoordinator: PartEventSink {
                 await pollStatus(item.id)
             case .tokenInvalid, .sessionExpired, .uploadNotFound:
                 // The upload token is not (or no longer) known: reopening the
-                // upload (idempotent per recording) gives a new one.
+                // upload (idempotent per recording) gives a new one. Parts
+                // fail together: only the event that wins the move back to
+                // «in coda» reopens; the others find the item moved and stop.
+                var patch = TransferPatch()
                 if api.code == .uploadNotFound {
-                    var patch = TransferPatch()
                     patch.uploadID = .some(nil)
                     patch.confirmedParts = []
-                    _ = try? await store.update(item.id, event: .retry, patch)
-                } else {
-                    _ = try? await store.update(item.id, event: .retry)
+                }
+                guard (try? await store.update(item.id, event: .retry, patch)) != nil else { return }
+                if api.code == .uploadNotFound {
+                    tokens.remove(for: key.uploadID)
                 }
                 await transport.cancel(uploadID: key.uploadID)
                 _ = try? await send(item.id)
@@ -526,6 +536,10 @@ public actor TransferCoordinator: PartEventSink {
                 patch.uploadID = .some(nil)
                 patch.confirmedParts = []
                 _ = try? await store.update(item.id, event: .retry, patch)
+                if let uploadID = item.uploadID {
+                    tokens.remove(for: uploadID)
+                    await transport.cancel(uploadID: uploadID)
+                }
                 return
             case .deviceRevoked, .deviceUnknown:
                 await stopEverything(.pairingLost, message: api.bodyWasErrorShape ? api.message : nil)

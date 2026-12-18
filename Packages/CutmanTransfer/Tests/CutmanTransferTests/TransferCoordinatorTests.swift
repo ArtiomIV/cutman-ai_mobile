@@ -532,6 +532,59 @@ struct TransferCoordinatorTests {
         #expect(after.state == .delivered)
     }
 
+    // MARK: - Concurrent events
+
+    @Test("parts finishing at the same time (reentrant queue): delivered once, every part confirmed")
+    func concurrentConfirmations() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<3 {
+                group.addTask { await transport.deliver(uploadID, index) }
+            }
+        }
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .delivered)
+        #expect(now.confirmedParts == [0, 1, 2])
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
+
+    @Test("every part refused at once for a stale token: the upload is reopened a bounded number of times")
+    func concurrentStaleTokens() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await env.regia.forgetTokens(uploadID)
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<3 {
+                group.addTask { await transport.deliver(uploadID, index) }
+            }
+        }
+        let opens = await env.regia.openCalls.count
+        // Measured: 2 with the guard on the move back to «in coda», 4 without
+        // it (every refused part reopened). 3 leaves room for scheduling.
+        #expect(opens >= 2 && opens <= 3, "the first open, then one reopen for the whole wave (\(opens))")
+        #expect(try await item(coordinator, ready.id).state == .sending)
+        #expect(Set(await transport.pending().map(\.index)) == [0, 1, 2], "every part queued again, with the new token")
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
+
+    @Test("the staging folder exists after attach and is excluded from backups")
+    func stagingExcludedFromBackup() async throws {
+        let env = TestEnvironment()
+        _ = try await env.launch()
+        let values = try env.staging.root.resourceValues(forKeys: [.isExcludedFromBackupKey, .isDirectoryKey])
+        #expect(values.isDirectory == true)
+        #expect(values.isExcludedFromBackup == true)
+    }
+
     // MARK: - Pump
 
     @Test("runOnce prepares few videos at a time and sends what is ready")
