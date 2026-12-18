@@ -83,7 +83,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 ///   --auto-test-connection                                   «Prova connessione»
 ///   --auto-synthetic-mb N                                    send a synthetic file of N MiB
 ///   --auto-resume                                            «Riprendi» after 2 s
-///   --auto-change-host H [--auto-change-port N]              «Cambia indirizzo» after 2 s
+///   --auto-change-host H [--auto-change-port N] [--auto-change-after S]
+///                                                            «Cambia indirizzo» after S s (default 2)
+///   --auto-set-pin P --auto-set-pin-after S                  change the pin after S s (risk 1: refusal)
 ///   --auto-cancel-all-after S                                cancel every task after S s
 ///   --auto-exit-after S                                      exit(0) after S s
 enum Automation {
@@ -105,6 +107,9 @@ enum Automation {
         let synthetic = value("--auto-synthetic-mb").flatMap(Int64.init)
         let changeHost = value("--auto-change-host")
         let changePort = value("--auto-change-port").flatMap(Int.init)
+        let changeAfter = value("--auto-change-after").flatMap(Double.init) ?? 2
+        let laterPin = value("--auto-set-pin")
+        let laterPinAfter = value("--auto-set-pin-after").flatMap(Double.init)
         let cancelAfter = value("--auto-cancel-all-after").flatMap(Double.init)
         let exitAfter = value("--auto-exit-after").flatMap(Double.init)
         let testConnection = flag("--auto-test-connection")
@@ -118,6 +123,19 @@ enum Automation {
                 await Uploader.shared.cancelAllTasks(reason: "automation after \(cancelAfter) s")
             }
         }
+        if let laterPin, let laterPinAfter {
+            Task.detached {
+                try? await Task.sleep(for: .seconds(laterPinAfter))
+                Settings.pin = laterPin
+                EventLog.shared.log("pin_changed", detail: "automation after \(laterPinAfter) s: \(laterPin.prefix(8))...")
+            }
+        }
+        if let changeHost {
+            Task.detached {
+                try? await Task.sleep(for: .seconds(changeAfter))
+                await Uploader.shared.changeAddress(host: changeHost, port: changePort ?? Settings.port)
+            }
+        }
         if let exitAfter {
             Task.detached {
                 try? await Task.sleep(for: .seconds(exitAfter))
@@ -127,10 +145,8 @@ enum Automation {
         }
         Task.detached {
             if testConnection { _ = await ConnectionTest.run() }
-            if resume || changeHost != nil { try? await Task.sleep(for: .seconds(2)) }
-            if let changeHost {
-                await Uploader.shared.changeAddress(host: changeHost, port: changePort ?? Settings.port)
-            } else if resume {
+            if resume {
+                try? await Task.sleep(for: .seconds(2))
                 await Uploader.shared.resumeAll(reason: "automation")
             }
             if let synthetic {
