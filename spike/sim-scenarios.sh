@@ -9,7 +9,8 @@
 #
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree);
 # 2. on the Mac: fast-forwards ~/dev/cutman-ai_mobile, builds the spike app
-#    for the simulator (own DerivedData), and for every scenario starts a
+#    for the simulator and for generic/platform=iOS with signing off (own
+#    DerivedData, warnings in spike code counted), and for every scenario starts a
 #    fresh spike server (output in ~/dev/logs/spike/<run>/<scenario>/),
 #    reinstalls the app (fresh container and background session), drives it
 #    with launch arguments (`simctl launch ... --auto-...`), and checks the
@@ -68,8 +69,11 @@ echo "logs: $run_dir"
 xcodebuild build -project spike/app/CutmanSpike.xcodeproj -scheme CutmanSpike \
     -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.3.1' \
     -derivedDataPath "$derived" >"$run_dir/build.log" 2>&1 || { tail -30 "$run_dir/build.log"; exit 1; }
-ours="$(grep -E 'warning:' "$run_dir/build.log" | grep -c '/spike/' || true)"
-echo "build: ok, warnings in spike code: $ours"
+xcodebuild build -project spike/app/CutmanSpike.xcodeproj -scheme CutmanSpike \
+    -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
+    -derivedDataPath "$derived" >"$run_dir/build-device.log" 2>&1 || { tail -30 "$run_dir/build-device.log"; exit 1; }
+ours="$(cat "$run_dir/build.log" "$run_dir/build-device.log" | grep -E 'warning:' | grep '/spike/' | sort -u | wc -l | tr -d ' ')"
+echo "build: simulator ok, generic/platform=iOS (signing off) ok, warnings in spike code: $ours"
 app="$derived/Build/Products/Debug-iphonesimulator/CutmanSpike.app"
 
 udid="$(xcrun simctl list devices booted | grep -m1 'iPhone 17 (' | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
