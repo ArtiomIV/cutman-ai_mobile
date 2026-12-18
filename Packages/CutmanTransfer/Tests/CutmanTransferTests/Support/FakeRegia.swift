@@ -61,6 +61,9 @@ actor FakeRegia: UploadServer {
     var verifyingPolls = 0
     /// The whole-file check fails (as if the file on the regia were damaged).
     var failVerification = false
+    /// The `reason` of a failed whole-file check (`disk_full`: the join ran
+    /// out of room on the regia).
+    var verificationFailure: APIErrorCode = .checksumMismatch
     /// The next `POST /uploads` opens `reached`, then waits for `release`.
     var openHold: (reached: Gate, release: Gate)?
     /// The next `GET /uploads/{id}` computes its answer, opens `reached`,
@@ -98,6 +101,7 @@ actor FakeRegia: UploadServer {
     func set(statusErrors: [MobileAPIError]) { self.statusErrors = statusErrors }
     func set(verifyingPolls: Int) { self.verifyingPolls = verifyingPolls }
     func set(failVerification: Bool) { self.failVerification = failVerification }
+    func set(verificationFailure: APIErrorCode) { self.verificationFailure = verificationFailure }
     func set(openHold: (reached: Gate, release: Gate)?) { self.openHold = openHold }
     func set(statusHold: (reached: Gate, release: Gate)?) { self.statusHold = statusHold }
     func set(eveningOnNextOpen: String?) { self.eveningOnNextOpen = eveningOnNextOpen }
@@ -227,7 +231,7 @@ actor FakeRegia: UploadServer {
                     upload.status = .delivered
                 } else {
                     upload.status = .failed
-                    upload.reason = .checksumMismatch
+                    upload.reason = verificationFailure
                 }
             }
             uploads[uploadID] = upload

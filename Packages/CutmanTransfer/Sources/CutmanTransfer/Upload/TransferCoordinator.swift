@@ -768,6 +768,12 @@ public actor TransferCoordinator: PartEventSink {
                 // itself, never a hard stop.
                 await retryPart(
                     item, key: key, exhausted: api.code == .serverBusy ? .regiaNotReady : .regiaUnreachable)
+            case .diskFull:
+                // The regia's disk is full: resending only fills it again.
+                // Stopped at once with its reason; the parts stay on the phone
+                // and «Riprova» resumes the same upload once there is room.
+                await transport.cancel(uploadID: key.uploadID)
+                _ = try? await stopForError(item.id, .api(api), ifUploadID: key.uploadID)
             default:
                 if api.statusClass == .serverError {
                     await retryPart(item, key: key, exhausted: .regiaNotReady)
@@ -873,9 +879,16 @@ public actor TransferCoordinator: PartEventSink {
             pollBudget[id] = nil
             tokens.remove(for: uploadID)
             await transport.cancel(uploadID: uploadID)
-            let message = status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." }
+            // The join ran out of disk on the regia: the file was fine, the
+            // regia has no room («disco della regia pieno»). Any other
+            // reason: the regia refused the file. Either way the upload is
+            // over: the next try is a new upload with new parts.
+            let reason: StopReason = status.reason == .diskFull ? .regiaDiskFull : .uploadFailed
+            let message =
+                reason == .uploadFailed
+                ? status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." } : nil
             _ = try? await stop(
-                id, .uploadFailed, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+                id, reason, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
         case .cancelled:
             pollBudget[id] = nil
             tokens.remove(for: uploadID)
