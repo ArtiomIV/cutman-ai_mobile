@@ -558,16 +558,6 @@
               }
             }
           },
-          "501": {
-            "description": "Codes: not_implemented",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
           "503": {
             "description": "Codes: server_busy",
             "content": {
@@ -668,6 +658,16 @@
               }
             }
           },
+          "403": {
+            "description": "Codes: not_assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Codes: upload_not_found",
             "content": {
@@ -710,16 +710,6 @@
           },
           "500": {
             "description": "Codes: internal_error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
             "content": {
               "application/json": {
                 "schema": {
@@ -840,16 +830,6 @@
               }
             }
           },
-          "501": {
-            "description": "Codes: not_implemented",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
           "503": {
             "description": "Codes: server_busy",
             "content": {
@@ -937,16 +917,6 @@
           },
           "500": {
             "description": "Codes: internal_error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
             "content": {
               "application/json": {
                 "schema": {
