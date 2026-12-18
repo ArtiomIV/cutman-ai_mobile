@@ -29,9 +29,11 @@ enum ContractFixtures {
     }
 }
 
-/// A regia in memory that follows PROTOCOL.md § 7-8: one evening, uploads
-/// keyed by recording, parts checked by length and SHA-256, the whole file
-/// checked when every part is in. The upload tokens are random per open.
+/// A regia in memory that follows PROTOCOL.md § 7-8: uploads keyed by
+/// recording within an evening, parts checked by length and SHA-256, the
+/// whole file checked when every part is in. The upload tokens are random
+/// per open. Like the real regia (one DB per evening), an upload of an
+/// evening that is not open now is `upload_not_found`.
 actor FakeRegia: UploadServer {
     struct Upload {
         let id: String
@@ -45,6 +47,7 @@ actor FakeRegia: UploadServer {
         var reason: APIErrorCode?
         var tokens: Set<String> = []
         var pollsWhileVerifying = 0
+        var eventID = "evt_1"
     }
 
     var meAnswer = MeOut(
@@ -77,8 +80,16 @@ actor FakeRegia: UploadServer {
 
     func upload(_ id: String) -> Upload? { uploads[id] }
 
-    func upload(recordingID: String) -> Upload? {
-        uploads.values.filter { $0.recordingID == recordingID }.sorted { $0.id < $1.id }.last
+    /// The latest upload of a recording (in `eventID` when given).
+    func upload(recordingID: String, eventID: String? = nil) -> Upload? {
+        uploads.values.filter { $0.recordingID == recordingID && (eventID == nil || $0.eventID == eventID) }
+            .sorted { $0.id < $1.id }.last
+    }
+
+    /// The upload, if it belongs to the evening open now.
+    private func openUpload(_ id: String) -> Upload? {
+        guard let upload = uploads[id], upload.eventID == meAnswer.event?.eventID else { return nil }
+        return upload
     }
 
     /// The file as the regia assembled it.
@@ -124,7 +135,7 @@ actor FakeRegia: UploadServer {
             plan.partCount == request.partCount
         else { throw .api(ContractFixtures.error(.validationError)) }
 
-        if var existing = upload(recordingID: request.recordingID),
+        if var existing = upload(recordingID: request.recordingID, eventID: event.eventID),
             existing.status != .failed, existing.status != .cancelled
         {
             if existing.status == .delivered {
@@ -147,7 +158,7 @@ actor FakeRegia: UploadServer {
         let token = makeToken()
         let upload = Upload(
             id: makeID(), recordingID: request.recordingID, size: request.size, sha256: request.sha256,
-            partSize: request.partSize, partCount: request.partCount, tokens: [token])
+            partSize: request.partSize, partCount: request.partCount, tokens: [token], eventID: event.eventID)
         uploads[upload.id] = upload
         return UploadOpenResult(
             upload: UploadOpened(
@@ -159,7 +170,7 @@ actor FakeRegia: UploadServer {
     func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
         statusCalls += 1
         if !statusErrors.isEmpty { throw statusErrors.removeFirst() }
-        guard var upload = uploads[uploadID] else { throw .api(ContractFixtures.error(.uploadNotFound)) }
+        guard var upload = openUpload(uploadID) else { throw .api(ContractFixtures.error(.uploadNotFound)) }
         if upload.status == .verifying {
             if upload.pollsWhileVerifying < verifyingPolls {
                 upload.pollsWhileVerifying += 1
@@ -181,7 +192,7 @@ actor FakeRegia: UploadServer {
 
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
         cancelCalls += 1
-        guard var upload = uploads[uploadID] else { throw .api(ContractFixtures.error(.uploadNotFound)) }
+        guard var upload = openUpload(uploadID) else { throw .api(ContractFixtures.error(.uploadNotFound)) }
         if upload.status == .delivered || upload.status == .failed {
             throw .api(ContractFixtures.error(.uploadClosed))
         }
@@ -194,7 +205,10 @@ actor FakeRegia: UploadServer {
     func receivePart(uploadID: String, index: Int, token: String, body: Data, sha256: String)
         -> Result<PartReceived, PartFailure>
     {
-        guard var upload = uploads[uploadID], upload.tokens.contains(token) else {
+        guard var upload = openUpload(uploadID) else {
+            return .failure(.api(ContractFixtures.error(.uploadNotFound)))
+        }
+        guard upload.tokens.contains(token) else {
             return .failure(.api(ContractFixtures.error(.tokenInvalid)))
         }
         guard upload.status == .receiving || upload.status == .verifying else {
@@ -220,6 +234,18 @@ actor FakeRegia: UploadServer {
     /// Marks an upload as cancelled by the regia's operator.
     func cancelFromRegia(_ uploadID: String) {
         uploads[uploadID]?.status = .cancelled
+    }
+
+    /// Loses an upload altogether (as if the evening's DB lost the row).
+    func drop(_ uploadID: String) {
+        uploads[uploadID] = nil
+    }
+
+    /// Opens another evening on the regia (`nil`: none open).
+    func openEvening(_ eventID: String?) {
+        meAnswer = MeOut(
+            deviceID: meAnswer.deviceID, deviceName: meAnswer.deviceName, label: meAnswer.label,
+            assigned: meAnswer.assigned, event: eventID.map { EventRef(eventID: $0, name: "Serata " + $0) })
     }
 
     /// Forgets every token of an upload (as if the regia restarted without them).

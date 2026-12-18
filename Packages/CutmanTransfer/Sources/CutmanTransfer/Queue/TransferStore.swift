@@ -25,6 +25,8 @@ public struct TransferPatch: Sendable {
 public enum TransferStoreError: Error, Sendable, Equatable {
     case notFound(UUID)
     case illegal(IllegalTransition)
+    /// The item no longer holds the upload the change was meant for.
+    case staleUpload(UUID)
 }
 
 /// The persistent queue (SwiftData), one actor for every read and write.
@@ -100,12 +102,17 @@ public actor TransferStore: ModelActor {
     }
 
     /// Applies `event` (if any) through the state machine and `patch`, then
-    /// saves. A refused transition changes nothing.
+    /// saves. A refused transition changes nothing. With `ifUploadID`, the
+    /// change applies only while the item still holds that upload (a late
+    /// answer about an upload the item already left changes nothing).
     @discardableResult
-    public func update(_ id: UUID, event: TransferEvent? = nil, _ patch: TransferPatch = TransferPatch()) throws
-        -> TransferItem
-    {
+    public func update(
+        _ id: UUID, event: TransferEvent? = nil, _ patch: TransferPatch = TransferPatch(), ifUploadID: String? = nil
+    ) throws -> TransferItem {
         guard let record = try record(id) else { throw TransferStoreError.notFound(id) }
+        if let ifUploadID, record.uploadID != ifUploadID {
+            throw TransferStoreError.staleUpload(id)
+        }
         let current = TransferState(rawValue: record.stateRaw) ?? .stopped
         var next = current
         if let event {

@@ -88,7 +88,12 @@ public enum UploadRules {
 /// - a part file is deleted only after its confirmation is saved; all of them
 ///   when the upload ends (delivered, failed, cancelled);
 /// - `no_event_open` / `not_assigned` are waits, not errors: the item stops
-///   with a reason that `retryWaiting` clears by itself.
+///   with a reason that `retryWaiting` clears by itself;
+/// - an upload belongs to the evening it was opened in (ARCHITETTURA § 6.2):
+///   if the regia has another evening open, the item stops with
+///   «serata cambiata», keeps its parts and resumes when that evening is open
+///   again. Never reopened in the new evening by itself: that is
+///   `resendInCurrentEvening`, the videomaker's choice.
 public actor TransferCoordinator: PartEventSink {
     public let store: TransferStore
     private let server: any UploadServer
@@ -214,7 +219,12 @@ public actor TransferCoordinator: PartEventSink {
             return try await reprepare(id)
         }
 
+        if item.eventID != nil {
+            // A resume: ask `/me` which evening is open now.
+            eventID = nil
+        }
         var opened: UploadOpenResult?
+        var openedIn: String?
         for _ in 0..<2 {
             let event: String
             switch await currentEvent() {
@@ -222,11 +232,17 @@ public actor TransferCoordinator: PartEventSink {
             case .failure(let error):
                 return try await stop(id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error))
             }
+            if let bound = item.eventID, bound != event {
+                // Opened in another evening: it waits there, parts kept,
+                // nothing opened in this one.
+                return try await stop(id, .eventChanged)
+            }
             let request = UploadCreate(
                 eventID: event, recordingID: item.recordingID, originalName: item.originalName, size: size,
                 sha256: sha256, partSize: plan.partSize, partCount: plan.partCount)
             do {
                 opened = try await server.openUpload(request)
+                openedIn = event
                 break
             } catch {
                 if case .api(let api) = error, api.code == .eventChanged || api.code == .noEventOpen {
@@ -257,6 +273,7 @@ public actor TransferCoordinator: PartEventSink {
             var patch = TransferPatch()
             patch.partSize = upload.partSize
             patch.uploadID = upload.uploadID
+            patch.eventID = openedIn
             staging.removeAll(for: id)
             return try await store.update(id, event: .reprepare, patch)
         }
@@ -267,7 +284,7 @@ public actor TransferCoordinator: PartEventSink {
         attempts = attempts.filter { $0.key.uploadID != upload.uploadID }
         var patch = TransferPatch()
         patch.uploadID = upload.uploadID
-        patch.eventID = eventID
+        patch.eventID = openedIn
         patch.confirmedParts = upload.receivedParts
         item = try await store.update(id, event: .uploadOpened, patch)
         for index in upload.receivedParts {
@@ -320,6 +337,39 @@ public actor TransferCoordinator: PartEventSink {
             return try await reprepare(id)
         }
         return try await store.update(id, event: .retry)
+    }
+
+    /// «Rimanda nella serata nuova»: the videomaker's choice for a stopped
+    /// item (typically «serata cambiata»). The half upload stays in its
+    /// evening on the regia, untouched (it belongs to that evening); the item
+    /// forgets it and opens a new upload in the evening open now. The parts
+    /// on the phone are reused when they are all there; otherwise (the old
+    /// evening confirmed some and they were deleted) the item goes back to
+    /// «da preparare» and the video is copied again.
+    @discardableResult
+    public func resendInCurrentEvening(_ id: UUID) async throws -> TransferItem {
+        guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
+        guard item.state == .stopped else {
+            throw TransferStoreError.illegal(IllegalTransition(from: item.state, event: .retry))
+        }
+        if let uploadID = item.uploadID {
+            await transport.cancel(uploadID: uploadID)
+            tokens.remove(for: uploadID)
+            attempts = attempts.filter { $0.key.uploadID != uploadID }
+        }
+        var patch = TransferPatch()
+        patch.uploadID = .some(nil)
+        patch.eventID = .some(nil)
+        patch.confirmedParts = []
+        let allParts =
+            item.plan.map { Set(0..<$0.partCount).isSubset(of: staging.existingParts(for: id)) } ?? false
+        if !allParts || item.stopReason?.needsNewParts == true {
+            staging.removeAll(for: id)
+            return try await store.update(id, event: .reprepare, patch)
+        }
+        eventID = nil
+        _ = try await store.update(id, event: .retry, patch)
+        return try await send(id)
     }
 
     /// Retries every item stopped by a wait (no evening, not assigned, regia
@@ -403,22 +453,18 @@ public actor TransferCoordinator: PartEventSink {
             switch api.code {
             case .uploadClosed:
                 await pollStatus(item.id)
-            case .tokenInvalid, .sessionExpired, .uploadNotFound:
+            case .tokenInvalid, .sessionExpired:
                 // The upload token is not (or no longer) known: reopening the
                 // upload (idempotent per recording) gives a new one. Parts
                 // fail together: only the event that wins the move back to
                 // «in coda» reopens; the others find the item moved and stop.
-                var patch = TransferPatch()
-                if api.code == .uploadNotFound {
-                    patch.uploadID = .some(nil)
-                    patch.confirmedParts = []
-                }
-                guard (try? await store.update(item.id, event: .retry, patch)) != nil else { return }
-                if api.code == .uploadNotFound {
-                    tokens.remove(for: key.uploadID)
+                guard (try? await store.update(item.id, event: .retry, ifUploadID: key.uploadID)) != nil else {
+                    return
                 }
                 await transport.cancel(uploadID: key.uploadID)
                 _ = try? await send(item.id)
+            case .uploadNotFound:
+                await uploadNotFound(item, uploadID: key.uploadID, sendAgain: true)
             case .deviceRevoked, .deviceUnknown:
                 await stopEverything(.pairingLost, message: api.bodyWasErrorShape ? api.message : nil)
             case .partOutOfRange:
@@ -499,12 +545,12 @@ public actor TransferCoordinator: PartEventSink {
                 tokens.remove(for: uploadID)
                 await transport.cancel(uploadID: uploadID)
                 let message = status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." }
-                _ = try? await stop(id, .uploadFailed, message: message, cleanup: true)
+                _ = try? await stop(id, .uploadFailed, message: message, cleanup: true, forgetUpload: true)
                 return
             case .cancelled:
                 tokens.remove(for: uploadID)
                 await transport.cancel(uploadID: uploadID)
-                _ = try? await stop(id, .cancelledByRegia, cleanup: true)
+                _ = try? await stop(id, .cancelledByRegia, cleanup: true, forgetUpload: true)
                 return
             case .verifying, .receiving:
                 var patch = TransferPatch()
@@ -532,13 +578,8 @@ public actor TransferCoordinator: PartEventSink {
         if case .api(let api) = error {
             switch api.code {
             case .uploadNotFound:
-                var patch = TransferPatch()
-                patch.uploadID = .some(nil)
-                patch.confirmedParts = []
-                _ = try? await store.update(item.id, event: .retry, patch)
                 if let uploadID = item.uploadID {
-                    tokens.remove(for: uploadID)
-                    await transport.cancel(uploadID: uploadID)
+                    await uploadNotFound(item, uploadID: uploadID, sendAgain: false)
                 }
                 return
             case .deviceRevoked, .deviceUnknown:
@@ -552,6 +593,37 @@ public actor TransferCoordinator: PartEventSink {
             await transport.cancel(uploadID: uploadID)
         }
         _ = try? await stop(item.id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error))
+    }
+
+    /// `upload_not_found`: the evening open now does not know the upload.
+    /// Opened in another evening, it is not lost: it waits there with its
+    /// parts and confirmations («serata cambiata»). In the evening it was
+    /// opened in, the regia lost it: back to «in coda» for a new upload
+    /// (sent at once with `sendAgain`, else by the next `runOnce`).
+    private func uploadNotFound(_ item: TransferItem, uploadID: String, sendAgain: Bool) async {
+        await transport.cancel(uploadID: uploadID)
+        eventID = nil
+        switch await currentEvent() {
+        case .failure(let error):
+            var patch = TransferPatch()
+            patch.stopMessage = UploadRules.message(for: error)
+            _ = try? await store.update(
+                item.id, event: .stop(UploadRules.stopReason(for: error)), patch, ifUploadID: uploadID)
+        case .success(let open) where item.eventID != nil && item.eventID != open:
+            _ = try? await store.update(item.id, event: .stop(.eventChanged), ifUploadID: uploadID)
+        case .success:
+            // Parts fail together: only the event that wins the move back to
+            // «in coda» goes on; the others find the upload gone and stop.
+            var patch = TransferPatch()
+            patch.uploadID = .some(nil)
+            patch.confirmedParts = []
+            guard (try? await store.update(item.id, event: .retry, patch, ifUploadID: uploadID)) != nil else { return }
+            tokens.remove(for: uploadID)
+            attempts = attempts.filter { $0.key.uploadID != uploadID }
+            if sendAgain {
+                _ = try? await send(item.id)
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -606,9 +678,12 @@ public actor TransferCoordinator: PartEventSink {
         return try await store.update(id, event: .reprepare)
     }
 
-    private func stop(_ id: UUID, _ reason: StopReason, message: String? = nil, cleanup: Bool = false) async throws
-        -> TransferItem
-    {
+    /// Stops an item. `cleanup` deletes its parts; `forgetUpload` drops the
+    /// upload the regia closed (failed, cancelled), so the next try opens a
+    /// new one in the evening open then.
+    private func stop(
+        _ id: UUID, _ reason: StopReason, message: String? = nil, cleanup: Bool = false, forgetUpload: Bool = false
+    ) async throws -> TransferItem {
         if cleanup {
             staging.removeAll(for: id)
         }
@@ -616,6 +691,10 @@ public actor TransferCoordinator: PartEventSink {
         patch.stopMessage = message
         if cleanup {
             patch.confirmedParts = []
+        }
+        if forgetUpload {
+            patch.uploadID = .some(nil)
+            patch.eventID = .some(nil)
         }
         return try await store.update(id, event: .stop(reason), patch)
     }

@@ -353,6 +353,169 @@ struct TransferCoordinatorTests {
         #expect(await env.regia.meCalls == 2)
     }
 
+    // MARK: - Evening change (ARCHITETTURA § 6.2)
+
+    @Test("evening changed mid-upload: stopped «serata cambiata», no POST in the new evening, resumed in its own")
+    func eveningChangedMidUpload() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.deliver(uploadID, 0)
+
+        await env.regia.openEvening("evt_2")
+        await transport.deliver(uploadID, 1)  // the new evening's DB: upload_not_found
+        var now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .eventChanged)
+        #expect(now.stopText == StopReason.eventChanged.label)
+        #expect(now.uploadID == uploadID && now.eventID == "evt_1", "the upload stays bound to its evening")
+        #expect(now.confirmedParts == [0])
+        #expect(env.staging.existingParts(for: ready.id) == [1, 2], "the parts stay on the phone")
+        #expect(await transport.pending().isEmpty)
+
+        // The wait clears by itself only when the evening comes back.
+        try await coordinator.retryWaiting()
+        now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .eventChanged)
+        #expect(await env.regia.openCalls.count == 1, "never opened in the new evening by itself")
+        #expect(env.staging.existingParts(for: ready.id) == [1, 2])
+
+        await env.regia.openEvening("evt_1")
+        try await coordinator.retryWaiting()
+        now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending)
+        #expect(now.uploadID == uploadID, "same evening, same recording: the same upload resumes")
+        #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"])
+        #expect(await transport.pending().map(\.index) == [1, 2])
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
+
+    @Test("relaunch after an evening change: it waits, then «rimanda nella serata nuova» opens a new upload there")
+    func relaunchAfterEveningChangeThenResend() async throws {
+        let env = TestEnvironment()
+        let data = testBytes(count: fileSize)
+        let id: UUID
+        let oldUpload: String
+        do {
+            let (coordinator, transport) = try await env.launch()
+            let ready = try await prepared(env, coordinator, data: data)
+            id = ready.id
+            oldUpload = try #require(try await coordinator.send(ready.id).uploadID)
+            await transport.deliver(oldUpload, 1)
+            await transport.dropEverything()
+        }
+        await env.regia.openEvening("evt_2")
+        let (coordinator, transport) = try await env.launch()
+        try await coordinator.resumeAfterLaunch()
+        var now = try await item(coordinator, id)
+        #expect(now.state == .stopped && now.stopReason == .eventChanged)
+        #expect(now.uploadID == oldUpload && now.confirmedParts == [1])
+        #expect(env.staging.existingParts(for: id) == [0, 2])
+        #expect(await env.regia.openCalls.count == 1)
+        #expect(await transport.startCalls.isEmpty)
+
+        // Part 1 was confirmed by the old evening and deleted: copy again.
+        now = try await coordinator.resendInCurrentEvening(id)
+        #expect(now.state == .toPrepare)
+        #expect(now.uploadID == nil && now.eventID == nil && now.confirmedParts.isEmpty)
+        #expect(env.secrets.keys.isEmpty, "the old upload's token is gone")
+        _ = try await coordinator.prepare(id, from: MemoryChunkSource(data: data))
+        now = try await coordinator.send(id)
+        let newUpload = try #require(now.uploadID)
+        #expect(newUpload != oldUpload)
+        #expect(now.eventID == "evt_2")
+        #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_2"])
+        #expect(await transport.startCalls == [[0, 1, 2]])
+        await transport.deliverAll()
+        #expect(try await item(coordinator, id).state == .delivered)
+        #expect(await env.regia.assembled(newUpload) == data)
+        // The half upload stays in its evening, untouched.
+        let old = try #require(await env.regia.upload(oldUpload))
+        #expect(old.eventID == "evt_1" && old.status == .receiving && Array(old.parts.keys) == [1])
+        #expect(await env.regia.cancelCalls == 0)
+    }
+
+    @Test("«rimanda nella serata nuova» with every part still on the phone: no new copy")
+    func resendKeepsTheParts() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let oldUpload = try #require(try await coordinator.send(ready.id).uploadID)
+        await env.regia.openEvening("evt_2")
+        await coordinator.refresh(ready.id)  // GET /uploads/{id}: upload_not_found
+        var now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .eventChanged)
+        #expect(await transport.cancelCalls.contains(oldUpload), "the old parts in flight are stopped")
+
+        now = try await coordinator.resendInCurrentEvening(ready.id)
+        #expect(now.state == .sending)
+        let newUpload = try #require(now.uploadID)
+        #expect(newUpload != oldUpload && now.eventID == "evt_2")
+        #expect(env.secrets.keys == ["upload-token." + newUpload])
+        #expect(await transport.pending().map(\.uploadID) == [newUpload, newUpload, newUpload])
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(newUpload) == data)
+    }
+
+    @Test("«rimanda nella serata nuova» is refused unless the item is stopped")
+    func resendOnlyWhenStopped() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await #expect(throws: TransferStoreError.self) { try await coordinator.resendInCurrentEvening(ready.id) }
+        await transport.deliverAll()
+        await #expect(throws: TransferStoreError.self) { try await coordinator.resendInCurrentEvening(ready.id) }
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .delivered && now.uploadID == uploadID)
+        #expect(await env.regia.openCalls.count == 1)
+    }
+
+    @Test("same evening, upload lost by the regia: reopened at once as a new upload")
+    func sameEveningUploadNotFoundReopens() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let lost = try #require(try await coordinator.send(ready.id).uploadID)
+        await env.regia.drop(lost)
+        // Every queued part fails at the same time with upload_not_found.
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<3 {
+                group.addTask { await transport.deliver(lost, index) }
+            }
+        }
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending)
+        let reopened = try #require(now.uploadID)
+        #expect(reopened != lost && now.eventID == "evt_1")
+        #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"], "reopened once, not per part: the item no longer holds the lost upload")
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(reopened) == data)
+    }
+
+    @Test("an item never opened on the regia goes to the evening open now")
+    func neverOpenedGoesToTheCurrentEvening() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        await env.regia.openEvening(nil)
+        var now = try await coordinator.send(ready.id)
+        #expect(now.state == .stopped && now.stopReason == .noEventOpen && now.eventID == nil)
+        await env.regia.openEvening("evt_2")
+        try await coordinator.retryWaiting()
+        now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending && now.eventID == "evt_2")
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
     @Test("checked before any copy: a format the regia refuses, or over 20 GB")
     func localPrecheck() async throws {
         let env = TestEnvironment()
@@ -474,6 +637,7 @@ struct TransferCoordinatorTests {
         #expect(now.stopText?.contains("checksum_mismatch") == true)
         #expect(env.staging.itemIDsOnDisk().isEmpty)
         #expect(env.secrets.keys.isEmpty)
+        #expect(now.uploadID == nil && now.eventID == nil, "a failed upload keeps nothing in its evening")
 
         await env.regia.set(failVerification: false)
         now = try await coordinator.retry(ready.id)
@@ -496,6 +660,7 @@ struct TransferCoordinatorTests {
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .cancelledByRegia)
         #expect(env.staging.itemIDsOnDisk().isEmpty)
+        #expect(now.uploadID == nil && now.eventID == nil, "a closed upload keeps nothing in its evening")
     }
 
     // MARK: - Cancel

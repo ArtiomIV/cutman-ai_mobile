@@ -106,6 +106,11 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     case regiaUnreachable = "regia_unreachable"
     /// `5xx` or `501 not_implemented`: the regia cannot take it now.
     case regiaNotReady = "regia_not_ready"
+    /// The upload was opened in another evening than the one open now: the
+    /// half-sent file stays in its evening and resumes when that evening is
+    /// reopened. Sending it into the new evening is the videomaker's choice
+    /// (`TransferCoordinator.resendInCurrentEvening`), never automatic.
+    case eventChanged = "event_changed"
 
     // --- blocked: the videomaker (or the regia operator) must act.
     /// Not enough free space on the phone for the parts plus 1 GiB.
@@ -137,7 +142,7 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     /// True when the queue retries by itself once the condition clears.
     public var clearsByItself: Bool {
         switch self {
-        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady: true
+        case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged: true
         default: false
         }
     }
@@ -159,6 +164,8 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
         case .notAssigned: "Il telefono non è ancora nella serata: la regia deve aggiungerlo."
         case .regiaUnreachable: "La regia non risponde: controlla il Wi-Fi."
         case .regiaNotReady: "La regia non può ricevere adesso: riprovo tra poco."
+        case .eventChanged:
+            "Serata cambiata: il video riprende quando la regia riapre la sua serata, oppure rimandalo nella serata nuova."
         case .phoneSpaceLow: "Spazio insufficiente sul telefono."
         case .originalInICloud: "L'originale è su iCloud, non sul telefono."
         case .originalUnavailable: "L'originale non si può leggere."

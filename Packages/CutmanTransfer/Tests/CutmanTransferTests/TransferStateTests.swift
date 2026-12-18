@@ -122,7 +122,7 @@ struct TransferStateTests {
     @Test("only waits on the regia clear by themselves")
     func waits() {
         #expect(Set(StopReason.allCases.filter(\.clearsByItself)) == [
-            .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady,
+            .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged,
         ])
         #expect(StopReason.allCases.filter { $0.clearsByItself && $0.needsNewParts }.isEmpty)
     }
