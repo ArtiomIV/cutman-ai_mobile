@@ -73,8 +73,11 @@ until the server task T16.8 lands.
   and the server closes the connection.
 - **Bodies must keep coming.** A request body (a part's too) that goes
   **30 seconds** without a byte is answered `408 request_timeout` and the
-  connection is closed. It is a limit on silence, not on total time: a
-  part may take as long as the Wi-Fi needs. Send the request again.
+  connection is closed. For a part it is a limit on silence, not on total
+  time: a part may take as long as the Wi-Fi needs. Every other request
+  body (JSON, at most 64 KiB) must also arrive **whole within 30 seconds**
+  of the request head, however steadily it trickles in: otherwise the same
+  `408 request_timeout`, connection closed. Send the request again.
 - **Responses may grow.** Within protocol version 1 the server may add keys
   to a response, so the app must ignore keys it does not know. That is why
   every response schema in `openapi.json` says `additionalProperties: true`,
@@ -392,7 +395,7 @@ Every non-2xx answer has this body:
 | 404 | `pairing_not_found` | No such pairing request (or long expired). |
 | 404 | `not_found` | Unknown address: the app and the server disagree on the protocol. |
 | 405 | `method_not_allowed` | Wrong HTTP method on a known address. |
-| 408 | `request_timeout` | The request body went 30 s without a byte. The connection is closed. |
+| 408 | `request_timeout` | The request body went 30 s without a byte, or a JSON body was not whole 30 s after the request head. The connection is closed. |
 | 409 | `no_event_open` | No evening open on the regia (upload). |
 | 409 | `event_changed` | `event_id` is not the evening open now. |
 | 409 | `upload_closed` | The upload is already delivered, failed or cancelled. |
