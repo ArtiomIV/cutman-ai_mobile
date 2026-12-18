@@ -48,6 +48,12 @@ public enum PairingFailure: Error, Sendable, Equatable {
         }
     }
 
+    /// `unreachable` when this phone has never reached a regia: most often
+    /// iOS's «Rete locale» permission was refused at the first scan, and
+    /// every address looks dead.
+    public static let localNetworkMessage =
+        "Consenti «Rete locale» a CutManAI e riprova: Impostazioni › CutManAI › Rete locale. Telefono e PC devono stare sulla stessa rete Wi-Fi."
+
     /// The failure of `POST /pairing`.
     public init(_ error: MobileAPIError) {
         switch error {
@@ -92,54 +98,151 @@ public struct DeviceDescription: Sendable, Equatable {
     }
 }
 
-/// The real pairing, over the pinned client of each address.
-public actor LivePairingService: PairingService {
-    private let key: any DeviceKey
-    private let device: DeviceDescription
-    private var clients: [MobileEndpoint: MobileAPIClient] = [:]
+/// What one address of the regia answered to `GET /health`.
+public enum HealthProbe: Sendable, Equatable {
+    /// A CutManAI regia of this protocol, with the QR's key.
+    case regia
+    /// It answered, but it is not a compatible regia.
+    case notARegia
+    /// It answered with another key than the QR's.
+    case identityMismatch
+    /// No answer in time.
+    case unreachable
+}
 
-    public init(key: any DeviceKey, device: DeviceDescription) {
-        self.key = key
-        self.device = device
+/// The calls pairing makes at one address. Non-throwing on purpose (results,
+/// not `throws`): typed throws through existentials crashed the Swift 6.2
+/// runtime (see `PairingService`). `MobileAPIClient` is the live one.
+public protocol PairingAPI: Sendable {
+    func probe(timeout: TimeInterval) async -> HealthProbe
+    func requestPairing(_ request: PairingRequest) async -> Result<PairingStarted, MobileAPIError>
+    func status(pairingID: Secret) async -> Result<PairingStatusOut, MobileAPIError>
+}
+
+extension MobileAPIClient: PairingAPI {
+    public func probe(timeout: TimeInterval) async -> HealthProbe {
+        do {
+            return try await health(timeout: timeout).isCompatibleRegia ? .regia : .notARegia
+        } catch {
+            return error == .serverIdentityMismatch ? .identityMismatch : .unreachable
+        }
     }
 
-    private func client(_ endpoint: MobileEndpoint, pin: String) -> MobileAPIClient {
-        if let client = clients[endpoint] { return client }
-        let client = MobileAPIClient(endpoint: endpoint, pin: pin)
-        clients[endpoint] = client
+    public func requestPairing(_ request: PairingRequest) async -> Result<PairingStarted, MobileAPIError> {
+        do {
+            return .success(try await startPairing(request))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    public func status(pairingID: Secret) async -> Result<PairingStatusOut, MobileAPIError> {
+        do {
+            return .success(try await pairingStatus(pairingID: pairingID))
+        } catch {
+            return .failure(error)
+        }
+    }
+}
+
+/// Asks every address of a regia at once; the first one that is the regia
+/// of the pin wins (a QR lists several addresses, most of them unreachable
+/// from a given Wi-Fi: asking them one after the other took minutes).
+public enum RegiaProbe {
+    public static let timeout: TimeInterval = 3
+
+    /// The first endpoint that answered as the regia, or why none did:
+    /// another key beats not-a-regia beats no answer.
+    public static func first(
+        _ endpoints: [MobileEndpoint], timeout: TimeInterval = RegiaProbe.timeout,
+        client: @escaping @Sendable (MobileEndpoint) -> any PairingAPI
+    ) async -> Result<MobileEndpoint, PairingFailure> {
+        guard !endpoints.isEmpty else { return .failure(.unreachable) }
+        return await withTaskGroup(of: (MobileEndpoint, HealthProbe).self) { group in
+            for endpoint in endpoints {
+                group.addTask { (endpoint, await client(endpoint).probe(timeout: timeout)) }
+            }
+            var seen: PairingFailure = .unreachable
+            for await (endpoint, probe) in group {
+                switch probe {
+                case .regia:
+                    group.cancelAll()
+                    return .success(endpoint)
+                case .identityMismatch:
+                    seen = .identityMismatch
+                case .notARegia:
+                    if seen != .identityMismatch { seen = .notARegia }
+                case .unreachable:
+                    break
+                }
+            }
+            return .failure(seen)
+        }
+    }
+}
+
+/// The real pairing, over the pinned client of each address.
+public actor LivePairingService: PairingService {
+    private struct ClientKey: Hashable {
+        let endpoint: MobileEndpoint
+        let pin: String
+    }
+
+    private let key: any DeviceKey
+    private let device: DeviceDescription
+    private let makeClient: @Sendable (MobileEndpoint, String) -> any PairingAPI
+    private let probeTimeout: TimeInterval
+    /// One pinned client per (address, pin): after «Rigenera identità» the
+    /// same address has a new pin, and the old client would refuse it.
+    private var clients: [ClientKey: any PairingAPI] = [:]
+
+    public init(
+        key: any DeviceKey, device: DeviceDescription,
+        makeClient: @escaping @Sendable (MobileEndpoint, String) -> any PairingAPI = {
+            MobileAPIClient(endpoint: $0, pin: $1)
+        },
+        probeTimeout: TimeInterval = RegiaProbe.timeout
+    ) {
+        self.key = key
+        self.device = device
+        self.makeClient = makeClient
+        self.probeTimeout = probeTimeout
+    }
+
+    private func client(_ endpoint: MobileEndpoint, pin: String) -> any PairingAPI {
+        let id = ClientKey(endpoint: endpoint, pin: pin)
+        if let client = clients[id] { return client }
+        let client = makeClient(endpoint, pin)
+        clients[id] = client
         return client
     }
 
     public func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
-        var seen: PairingFailure = .unreachable
+        var byEndpoint: [MobileEndpoint: any PairingAPI] = [:]
         for endpoint in invite.endpoints {
-            let api = client(endpoint, pin: invite.spkiPin)
-            do {
-                let health = try await api.health()
-                guard health.isCompatibleRegia else {
-                    seen = .notARegia
-                    continue
-                }
-            } catch {
-                // This address does not lead to the regia: try the next one.
-                if error == .serverIdentityMismatch { seen = .identityMismatch }
-                continue
-            }
-            let request = PairingRequest(
-                code: invite.code, deviceName: Self.safeName(device.name), publicKey: key.publicKeyBase64,
-                platform: .ios, osVersion: device.osVersion, appVersion: device.appVersion)
-            do {
-                let started = try await api.startPairing(request)
-                return PairingRequestSent(started: started, endpoint: endpoint)
-            } catch {
-                throw PairingFailure(error)
-            }
+            byEndpoint[endpoint] = client(endpoint, pin: invite.spkiPin)
         }
-        throw seen
+        let table = byEndpoint
+        let found = await RegiaProbe.first(invite.endpoints, timeout: probeTimeout) { endpoint in
+            table[endpoint]!
+        }
+        let endpoint: MobileEndpoint
+        switch found {
+        case .success(let value): endpoint = value
+        case .failure(let failure): throw failure
+        }
+        let request = PairingRequest(
+            code: invite.code, deviceName: Self.safeName(device.name), publicKey: key.publicKeyBase64,
+            platform: .ios, osVersion: device.osVersion, appVersion: device.appVersion)
+        // Once, to that address only: the code is single-use (§ 10).
+        switch await client(endpoint, pin: invite.spkiPin).requestPairing(request) {
+        case .success(let started): return PairingRequestSent(started: started, endpoint: endpoint)
+        case .failure(let error): throw PairingFailure(error)
+        }
     }
 
     public func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut {
-        try await client(request.endpoint, pin: pin).pairingStatus(pairingID: request.started.pairingID)
+        try await client(request.endpoint, pin: pin).status(pairingID: request.started.pairingID).get()
     }
 
     /// The phone's name without what the regia refuses (control characters,

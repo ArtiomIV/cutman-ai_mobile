@@ -83,6 +83,31 @@ public struct AppPreferences: Sendable {
 
     public static let maxEventNames = 30
 
+    /// A regia answered this phone at least once (pairing or `/me`): before
+    /// that, «no answer» most often means the «Rete locale» permission.
+    public var regiaReached: Bool {
+        get { read("regiaReached", as: Bool.self) ?? false }
+        nonmutating set { write(newValue, "regiaReached") }
+    }
+
+    /// Uploads removed from the list that the regia could not be told about
+    /// yet (no answer, or the upload in an evening not open now). Sent again
+    /// when that regia answers; the oldest dropped past `maxPendingCancels`
+    /// or `pendingCancelLifetime`.
+    public var pendingCancels: [PendingCancel] {
+        get { read("pendingCancels", as: [PendingCancel].self) ?? [] }
+        nonmutating set { write(newValue, "pendingCancels") }
+    }
+
+    public static let maxPendingCancels = 50
+    public static let pendingCancelLifetime: TimeInterval = 14 * 24 * 3600
+
+    public func addPendingCancel(_ cancel: PendingCancel) {
+        var all = pendingCancels.filter { $0.uploadID != cancel.uploadID || $0.registration != cancel.registration }
+        all.append(cancel)
+        pendingCancels = Array(all.suffix(Self.maxPendingCancels))
+    }
+
     public func remember(eventID: String, name: String) {
         var names = eventNames
         guard names[eventID] != name else { return }
@@ -91,5 +116,21 @@ public struct AppPreferences: Sendable {
         }
         names[eventID] = name
         eventNames = names
+    }
+}
+
+/// An upload to cancel on the regia when it answers again. Not secret: the
+/// upload id alone allows nothing without the device's session.
+public struct PendingCancel: Codable, Sendable, Hashable {
+    public var uploadID: String
+    /// `PairingRecord.sessionTokenKey` of the pairing it belongs to: only
+    /// that pairing's session may send it.
+    public var registration: String
+    public var since: Date
+
+    public init(uploadID: String, registration: String, since: Date) {
+        self.uploadID = uploadID
+        self.registration = registration
+        self.since = since
     }
 }

@@ -3,6 +3,32 @@ import CutmanTransfer
 import Foundation
 import Observation
 
+/// How often the foreground loops run. Each is its own task and never
+/// overlaps itself: a slow pass (preparing a copy) never freezes the list,
+/// the bars or the pill.
+public struct LoopTiming: Sendable {
+    public var reload: Duration
+    public var run: Duration
+    public var check: Duration
+    public var retry: Duration
+
+    public init(reload: Duration, run: Duration, check: Duration, retry: Duration) {
+        self.reload = reload
+        self.run = run
+        self.check = check
+        self.retry = retry
+    }
+
+    public static let standard = LoopTiming(
+        reload: .seconds(1), run: .seconds(3), check: .seconds(5), retry: .seconds(10))
+}
+
+/// «Togli» on a video half sent: asked before it is removed.
+public struct RemovalQuestion: Sendable, Hashable, Identifiable {
+    public let id: UUID
+    public let text: String
+}
+
 /// Everything the four screens show and do. The views only read it and call
 /// it; every rule (what a state says, when the queue runs, what «Scollega»
 /// deletes) is here, testable without a device.
@@ -29,10 +55,16 @@ public final class AppModel {
     public private(set) var autoSendSince: Date?
     public var libraryNotice: LibraryNotice?
 
+    // Trasferimenti.
+    /// «Togli» on a row with an upload open on the regia: the question shown.
+    public var pendingRemoval: RemovalQuestion?
+
     // Impostazioni (N6).
     public var isEveningMode = false
     public private(set) var stagingBytes: Int64 = 0
     public var isConfirmingUnpair = false
+    /// «Scollega» is running: its button waits.
+    public private(set) var isUnpairing = false
 
     /// Rows with an action running (their buttons wait).
     public private(set) var busy: Set<UUID> = []
@@ -40,12 +72,26 @@ public final class AppModel {
     // MARK: Plumbing
     @ObservationIgnored private let deps: AppDependencies
     @ObservationIgnored private var runtime: PairedRuntime?
+    /// Changes with every runtime: an answer asked by an older one is ignored.
+    @ObservationIgnored private var runtimeID = UUID()
     @ObservationIgnored private let offline: OfflineEngine
-    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var loops: [Task<Void, Never>] = []
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var debouncer = ScanDebouncer()
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var started = false
+    /// The saved pairing could not be read (Keychain locked): asked again.
+    @ObservationIgnored private var recordUnreadable = false
+    /// The runtime could not be built for a passing reason: built again.
+    @ObservationIgnored private var runtimePending = false
+    /// `/me` without an answer in a row: past `failoverAfter`, the other
+    /// saved addresses are tried.
+    @ObservationIgnored private var unreachableInARow = 0
+    @ObservationIgnored private var lastCancelFlush: Date?
+
+    static let failoverAfter = 3
+    static let unpairCancelTimeout: Duration = .seconds(3)
+    static let cancelFlushInterval: TimeInterval = 60
 
     private var records: PairingRecordStore { PairingRecordStore(store: deps.secrets) }
     private var engine: any QueueEngine { runtime?.engine ?? (offline as any QueueEngine) }
@@ -59,10 +105,16 @@ public final class AppModel {
     ) {
         deps = dependencies
         offline = OfflineEngine(store: dependencies.store, staging: dependencies.staging)
-        let saved = PairingRecordStore(store: dependencies.secrets).load()
+        var saved: PairingRecord?
+        do {
+            saved = try PairingRecordStore(store: dependencies.secrets).loadChecked()
+        } catch {
+            // Not «not paired»: the Keychain could not be read yet.
+            recordUnreadable = true
+        }
         record = saved
-        connection = saved == nil ? .notPaired : .checking
-        selectedTab = tab ?? (saved == nil ? .connection : .videos)
+        connection = saved == nil && !recordUnreadable ? .notPaired : .checking
+        selectedTab = tab ?? (saved == nil && !recordUnreadable ? .connection : .videos)
         eventNames = dependencies.preferences.eventNames
         autoSendSince = dependencies.preferences.autoSendSince
         toast = ToastCenter()
@@ -70,30 +122,42 @@ public final class AppModel {
         pairing = PairingFlow(
             service: LazyPairingService(make: dependencies.makePairingService), phase: pairingPhase,
             now: dependencies.now)
+        let preferences = dependencies.preferences
         pairing.onAccepted = { [weak self] record in
-            await self?.paired(record)
+            await self?.paired(record) ?? false
         }
+        pairing.onRegiaReached = { preferences.regiaReached = true }
+        pairing.isFirstContact = { !preferences.regiaReached }
     }
 
     // MARK: - Life cycle
 
-    /// At launch: the session of the saved pairing, the queue resumed, then
-    /// a loop while the app is in the foreground. `loop: false` for tests.
-    public func start(loop: Bool = true) async {
+    /// At launch: the session of the saved pairing, the queue resumed, the
+    /// list read, then «Invio automatico» and the loops while the app is in
+    /// the foreground. `loop: false` for tests.
+    public func start(loop: Bool = true, timing: LoopTiming = .standard) async {
         guard !started else { return }
         started = true
         if let record {
             await openRuntime(record)
         }
+        await refresh()
+        // After the first read of the list: what the watcher finds at start
+        // is compared with the queue as it is, not with an empty one.
         if autoSendSince != nil {
             startWatching()
         }
-        await refresh()
         if loop {
-            self.loop = Task { [weak self] in
-                await self?.runLoop()
-            }
+            startLoops(timing)
         }
+    }
+
+    /// Stops the loops and the watcher (tests; the app never stops).
+    public func stop() {
+        loops.forEach { $0.cancel() }
+        loops = []
+        watch?.cancel()
+        watch = nil
     }
 
     /// The scene became active or went to the background.
@@ -112,27 +176,43 @@ public final class AppModel {
     public func refresh() async {
         await reloadItems()
         await checkRegia()
+        await measureStaging()
+    }
+
+    private func measureStaging() async {
         let staging = deps.staging
         stagingBytes = await Task.detached { staging.bytesUsed() }.value
     }
 
-    private func runLoop() async {
-        var tick = 0
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(1))
-            guard isActive else { continue }
-            tick += 1
-            await reloadItems()
-            if tick % 3 == 0, runtime != nil {
-                await engine.runOnce(source: deps.videos)
-            }
-            if tick % 5 == 0 {
-                await checkRegia()
-                let staging = deps.staging
-                stagingBytes = await Task.detached { staging.bytesUsed() }.value
-            }
-            if tick % 10 == 0, runtime != nil {
-                await engine.retryWaiting()
+    private func startLoops(_ timing: LoopTiming) {
+        loops.forEach { $0.cancel() }
+        loops = [
+            repeating(timing.reload) { await $0.reloadItems() },
+            repeating(timing.run) { model in
+                guard let runtime = model.runtime else { return }
+                await runtime.engine.runOnce(source: model.deps.videos)
+            },
+            repeating(timing.check) { model in
+                await model.checkRegia()
+                await model.measureStaging()
+            },
+            repeating(timing.retry) { model in
+                guard let runtime = model.runtime else { return }
+                await runtime.engine.retryWaiting()
+            },
+        ]
+    }
+
+    /// `body` every `interval` while active; one run at a time.
+    private func repeating(
+        _ interval: Duration, _ body: @escaping @MainActor (AppModel) async -> Void
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let model = self else { return }
+                guard model.isActive else { continue }
+                await body(model)
             }
         }
     }
@@ -145,35 +225,116 @@ public final class AppModel {
     /// `GET /me`: the connection status; it is also what makes the phone
     /// appear on the regia as «chiede di partecipare».
     private func checkRegia() async {
-        guard let runtime else {
-            if record == nil { connection = .notPaired }
+        if recordUnreadable {
+            await readRecordAgain()
+        }
+        if runtime == nil, runtimePending, let record {
+            await openRuntime(record)
+        }
+        guard let runtime, let asked = record else {
+            if record == nil, !recordUnreadable, connection != .pairingLost { connection = .notPaired }
             return
         }
+        let askedBy = runtimeID
         let result: Result<MeOut, MobileAPIError>
         do {
             result = .success(try await runtime.regia.me())
         } catch {
             result = .failure(error)
         }
-        if case .success(let me) = result, let event = me.event {
-            deps.preferences.remember(eventID: event.eventID, name: event.name)
-            eventNames = deps.preferences.eventNames
+        // A pairing replaced while asking: its answer is old, it changes nothing.
+        guard askedBy == runtimeID, record == asked else { return }
+        switch result {
+        case .success(let me):
+            unreachableInARow = 0
+            deps.preferences.regiaReached = true
+            if let event = me.event {
+                deps.preferences.remember(eventID: event.eventID, name: event.name)
+                eventNames = deps.preferences.eventNames
+            }
+            connection = ConnectionStatus(me: result)
+            await flushPendingCancels(runtime, asked)
+        case .failure(.api(let api)) where api.code == .deviceRevoked || api.code == .deviceUnknown:
+            // PROTOCOL.md § 5: the regia removed or forgot this phone.
+            await forgetRevokedPairing()
+        case .failure(.transport):
+            connection = ConnectionStatus(me: result)
+            unreachableInARow += 1
+            if unreachableInARow >= Self.failoverAfter {
+                unreachableInARow = 0
+                await tryOtherAddresses(asked)
+            }
+        case .failure:
+            connection = ConnectionStatus(me: result)
         }
-        // A pairing replaced while asking: its answer is old.
-        guard self.runtime != nil, record != nil else { return }
-        connection = ConnectionStatus(me: result)
+    }
+
+    /// The Keychain answered nothing at launch: read the pairing again.
+    private func readRecordAgain() async {
+        let saved: PairingRecord?
+        do {
+            saved = try records.loadChecked()
+        } catch {
+            return
+        }
+        recordUnreadable = false
+        guard record == nil else { return }
+        record = saved
+        if let saved {
+            connection = .checking
+            await openRuntime(saved)
+        } else {
+            connection = .notPaired
+        }
     }
 
     private func openRuntime(_ record: PairingRecord) async {
         do {
             let runtime = try deps.makeRuntime(record)
+            runtimeID = UUID()
             self.runtime = runtime
+            runtimePending = false
             await runtime.engine.start()
+        } catch is SecretStoreError {
+            // The Keychain could not be read now (locked): built again later.
+            runtime = nil
+            runtimePending = true
+            connection = .checking
         } catch {
             runtime = nil
+            runtimePending = false
             connection = .pairingLost
             toast.show("Il collegamento salvato non si può usare: inquadra di nuovo il QR della regia.", .refused)
         }
+    }
+
+    /// Ends the current runtime for good, BEFORE another one starts: its
+    /// queue sends nothing more, its late answers are ignored, its session
+    /// is closed (a token never crosses to another regia).
+    private func endRuntime() async {
+        guard let old = runtime else { return }
+        runtime = nil
+        runtimeID = UUID()
+        await old.shutdown()
+    }
+
+    /// The current address does not answer: the other saved addresses of the
+    /// same regia (same pin) are asked at once; the one that answers goes
+    /// first and the session moves there.
+    private func tryOtherAddresses(_ asked: PairingRecord) async {
+        guard let host = await deps.probeHosts(asked) else { return }
+        guard record == asked, host != asked.hosts.first else { return }
+        var moved = asked
+        moved.hosts = [host] + asked.hosts.filter { $0 != host }
+        do {
+            try records.save(moved)
+        } catch {
+            return
+        }
+        await endRuntime()
+        record = moved
+        connection = .checking
+        await openRuntime(moved)
     }
 
     // MARK: - Connessione
@@ -204,30 +365,42 @@ public final class AppModel {
         }
     }
 
+    /// «Annulla» while pairing. Refused once the regia accepted (the pairing
+    /// is being saved): no «annullato» for a pairing that went through.
     public func cancelPairing() {
-        pairing.cancel()
+        guard pairing.cancel() else { return }
         toast.show("Collegamento annullato.", .done)
     }
 
     /// The regia accepted: the record replaces the old one (kept until now,
     /// so «Inquadra un altro QR» never leaves the phone without a regia).
-    private func paired(_ new: PairingRecord) async {
+    /// Saved FIRST: if it cannot be saved, the old pairing stays as it was.
+    private func paired(_ new: PairingRecord) async -> Bool {
         let old = record
-        if let old, !old.isSameRegistration(as: new) {
-            // Another regia, or another identity on it: its upload tokens mean nothing here.
-            let vault = UploadTokenVault(store: deps.secrets)
-            for uploadID in vault.storedUploadIDs() { vault.remove(for: uploadID) }
-        }
-        await runtime?.forgetSession()
-        try? deps.secrets.delete(SessionClient.tokenStorageKey)
         do {
             try records.save(new)
         } catch {
-            toast.show("Il telefono non ha potuto salvare il collegamento: riprova.", .refused)
-            return
+            toast.show("Il telefono non ha potuto salvare il collegamento: inquadra un QR nuovo.", .refused)
+            return false
         }
+        deps.preferences.regiaReached = true
+        // The old queue and session end before the new ones start: nothing
+        // is sent twice, and no token of one pairing reaches the other.
+        await endRuntime()
+        if let old, !old.isSameRegistration(as: new) {
+            // Another regia, or another identity on it: its upload tokens and
+            // its cancels still to send mean nothing here.
+            let vault = UploadTokenVault(store: deps.secrets)
+            for uploadID in vault.storedUploadIDs() { vault.remove(for: uploadID) }
+            deps.preferences.pendingCancels = deps.preferences.pendingCancels.filter {
+                $0.registration != old.sessionTokenKey
+            }
+        }
+        deleteSessionTokens()
         record = new
+        recordUnreadable = false
         connection = .checking
+        unreachableInARow = 0
         await openRuntime(new)
         // Videos stopped because the pairing was lost go again by themselves.
         for item in items where item.state == .stopped
@@ -237,41 +410,170 @@ public final class AppModel {
         }
         toast.show("Collegato a \(new.regiaName).", .done)
         await refresh()
+        return true
+    }
+
+    /// Every session token slot (this pairing's, older ones, the legacy one).
+    private func deleteSessionTokens() {
+        let keys = (try? deps.secrets.keys(withPrefix: SessionClient.tokenStorageKey)) ?? []
+        for key in keys { try? deps.secrets.delete(key) }
+    }
+
+    /// The secrets of a pairing, all of them. Returns what could not be
+    /// deleted (said to the user, never hidden).
+    private func wipePairing(_ old: PairingRecord?) -> [String] {
+        var failed: [String] = []
+        let vault = UploadTokenVault(store: deps.secrets)
+        for uploadID in vault.storedUploadIDs() { vault.remove(for: uploadID) }
+        deleteSessionTokens()
+        do {
+            try DeviceKeyStore.delete(from: deps.secrets)
+        } catch {
+            failed.append("la chiave del telefono")
+        }
+        do {
+            try records.delete()
+        } catch {
+            failed.append("il collegamento salvato")
+        }
+        if let old {
+            deps.preferences.pendingCancels = deps.preferences.pendingCancels.filter {
+                $0.registration != old.sessionTokenKey
+            }
+        }
+        return failed
+    }
+
+    /// `/me` said `device_revoked` or `device_unknown` (PROTOCOL.md § 5): the
+    /// regia removed this phone. Its pairing is forgotten; the videos stay
+    /// in the list and go again after a new QR.
+    private func forgetRevokedPairing() async {
+        let old = record
+        await endRuntime()
+        _ = wipePairing(old)
+        record = nil
+        connection = .pairingLost
+        toast.show("La regia ha tolto questo telefono: inquadra un QR nuovo della regia per collegarlo di nuovo.", .refused)
+    }
+
+    /// Cancels the regia could not be told about when they were made: sent
+    /// again once that regia answers (at most once a minute; the ones that
+    /// still cannot be sent wait, up to two weeks).
+    private func flushPendingCancels(_ runtime: PairedRuntime, _ asked: PairingRecord) async {
+        let now = deps.now()
+        let prefs = deps.preferences
+        let fresh = prefs.pendingCancels.filter { now.timeIntervalSince($0.since) < AppPreferences.pendingCancelLifetime }
+        if fresh.count != prefs.pendingCancels.count { prefs.pendingCancels = fresh }
+        let mine = fresh.filter { $0.registration == asked.sessionTokenKey }
+        guard !mine.isEmpty else { return }
+        if let last = lastCancelFlush, now.timeIntervalSince(last) < Self.cancelFlushInterval { return }
+        lastCancelFlush = now
+        let askedBy = runtimeID
+        for pending in mine {
+            let done: Bool
+            do {
+                _ = try await runtime.regia.cancelUpload(uploadID: pending.uploadID)
+                done = true
+            } catch {
+                switch error {
+                case .api(let api):
+                    // Delivered or ended there (409), or this phone revoked:
+                    // nothing left to cancel. Not found (404): its evening is
+                    // closed now; it may open again, so it waits.
+                    done = api.code != .uploadNotFound
+                default:
+                    done = false
+                }
+            }
+            guard askedBy == runtimeID else { return }
+            if done { prefs.pendingCancels = prefs.pendingCancels.filter { $0 != pending } }
+        }
     }
 
     // MARK: - Impostazioni
 
-    /// «Scollega questo telefono» (after the confirmation): the uploads in
-    /// flight are cancelled on the regia, then the phone forgets everything
-    /// of the pairing: upload tokens, session, device key, the record. The
-    /// regia keeps listing the phone until its operator removes it (there is
-    /// no route for a phone to leave).
+    /// «Scollega questo telefono» (after the confirmation). The phone forgets
+    /// everything of the pairing FIRST (queue stopped, then record, key,
+    /// tokens, session, the videos not delivered); then, with a short
+    /// timeout, the uploads that were open are cancelled on the regia, best
+    /// effort. The regia keeps listing the phone until its operator removes
+    /// it (there is no route for a phone to leave).
     public func unpair() async {
         isConfirmingUnpair = false
-        guard record != nil else { return }
+        guard let old = record, !isUnpairing else { return }
+        isUnpairing = true
+        defer { isUnpairing = false }
         toast.show("Scollego il telefono…", .working)
-        stopWatchingUntilRepaired()
-        for item in items where !item.state.isFinal {
-            _ = try? await engine.cancel(item.id)
-            try? await deps.store.remove(item.id)
+        stopWatching()
+        await reloadItems()
+        let live = items.filter { !$0.state.isFinal }
+        let openUploads = live.compactMap(\.uploadID)
+        // 1. The old queue stops; its session stays in memory only, for the
+        //    cancels below.
+        let session = runtime?.regia
+        if let old = runtime {
+            runtime = nil
+            runtimeID = UUID()
+            await old.engine.shutdown()
+            await old.regia.detachStore()
         }
-        let vault = UploadTokenVault(store: deps.secrets)
-        for uploadID in vault.storedUploadIDs() { vault.remove(for: uploadID) }
-        await runtime?.forgetSession()
-        try? deps.secrets.delete(SessionClient.tokenStorageKey)
-        try? DeviceKeyStore.delete(from: deps.secrets)
-        try? records.delete()
-        runtime = nil
+        // 2. Everything local.
+        var failed = wipePairing(old)
+        var removedRecordings: [String] = []
+        var videosLeft = 0
+        for item in live {
+            do {
+                _ = try await offline.cancel(item.id)
+                try await deps.store.remove(item.id)
+                removedRecordings.append(item.recordingID)
+            } catch {
+                videosLeft += 1
+            }
+        }
+        if videosLeft > 0 {
+            failed.append(videosLeft == 1 ? "1 video della lista" : "\(videosLeft) video della lista")
+        }
+        // «Invio automatico» must not bring them back by itself.
+        var dismissed = deps.preferences.dismissedRecordings
+        dismissed.formUnion(removedRecordings)
+        deps.preferences.dismissedRecordings = dismissed
         record = nil
         connection = .notPaired
         pairing.cancel()
         selectedTab = .connection
-        if autoSendSince != nil { startWatching() }
         await reloadItems()
-        toast.show("Telefono scollegato. In regia resta nell'elenco finché non lo tolgono.", .done)
+        if autoSendSince != nil { startWatching() }
+        // 3. The regia, best effort and quick.
+        if let session {
+            if !openUploads.isEmpty {
+                await Self.withTimeout(Self.unpairCancelTimeout) {
+                    for uploadID in openUploads {
+                        _ = try? await session.cancelUpload(uploadID: uploadID)
+                    }
+                }
+            }
+            await session.close()
+        }
+        if failed.isEmpty {
+            toast.show("Telefono scollegato. In regia resta nell'elenco finché non lo tolgono.", .done)
+        } else {
+            toast.show(
+                "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). Riavvia l'app e riprova «Scollega».",
+                .refused)
+        }
     }
 
-    private func stopWatchingUntilRepaired() {
+    /// Runs `work`, giving up after `limit` (the work is cancelled).
+    private static func withTimeout(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await work() }
+            group.addTask { try? await Task.sleep(for: limit) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private func stopWatching() {
         watch?.cancel()
         watch = nil
     }
@@ -374,7 +676,7 @@ public final class AppModel {
         guard on else {
             deps.preferences.autoSendSince = nil
             autoSendSince = nil
-            stopWatchingUntilRepaired()
+            stopWatching()
             toast.show("Invio automatico spento.", .done)
             return
         }
@@ -409,7 +711,10 @@ public final class AppModel {
 
     private func autoEnqueue(_ new: NewTransfer) async {
         guard !deps.preferences.dismissedRecordings.contains(new.recordingID) else { return }
-        guard !items.contains(where: { $0.recordingID == new.recordingID }) else { return }
+        // Asked of the store itself, not of `items` (read a second ago):
+        // a video already in the queue is never announced again.
+        let queued = (try? await deps.store.items()) ?? []
+        guard !queued.contains(where: { $0.recordingID == new.recordingID && $0.state != .cancelled }) else { return }
         do {
             _ = try await engine.enqueue(new)
             toast.show("Nuovo video in coda: \(new.originalName)", .done)
@@ -420,6 +725,25 @@ public final class AppModel {
     }
 
     // MARK: - Trasferimenti
+
+    /// «Togli» (the ✕ or the button): a video with an upload open on the
+    /// regia asks first; any other goes at once.
+    public func requestRemove(_ id: UUID) async {
+        guard let item = items.first(where: { $0.id == id }), !busy.contains(id) else { return }
+        if item.uploadID != nil && !item.state.isFinal {
+            pendingRemoval = RemovalQuestion(
+                id: id, text: "Il video è a metà invio (\(ItalianFormat.percent(item.progress))). Toglierlo?")
+            return
+        }
+        await perform(.remove, on: id)
+    }
+
+    /// «Togli» confirmed in the question.
+    public func confirmRemoval() async {
+        guard let question = pendingRemoval else { return }
+        pendingRemoval = nil
+        await perform(.remove, on: question.id)
+    }
 
     public func perform(_ action: TransferAction, on id: UUID) async {
         guard !busy.contains(id), let item = items.first(where: { $0.id == id }) else { return }
@@ -449,15 +773,29 @@ public final class AppModel {
                 toast.show("Non riuscito: riprova tra poco.", .refused)
             }
         case .remove:
+            toast.show("Tolgo…", .working)
             do {
+                var regia: RegiaCancel = .nothingOpen
                 if !item.state.isFinal {
-                    _ = try await engine.cancel(id)
+                    regia = try await engine.cancel(id).regia
+                }
+                if case .notReached(let uploadID) = regia, let record {
+                    deps.preferences.addPendingCancel(
+                        PendingCancel(uploadID: uploadID, registration: record.sessionTokenKey, since: deps.now()))
                 }
                 try await deps.store.remove(id)
                 var dismissed = deps.preferences.dismissedRecordings
                 dismissed.insert(item.recordingID)
                 deps.preferences.dismissedRecordings = dismissed
-                toast.show("Tolto dalla lista: il video resta in galleria.", .done)
+                switch regia {
+                case .alreadyDelivered:
+                    toast.show("Era già arrivato in regia: tolto solo dalla lista.", .done)
+                case .notReached where record != nil:
+                    toast.show(
+                        "Tolto dalla lista. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
+                case .cancelled, .nothingOpen, .notReached:
+                    toast.show("Tolto dalla lista: il video resta in galleria.", .done)
+                }
             } catch {
                 toast.show("Non si è potuto togliere: riprova.", .refused)
             }

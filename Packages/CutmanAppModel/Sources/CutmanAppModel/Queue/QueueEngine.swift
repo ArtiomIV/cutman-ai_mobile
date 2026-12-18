@@ -46,8 +46,12 @@ public protocol QueueEngine: Sendable {
     func retry(_ id: UUID) async throws -> TransferItem
     /// «Manda in questa serata».
     func resendHere(_ id: UUID) async throws -> TransferItem
-    /// Cancels a live item (on the regia too when an upload is open).
-    func cancel(_ id: UUID) async throws -> TransferItem
+    /// Cancels a live item (on the regia too when an upload is open), and
+    /// says what the regia did.
+    func cancel(_ id: UUID) async throws -> CancelOutcome
+    /// Ends this queue for good (its pairing is replaced or gone): nothing
+    /// more is sent, no scheduled step runs, no late answer is written.
+    func shutdown() async
 }
 
 /// Why an action was refused before reaching the queue.
@@ -95,8 +99,12 @@ public struct CoordinatorEngine: QueueEngine {
         try await coordinator.resendInCurrentEvening(id)
     }
 
-    public func cancel(_ id: UUID) async throws -> TransferItem {
-        try await coordinator.cancel(id)
+    public func cancel(_ id: UUID) async throws -> CancelOutcome {
+        try await coordinator.cancelReporting(id)
+    }
+
+    public func shutdown() async {
+        await coordinator.shutdown()
     }
 }
 
@@ -115,6 +123,7 @@ public struct OfflineEngine: QueueEngine {
     public func foreground() async {}
     public func runOnce(source: any VideoSource) async {}
     public func retryWaiting() async {}
+    public func shutdown() async {}
 
     public func enqueue(_ new: NewTransfer) async throws -> TransferItem {
         let item = try await store.enqueue(new)
@@ -134,20 +143,35 @@ public struct OfflineEngine: QueueEngine {
         throw QueueActionError.notPaired
     }
 
-    /// Only on the phone: without a session the regia cannot be told (its
-    /// operator can cancel a half upload there).
-    public func cancel(_ id: UUID) async throws -> TransferItem {
+    /// Only on the phone: without a session the regia cannot be told now;
+    /// an open upload comes back as `notReached` (to tell it later).
+    public func cancel(_ id: UUID) async throws -> CancelOutcome {
+        guard let before = try await store.item(id) else { throw TransferStoreError.notFound(id) }
+        if before.state.isFinal {
+            return CancelOutcome(item: before, regia: before.state == .delivered ? .alreadyDelivered : .nothingOpen)
+        }
         staging.removeAll(for: id)
         var patch = TransferPatch()
         patch.uploadID = .some(nil)
         patch.eventID = .some(nil)
-        return try await store.update(id, event: .cancel, patch)
+        let item = try await store.update(id, event: .cancel, patch)
+        return CancelOutcome(item: item, regia: before.uploadID.map { .notReached(uploadID: $0) } ?? .nothingOpen)
     }
 }
 
-/// How the screens reach `GET /me`. `SessionClient` is the live one.
+/// The session with the paired regia, as the screens use it. `SessionClient`
+/// is the live one. Every member is a requirement (no defaults): a default
+/// in an extension silently wins over a conformer's own method in some
+/// calls, and a session that is not closed keeps talking to the old regia.
 public protocol RegiaStatusSource: Sendable {
     func me() async throws(MobileAPIError) -> MeOut
+    /// `DELETE /uploads/{id}` (a cancel the regia could not be told before).
+    func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled
+    /// Ends the session for good: nothing more is sent, the store untouched.
+    func close() async
+    /// Keeps the session in memory but stops it reading or writing its token
+    /// in the store («Scollega» wipes the store first, then cancels).
+    func detachStore() async
 }
 
 extension SessionClient: RegiaStatusSource {}
@@ -157,14 +181,16 @@ extension SessionClient: RegiaStatusSource {}
 public struct PairedRuntime: Sendable {
     public let regia: any RegiaStatusSource
     public let engine: any QueueEngine
-    /// Drops the session token (memory and Keychain).
-    public let forgetSession: @Sendable () async -> Void
 
-    public init(
-        regia: any RegiaStatusSource, engine: any QueueEngine, forgetSession: @escaping @Sendable () async -> Void
-    ) {
+    public init(regia: any RegiaStatusSource, engine: any QueueEngine) {
         self.regia = regia
         self.engine = engine
-        self.forgetSession = forgetSession
+    }
+
+    /// Ends this runtime for good: the queue first (nothing more sent), then
+    /// the session.
+    public func shutdown() async {
+        await engine.shutdown()
+        await regia.close()
     }
 }

@@ -10,17 +10,23 @@ public struct AppDependencies: Sendable {
     public var staging: StagingArea
     public var videos: any VideoSource
     public var preferences: AppPreferences
-    /// The pairing service, made when first needed (it creates the device
-    /// key in the Secure Enclave).
+    /// A pairing service, made anew for every scanned QR: it reads the device
+    /// key from `secrets` then (creating it in the Secure Enclave when there
+    /// is none), so pairing and the session always use the same key.
     public var makePairingService: @Sendable () throws -> any PairingService
-    /// The session and the queue for a paired regia.
+    /// The session and the queue for a paired regia. Never creates a device
+    /// key: a missing one throws `DeviceKeyError.missing` (pair again).
     public var makeRuntime: @Sendable (PairingRecord) throws -> PairedRuntime
+    /// Asks every saved address of the paired regia at once; the first that
+    /// answers as that regia (its pin), or `nil`.
+    public var probeHosts: @Sendable (PairingRecord) async -> String?
     public var now: @Sendable () -> Date
 
     public init(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,
         preferences: AppPreferences, makePairingService: @escaping @Sendable () throws -> any PairingService,
         makeRuntime: @escaping @Sendable (PairingRecord) throws -> PairedRuntime,
+        probeHosts: @escaping @Sendable (PairingRecord) async -> String? = { _ in nil },
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.secrets = secrets
@@ -30,6 +36,7 @@ public struct AppDependencies: Sendable {
         self.preferences = preferences
         self.makePairingService = makePairingService
         self.makeRuntime = makeRuntime
+        self.probeHosts = probeHosts
         self.now = now
     }
 
@@ -48,16 +55,20 @@ public struct AppDependencies: Sendable {
             },
             makeRuntime: { record in
                 guard let endpoint = record.endpoint else { throw RuntimeError.noAddress }
-                let key = try DeviceKeyStore.loadOrCreate(in: secrets)
+                let key = try DeviceKeyStore.load(from: secrets)
                 let api = MobileAPIClient(endpoint: endpoint, pin: record.spkiPin)
-                let session = SessionClient(api: api, deviceID: record.deviceID, key: key, store: secrets)
+                let session = SessionClient(
+                    api: api, deviceID: record.deviceID, key: key, store: secrets, tokenKey: record.sessionTokenKey)
                 let coordinator = TransferCoordinator(
                     store: store, server: session,
                     transport: ForegroundPartTransport(endpoint: endpoint, pin: record.spkiPin), staging: staging,
                     tokens: UploadTokenVault(store: secrets))
-                return PairedRuntime(
-                    regia: session, engine: CoordinatorEngine(coordinator: coordinator),
-                    forgetSession: { await session.forgetSession() })
+                return PairedRuntime(regia: session, engine: CoordinatorEngine(coordinator: coordinator))
+            },
+            probeHosts: { record in
+                let endpoints = record.hosts.compactMap { MobileEndpoint(host: $0, port: record.port) }
+                let found = await RegiaProbe.first(endpoints) { MobileAPIClient(endpoint: $0, pin: record.spkiPin) }
+                return try? found.get().host
             })
     }
 
@@ -67,38 +78,37 @@ public struct AppDependencies: Sendable {
     }
 }
 
-/// Makes the pairing service when the first QR is read, so the app never
-/// creates a device key before it is needed.
+/// Makes a pairing service for each scanned QR, so the app never creates a
+/// device key before it is needed, and a key deleted by «Scollega» is never
+/// reused by a service made before it.
 ///
 /// A class with a lock, not an actor: an actor method with typed throws that
 /// awaits another typed-throws call through an existential crashed the
 /// Swift 6.2 runtime («freed pointer was not the last allocation»).
 final class LazyPairingService: PairingService, @unchecked Sendable {
-    // @unchecked: `made` is touched only under `lock`.
+    // @unchecked: `current` is touched only under `lock`.
     private let lock = NSLock()
     private let make: @Sendable () throws -> any PairingService
-    private var made: (any PairingService)?
+    /// The service of the latest `start`, for its status polls.
+    private var current: (any PairingService)?
 
     init(make: @escaping @Sendable () throws -> any PairingService) {
         self.make = make
     }
 
-    /// The service, made once; `nil` when it cannot be made (no device key).
-    private func resolve() -> (any PairingService)? {
-        lock.withLock {
-            if let made { return made }
-            made = try? make()
-            return made
-        }
-    }
-
     func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
-        guard let service = resolve() else { throw PairingFailure.keyUnavailable }
+        let service: (any PairingService)? = lock.withLock {
+            current = try? make()
+            return current
+        }
+        guard let service else { throw PairingFailure.keyUnavailable }
         return try await service.start(invite)
     }
 
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut {
-        guard let service = resolve() else { throw MobileAPIError.invalidArgument("no pairing service") }
+        guard let service = lock.withLock({ current }) else {
+            throw MobileAPIError.invalidArgument("no pairing service")
+        }
         return try await service.status(of: request, pin: pin)
     }
 }

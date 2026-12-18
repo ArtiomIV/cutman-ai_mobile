@@ -68,9 +68,12 @@ struct PairingFlowTests {
         PairingStatusOut(status: s, deviceID: device, label: label)
     }
 
+    /// `clock` is the phone's monotonic clock; the wall clock (`now`) is the
+    /// same here, so the countdown shown starts at t0 + 120.
     private func flow(_ service: ScriptedPairing, clock: TestClock, tick: TimeInterval = 1.5) -> PairingFlow {
         PairingFlow(
             service: service, pollInterval: .zero, grace: 15, now: { clock.now },
+            uptime: { clock.now.timeIntervalSince1970 },
             sleep: { _ in
                 clock.advance(tick)
                 await Task.yield()
@@ -86,7 +89,10 @@ struct PairingFlowTests {
                 .success(status(.accepted, device: "DEV" + String(repeating: "x", count: 19), label: "CAM2"))])
         let flow = flow(service, clock: clock)
         let saved = Captured()
-        flow.onAccepted = { saved.record = $0 }
+        flow.onAccepted = {
+            saved.record = $0
+            return true
+        }
         flow.begin(try invite())
         #expect(flow.phase == .connecting)
         await flow.settle()
@@ -157,27 +163,72 @@ struct PairingFlowTests {
         #expect(flow.phase == .expired)
     }
 
-    @Test("network hiccups while waiting: keeps polling, expires only after the grace period")
+    @Test("network hiccups while waiting: keeps polling, expires only after 2 minutes + the grace period")
     func hiccups() async throws {
         let clock = TestClock(t0)
-        let service = ScriptedPairing(
-            start: .success(try sent(expiresIn: 10)), statuses: [.failure(.transport(.timedOut))])
+        let service = ScriptedPairing(start: .success(try sent()), statuses: [.failure(.transport(.timedOut))])
         let flow = flow(service, clock: clock, tick: 1)
         flow.begin(try invite())
         await flow.settle()
         #expect(flow.phase == .expired)
-        // 10 s to the expiry + 15 s of grace, one poll per second.
-        #expect(await service.polls >= 25)
+        // 120 s on the phone's clock + 15 s of grace, one poll per second.
+        let polls = await service.polls
+        #expect(polls >= 135 && polls <= 137, "\(polls)")
     }
 
-    @Test("a regia that stays pending past the end expires on the phone too")
+    @Test("a regia still saying pending past the end: the phone keeps asking (the regia decides), then gives up")
     func pendingForever() async throws {
         let clock = TestClock(t0)
-        let service = ScriptedPairing(start: .success(try sent(expiresIn: 5)), statuses: [.success(status(.pending))])
-        let flow = flow(service, clock: clock, tick: 2)
+        let service = ScriptedPairing(start: .success(try sent()), statuses: [.success(status(.pending))])
+        let flow = flow(service, clock: clock, tick: 5)
         flow.begin(try invite())
         await flow.settle()
         #expect(flow.phase == .expired)
+        // 120 + 15 + 300 s, one poll every 5 s.
+        let polls = await service.polls
+        #expect(polls >= 87 && polls <= 89, "\(polls)")
+    }
+
+    @Test(
+        "the PC's clock 10 minutes off the phone's: the wait is 2 minutes from the answer either way",
+        arguments: [-600.0, 600.0])
+    func clockSkew(offset: TimeInterval) async throws {
+        // The server's `expires_at` is on its own clock: 10 min behind (already
+        // «past» for the phone) or 10 min ahead.
+        let clock = TestClock(t0)
+        var pending = Array(repeating: Result<PairingStatusOut, MobileAPIError>.success(status(.pending)), count: 60)
+        pending.append(.success(status(.accepted, device: "DEV1", label: "CAM2")))
+        let service = ScriptedPairing(start: .success(try sent(expiresIn: offset + 120)), statuses: pending)
+        let flow = flow(service, clock: clock, tick: 1.5)
+        flow.begin(try invite())
+        await flow.settle()
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"), "accepted after 90 s, not expired")
+
+        // A regia that never answers: expired at 120 + 15 s of the phone's
+        // clock, whatever the server's clock says.
+        let silent = TestClock(t0)
+        let gone = ScriptedPairing(
+            start: .success(try sent(expiresIn: offset + 120)), statuses: [.failure(.transport(.timedOut))])
+        let timed = self.flow(gone, clock: silent, tick: 1)
+        timed.begin(try invite())
+        await timed.settle()
+        #expect(timed.phase == .expired)
+        #expect(silent.now.timeIntervalSince(t0) >= 135 && silent.now.timeIntervalSince(t0) <= 137)
+    }
+
+    @Test("the countdown runs on the phone's clock: 120 s from the answer")
+    func countdownBase() async throws {
+        let clock = TestClock(t0)
+        let service = ScriptedPairing(start: .success(try sent(expiresIn: -480)), statuses: [.success(status(.pending))])
+        let flow = PairingFlow(
+            service: service, pollInterval: .seconds(3600), now: { clock.now },
+            uptime: { clock.now.timeIntervalSince1970 }, sleep: { try? await Task.sleep(for: $0) })
+        flow.begin(try invite())
+        for _ in 0..<300 where flow.phase == .connecting {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(flow.phase == .waiting(matchCode: "4821", expiresAt: t0.addingTimeInterval(120)))
+        flow.cancel()
     }
 
     @Test(

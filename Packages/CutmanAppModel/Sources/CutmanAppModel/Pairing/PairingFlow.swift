@@ -45,40 +45,70 @@ public enum PairingPhase: Sendable, Hashable {
 }
 
 /// The pairing, step by step: request (once), then poll `GET /pairing/{id}`
-/// every `pollInterval` until the regia decides. The countdown runs on
-/// `expires_at`, but only the regia's `expired` (or a request gone, `404`)
-/// ends the wait; a network hiccup while polling just waits for the next poll,
-/// until a grace period after `expires_at`.
+/// every `pollInterval` until the regia decides.
+///
+/// Time runs on the phone's own monotonic clock from the moment the regia
+/// answered: the request lives `requestLifetime` there (PROTOCOL.md § 4), so
+/// a phone clock minutes off the PC's never ends the wait early or late. Only
+/// the regia's `expired` (or the request gone, `404`) ends it; a network
+/// hiccup just waits for the next poll, until `grace` after the deadline.
+/// A regia still saying `pending` well past it (`pendingCap`) is given up.
 @MainActor
 @Observable
 public final class PairingFlow {
     public private(set) var phase: PairingPhase
+    /// The regia accepted and the phone is saving the pairing: «Annulla»
+    /// can no longer undo it.
+    public private(set) var isFinishing = false
+
+    /// How long a request lives on the regia (PROTOCOL.md § 4: 2 minutes).
+    nonisolated public static let requestLifetime: TimeInterval = 120
 
     @ObservationIgnored private let service: any PairingService
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let uptime: @Sendable () -> TimeInterval
     @ObservationIgnored private let sleep: @Sendable (Duration) async -> Void
     @ObservationIgnored private let pollInterval: Duration
     @ObservationIgnored private let grace: TimeInterval
+    @ObservationIgnored private let pendingCap: TimeInterval
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     /// Called once with the record of an accepted pairing (it is saved and
-    /// the session built there).
-    @ObservationIgnored public var onAccepted: (@MainActor (PairingRecord) async -> Void)?
+    /// the session built there). `false`: it could not be saved.
+    @ObservationIgnored public var onAccepted: (@MainActor (PairingRecord) async -> Bool)?
+    /// Called when a regia answered the request (the network works).
+    @ObservationIgnored public var onRegiaReached: (@MainActor () -> Void)?
+    /// `true` while this phone has never reached a regia: «no answer» then
+    /// means the «Rete locale» permission first.
+    @ObservationIgnored public var isFirstContact: @MainActor () -> Bool = { false }
 
     public init(
         service: any PairingService,
         phase: PairingPhase = .idle,
         pollInterval: Duration = .milliseconds(1500),
         grace: TimeInterval = 15,
+        pendingCap: TimeInterval = 300,
         now: @escaping @Sendable () -> Date = Date.init,
+        uptime: @escaping @Sendable () -> TimeInterval = PairingFlow.monotonicSeconds,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.service = service
         self.phase = phase
         self.pollInterval = pollInterval
         self.grace = grace
+        self.pendingCap = pendingCap
         self.now = now
+        self.uptime = uptime
         self.sleep = sleep
+    }
+
+    nonisolated private static let origin = ContinuousClock.now
+
+    /// Seconds on `ContinuousClock` (it keeps counting while the phone sleeps;
+    /// the wall clock may be wrong or change).
+    nonisolated public static let monotonicSeconds: @Sendable () -> TimeInterval = {
+        let elapsed = origin.duration(to: .now).components
+        return TimeInterval(elapsed.seconds) + TimeInterval(elapsed.attoseconds) / 1e18
     }
 
     /// Starts pairing with a scanned invite (any earlier attempt is dropped).
@@ -86,6 +116,7 @@ public final class PairingFlow {
         task?.cancel()
         generation += 1
         let mine = generation
+        isFinishing = false
         phase = .connecting
         task = Task { [weak self] in
             await self?.run(invite, generation: mine)
@@ -93,12 +124,18 @@ public final class PairingFlow {
     }
 
     /// «Annulla»: stops waiting. The request stays on the regia until it
-    /// expires; the operator sees it disappear in 2 minutes.
-    public func cancel() {
+    /// expires; the operator sees it disappear in 2 minutes. Refused (`false`)
+    /// once the regia accepted and the pairing is being saved, or when
+    /// nothing is in progress.
+    @discardableResult
+    public func cancel() -> Bool {
+        guard !isFinishing else { return false }
+        let wasActive = phase.isActive
         task?.cancel()
         task = nil
         generation += 1
         phase = .idle
+        return wasActive
     }
 
     /// Back to idle after an outcome was shown.
@@ -122,12 +159,20 @@ public final class PairingFlow {
             sent = try await service.start(invite)
         } catch {
             let failure = error as? PairingFailure ?? .other("Collegamento non riuscito: riprova con un QR nuovo.")
-            if isCurrent(mine) { phase = .failed(failure.message) }
+            guard isCurrent(mine) else { return }
+            if failure == .unreachable && isFirstContact() {
+                phase = .failed(PairingFailure.localNetworkMessage)
+            } else {
+                phase = .failed(failure.message)
+            }
             return
         }
         guard isCurrent(mine) else { return }
-        let expiresAt = sent.started.expiresAt
-        phase = .waiting(matchCode: sent.started.matchCode, expiresAt: expiresAt)
+        onRegiaReached?()
+        // The deadline on the phone's own clock, from the answer; the
+        // server's `expires_at` is on the PC's clock and is not compared.
+        let deadline = uptime() + Self.requestLifetime
+        phase = .waiting(matchCode: sent.started.matchCode, expiresAt: now().addingTimeInterval(Self.requestLifetime))
         while isCurrent(mine) {
             await sleep(pollInterval)
             guard isCurrent(mine) else { return }
@@ -145,7 +190,7 @@ public final class PairingFlow {
                     return
                 default:
                     // The Wi-Fi hiccupped: poll again, until well past the end.
-                    if now() > expiresAt.addingTimeInterval(grace) {
+                    if uptime() > deadline + grace {
                         phase = .expired
                         return
                     }
@@ -155,7 +200,9 @@ public final class PairingFlow {
             guard isCurrent(mine) else { return }
             switch status.status {
             case .pending:
-                if now() > expiresAt.addingTimeInterval(grace) {
+                // The regia decides when its request ends; a regia that never
+                // says so is given up long after.
+                if uptime() > deadline + grace + pendingCap {
                     phase = .expired
                     return
                 }
@@ -168,9 +215,16 @@ public final class PairingFlow {
                 let record = PairingRecord(
                     deviceID: deviceID, hosts: [sent.endpoint.host] + others, port: sent.endpoint.port,
                     spkiPin: invite.spkiPin, regiaName: invite.name, pairedAt: now())
-                await onAccepted?(record)
+                isFinishing = true
+                let saved = await onAccepted?(record) ?? true
+                isFinishing = false
                 guard mine == generation else { return }
-                phase = .accepted(regiaName: invite.name, label: status.label)
+                if saved {
+                    phase = .accepted(regiaName: invite.name, label: status.label)
+                } else {
+                    phase = .failed(
+                        "In regia hanno accettato, ma il telefono non ha potuto salvare il collegamento. Inquadra un QR nuovo.")
+                }
                 return
             case .rejected:
                 phase = .rejected

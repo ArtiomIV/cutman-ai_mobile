@@ -30,6 +30,13 @@ public struct PairingRecord: Codable, Sendable, Hashable {
         hosts.first.flatMap { MobileEndpoint(host: $0, port: port) }
     }
 
+    /// Where this pairing's session token lives: one slot per (device id,
+    /// regia pin), so a token of one regia is never sent to another. Also
+    /// the tag of the regia's cancels still to send.
+    public var sessionTokenKey: String {
+        SessionClient.tokenStorageKey(deviceID: deviceID, pin: spkiPin)
+    }
+
     /// The same phone on the same regia: its upload tokens stay valid.
     public func isSameRegistration(as other: PairingRecord) -> Bool {
         deviceID == other.deviceID && spkiPin == other.spkiPin
@@ -48,7 +55,14 @@ public struct PairingRecordStore: Sendable {
     /// The saved record; `nil` when there is none or it cannot be read (an
     /// unreadable record means pairing again, never a crash).
     public func load() -> PairingRecord? {
-        guard let data = try? store.data(for: Self.storageKey) else { return nil }
+        (try? loadChecked()) ?? nil
+    }
+
+    /// The saved record, `nil` when there is none or its bytes are not a
+    /// record; THROWS when the store itself could not be read (the Keychain
+    /// before the first unlock): that is not «not paired», ask again later.
+    public func loadChecked() throws -> PairingRecord? {
+        guard let data = try store.data(for: Self.storageKey) else { return nil }
         return try? JSONDecoder().decode(PairingRecord.self, from: data)
     }
 

@@ -1,5 +1,6 @@
 import CutmanInteropSupport
 import CutmanProtocol
+import CutmanTransfer
 import Foundation
 import Testing
 
@@ -28,7 +29,10 @@ struct InteropPairingTests {
             key: key, device: DeviceDescription(name: "Interop flusso", osVersion: "26.3", appVersion: "0.1.0"))
         let flow = PairingFlow(service: service, pollInterval: .milliseconds(300))
         let saved = Captured()
-        flow.onAccepted = { saved.record = $0 }
+        flow.onAccepted = {
+            saved.record = $0
+            return true
+        }
         flow.begin(invite)
 
         var shown: String?
@@ -65,5 +69,52 @@ struct InteropPairingTests {
         #expect(me.assigned && me.label == label)
         #expect(ConnectionStatus(me: .success(me)) == .connected(label: label, eventName: me.event?.name ?? ""))
         RegiaHarness.evidence("app pairing flow: match code \(code) on both screens, accepted as \(label)")
+    }
+    @Test("the whole app: pair, «Scollega», pair again in the same run → the regia knows the new key")
+    func unpairThenPairAgain() async throws {
+        let regia = try RegiaHarness.fromEnvironment()
+        for deviceID in try await regia.eveningLabels().keys {
+            try await regia.removeFromEvening(deviceID: deviceID)
+        }
+        let seeds = try Seeds()
+        let staging = StagingArea(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("interop-repair-\(UUID())"))
+        let deps = AppDependencies.live(
+            secrets: InMemorySecretStore(), store: seeds.store, staging: staging, videos: FakeVideos(),
+            preferences: AppPreferences(store: InMemoryKeyValueStore()),
+            device: DeviceDescription(name: "Interop ripresa", osVersion: "26.3", appVersion: "0.1.0"))
+        let model = AppModel(dependencies: deps)
+        await model.start(loop: false)
+        defer { model.stop() }
+        for round in 1...2 {
+            let uri = try await regia.openPairingWindow()
+            let invite = try PairingInvite(uri: uri)
+            model.openScanner()
+            model.scanned(uri)
+            var waiting = false
+            for _ in 0..<100 {
+                if case .waiting = model.pairing.phase {
+                    waiting = true
+                    break
+                }
+                if case .failed(let message) = model.pairing.phase {
+                    Issue.record("round \(round): pairing failed: \(message)")
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try #require(waiting, "round \(round): the flow never showed the 4 digits")
+            let state = try await regia.pairingState()
+            let label = RegiaHarness.uniqueLabel("RE\(round)")
+            try await regia.accept(requestID: try #require(state.requestID), label: label)
+            await model.pairing.settle()
+            #expect(model.pairing.phase == .accepted(regiaName: invite.name, label: label), "round \(round)")
+            #expect(model.connection.label == label, "round \(round): \(model.connection)")
+            if round == 1 {
+                await model.unpair()
+                #expect(model.connection == .notPaired)
+            }
+        }
+        RegiaHarness.evidence("app: paired, «Scollega», paired again; /me answers with the new key")
     }
 }

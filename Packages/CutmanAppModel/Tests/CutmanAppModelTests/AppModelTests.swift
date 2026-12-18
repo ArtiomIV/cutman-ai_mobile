@@ -52,86 +52,260 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
     }
 }
 
+/// What happened, in order, across every fake of one test.
+final class EventLog: @unchecked Sendable {
+    // @unchecked: `entries` is touched only under `lock`.
+    private let lock = NSLock()
+    private var entries: [String] = []
+
+    func add(_ entry: String) { lock.withLock { entries.append(entry) } }
+    var all: [String] { lock.withLock { entries } }
+}
+
+/// A gate a fake waits on until the test opens it.
+actor TestGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var reached = false
+
+    func wait() async {
+        reached = true
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}
+
 /// The paired queue's engine, recording what it was asked (cancels and
 /// enqueues act on the real store, as the coordinator would).
 actor FakeEngine: QueueEngine {
     let offline: OfflineEngine
+    let name: String
+    let log: EventLog?
     private(set) var calls: [String] = []
+    /// What the regia «did» on cancel; `nil`: what the offline engine says.
+    var cancelRegia: RegiaCancel?
+    /// `runOnce` waits for this gate (a slow preparation).
+    var runGate: TestGate?
 
-    init(store: TransferStore, staging: StagingArea) {
+    init(store: TransferStore, staging: StagingArea, name: String = "E", log: EventLog? = nil) {
         offline = OfflineEngine(store: store, staging: staging)
+        self.name = name
+        self.log = log
     }
 
-    func start() async { calls.append("start") }
-    func foreground() async { calls.append("foreground") }
-    func runOnce(source: any VideoSource) async { calls.append("runOnce") }
-    func retryWaiting() async { calls.append("retryWaiting") }
+    func set(cancelRegia: RegiaCancel?) { self.cancelRegia = cancelRegia }
+    func set(runGate: TestGate?) { self.runGate = runGate }
+
+    private func note(_ call: String) {
+        calls.append(call)
+        log?.add("\(name).\(call)")
+    }
+
+    func start() async { note("start") }
+    func foreground() async { note("foreground") }
+    func runOnce(source: any VideoSource) async {
+        note("runOnce")
+        if let runGate { await runGate.wait() }
+    }
+    func retryWaiting() async { note("retryWaiting") }
+    func shutdown() async { note("shutdown") }
 
     func enqueue(_ new: NewTransfer) async throws -> TransferItem {
-        calls.append("enqueue")
+        note("enqueue")
         return try await offline.enqueue(new)
     }
 
     func retry(_ id: UUID) async throws -> TransferItem {
-        calls.append("retry")
+        note("retry")
         return try await offline.store.update(id, event: .retry)
     }
 
     func resendHere(_ id: UUID) async throws -> TransferItem {
-        calls.append("resendHere")
+        note("resendHere")
         return try await offline.store.update(id, event: .retry)
     }
 
-    func cancel(_ id: UUID) async throws -> TransferItem {
-        calls.append("cancel")
-        return try await offline.cancel(id)
+    func cancel(_ id: UUID) async throws -> CancelOutcome {
+        note("cancel")
+        if cancelRegia == .alreadyDelivered {
+            let item = try await offline.store.update(id, event: .delivered)
+            return CancelOutcome(item: item, regia: .alreadyDelivered)
+        }
+        let outcome = try await offline.cancel(id)
+        return CancelOutcome(item: outcome.item, regia: cancelRegia ?? outcome.regia)
     }
 }
 
-struct FakeRegia: RegiaStatusSource {
-    let result: Result<MeOut, MobileAPIError>
+/// The paired regia's session: `/me` answers what the test set; cancels
+/// are recorded.
+final class FakeRegia: RegiaStatusSource, @unchecked Sendable {
+    // @unchecked: every field is touched only under `lock`.
+    private let lock = NSLock()
+    private var meResult: Result<MeOut, MobileAPIError>
+    private var cancelErrors: [String: MobileAPIError] = [:]
+    private var meGate: TestGate?
+    private(set) var cancelled: [String] = []
+    private(set) var isClosed = false
+    private(set) var isDetached = false
+    let name: String
+    let log: EventLog?
+    /// Called at each cancel (the test checks what the phone held then).
+    var onCancel: (@Sendable () -> Void)?
+
+    init(_ me: Result<MeOut, MobileAPIError>, name: String = "R", log: EventLog? = nil) {
+        meResult = me
+        self.name = name
+        self.log = log
+    }
+
+    func set(me: Result<MeOut, MobileAPIError>) { lock.withLock { meResult = me } }
+    func set(cancelError: MobileAPIError?, for uploadID: String) { lock.withLock { cancelErrors[uploadID] = cancelError } }
+    func set(meGate: TestGate?) { lock.withLock { self.meGate = meGate } }
+    var cancelCalls: [String] { lock.withLock { cancelled } }
+    var closed: Bool { lock.withLock { isClosed } }
+    var detached: Bool { lock.withLock { isDetached } }
 
     func me() async throws(MobileAPIError) -> MeOut {
-        try result.get()
+        if let gate = lock.withLock({ meGate }) {
+            lock.withLock { meGate = nil }
+            await gate.wait()
+        }
+        log?.add("\(name).me")
+        return try lock.withLock { meResult }.get()
+    }
+
+    func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
+        onCancel?()
+        log?.add("\(name).cancel")
+        let error = lock.withLock {
+            cancelled.append(uploadID)
+            return cancelErrors[uploadID]
+        }
+        if let error { throw error }
+        return UploadCancelled(uploadID: uploadID, status: .cancelled)
+    }
+
+    func close() async {
+        lock.withLock { isClosed = true }
+        log?.add("\(name).close")
+    }
+
+    func detachStore() async {
+        lock.withLock { isDetached = true }
+        log?.add("\(name).detach")
+    }
+}
+
+/// A `SecretStore` that fails where the test says.
+final class FlakySecrets: SecretStore, @unchecked Sendable {
+    // @unchecked: the switches are touched only under `lock`.
+    let inner = InMemorySecretStore()
+    private let lock = NSLock()
+    private var failReadsFlag = false
+    private var failDeleteKeys: Set<String> = []
+    private var failSetKeys: Set<String> = []
+
+    var failReads: Bool {
+        get { lock.withLock { failReadsFlag } }
+        set { lock.withLock { failReadsFlag = newValue } }
+    }
+    func failDeletes(_ keys: Set<String>) { lock.withLock { failDeleteKeys = keys } }
+    func failSets(_ keys: Set<String>) { lock.withLock { failSetKeys = keys } }
+
+    func data(for key: String) throws -> Data? {
+        if failReads { throw SecretStoreError.keychain(-25308) }  // errSecInteractionNotAllowed
+        return try inner.data(for: key)
+    }
+
+    func set(_ data: Data, for key: String) throws {
+        if lock.withLock({ failSetKeys.contains(key) }) { throw SecretStoreError.keychain(-34018) }
+        try inner.set(data, for: key)
+    }
+
+    func delete(_ key: String) throws {
+        if lock.withLock({ failDeleteKeys.contains(key) }) { throw SecretStoreError.keychain(-34018) }
+        try inner.delete(key)
+    }
+
+    func keys(withPrefix prefix: String) throws -> [String] {
+        try inner.keys(withPrefix: prefix)
     }
 }
 
 @MainActor
 struct Harness {
-    let secrets = InMemorySecretStore()
+    let secrets: any SecretStore
     let seeds: Seeds
     let videos: FakeVideos
     let engine: FakeEngine
+    let regia: FakeRegia
     let prefs = AppPreferences(store: InMemoryKeyValueStore())
     let staging: StagingArea
 
-    init(access: LibraryAccess = .full, afterRequest: LibraryAccess? = nil) throws {
+    init(access: LibraryAccess = .full, afterRequest: LibraryAccess? = nil, secrets: any SecretStore = InMemorySecretStore())
+        throws
+    {
+        self.secrets = secrets
         seeds = try Seeds()
         videos = FakeVideos(access: access, afterRequest: afterRequest)
         staging = StagingArea(root: FileManager.default.temporaryDirectory.appendingPathComponent("am-\(UUID())"))
         engine = FakeEngine(store: seeds.store, staging: staging)
+        regia = FakeRegia(.success(Harness.me))
     }
 
-    static let event = EventRef(eventID: "ev-19", name: "Mestre 19/12")
-    static let me = MeOut(deviceID: "DEV1", deviceName: "iPhone", label: "CAM2", assigned: true, event: event)
+    var memorySecrets: InMemorySecretStore {
+        (secrets as? InMemorySecretStore) ?? (secrets as! FlakySecrets).inner
+    }
+
+    nonisolated static let event = EventRef(eventID: "ev-19", name: "Mestre 19/12")
+    nonisolated static let me = MeOut(deviceID: "DEV1", deviceName: "iPhone", label: "CAM2", assigned: true, event: event)
+
+    /// The dependencies of `model`, to change before building it.
+    func dependencies(
+        pairing: ScriptedPairing? = nil, me: Result<MeOut, MobileAPIError> = .success(Harness.me)
+    ) -> AppDependencies {
+        let engine = engine
+        let regia = regia
+        regia.set(me: me)
+        let service = pairing ?? ScriptedPairing(start: .failure(.unreachable), statuses: [])
+        return AppDependencies(
+            secrets: secrets, store: seeds.store, staging: staging, videos: videos, preferences: prefs,
+            makePairingService: { service },
+            makeRuntime: { _ in PairedRuntime(regia: regia, engine: engine) })
+    }
 
     func model(
         pairing: ScriptedPairing? = nil, me: Result<MeOut, MobileAPIError> = .success(Harness.me)
     ) -> AppModel {
-        let engine = engine
-        let service = pairing ?? ScriptedPairing(start: .failure(.unreachable), statuses: [])
-        let deps = AppDependencies(
-            secrets: secrets, store: seeds.store, staging: staging, videos: videos, preferences: prefs,
-            makePairingService: { service },
-            makeRuntime: { _ in PairedRuntime(regia: FakeRegia(result: me), engine: engine, forgetSession: {}) })
-        return AppModel(dependencies: deps)
+        AppModel(dependencies: dependencies(pairing: pairing, me: me))
     }
 
     func savePairing(deviceID: String = "DEV1", pin: String = String(repeating: "A", count: 43)) throws {
-        try PairingRecordStore(store: secrets).save(
-            PairingRecord(
-                deviceID: deviceID, hosts: ["192.168.1.20"], port: 8711, spkiPin: pin, regiaName: "PC di regia",
-                pairedAt: Date()))
+        try PairingRecordStore(store: secrets).save(Self.record(deviceID: deviceID, pin: pin))
+    }
+
+    nonisolated static func record(deviceID: String = "DEV1", pin: String = String(repeating: "A", count: 43)) -> PairingRecord {
+        PairingRecord(
+            deviceID: deviceID, hosts: ["192.168.1.20"], port: 8711, spkiPin: pin, regiaName: "PC di regia",
+            pairedAt: Date())
+    }
+
+    /// A pairing the regia accepts at once.
+    static func accepting(deviceID: String = "DEV1", label: String? = "CAM2") throws -> ScriptedPairing {
+        let sent = PairingRequestSent(
+            started: PairingStarted(
+                pairingID: Secret("P" + String(repeating: "a", count: 21)), matchCode: "4821", status: .pending,
+                expiresAt: Date().addingTimeInterval(120)),
+            endpoint: try #require(MobileEndpoint(host: "192.168.1.20", port: 8711)))
+        return ScriptedPairing(
+            start: .success(sent),
+            statuses: [.success(PairingStatusOut(status: .accepted, deviceID: deviceID, label: label))])
     }
 }
 
@@ -204,6 +378,7 @@ struct AppModelTests {
             try h.savePairing(pin: pin)
             try h.secrets.set("token", for: "upload-token.U1")
             try h.secrets.set("session", for: SessionClient.tokenStorageKey)
+            try h.secrets.set("session", for: Harness.record(pin: pin).sessionTokenKey)
             let sent = PairingRequestSent(
                 started: PairingStarted(
                     pairingID: Secret("P" + String(repeating: "a", count: 21)), matchCode: "1111", status: .pending,
@@ -215,8 +390,8 @@ struct AppModelTests {
             await model.start(loop: false)
             model.scanned(inviteURI())  // its pin is "A"×43
             await model.pairing.settle()
-            #expect(h.secrets.keys.contains("upload-token.U1") == kept)
-            #expect(!h.secrets.keys.contains(SessionClient.tokenStorageKey))
+            #expect(h.memorySecrets.keys.contains("upload-token.U1") == kept)
+            #expect(try h.secrets.keys(withPrefix: SessionClient.tokenStorageKey).isEmpty, "every session slot gone")
         }
     }
 
@@ -233,10 +408,12 @@ struct AppModelTests {
         await model.start(loop: false)
         #expect(model.liveItemCount == 1)
         await model.unpair()
-        #expect(h.secrets.keys.isEmpty, "every secret of the pairing is gone")
+        #expect(h.memorySecrets.keys.isEmpty, "every secret of the pairing is gone")
         #expect(model.record == nil && model.connection == .notPaired)
         #expect(model.selectedTab == .connection)
-        #expect(await h.engine.calls.contains("cancel"))
+        #expect(await h.engine.calls.contains("shutdown"), "the old queue stops first")
+        #expect(h.regia.cancelCalls == [try #require(live.uploadID)], "the open upload cancelled on the regia")
+        #expect(h.regia.closed, "the old session ends")
         #expect(try await h.seeds.store.item(live.id) == nil)
         #expect(try await h.seeds.store.item(done.id)?.state == .delivered)
         #expect(model.items.map(\.id) == [done.id])

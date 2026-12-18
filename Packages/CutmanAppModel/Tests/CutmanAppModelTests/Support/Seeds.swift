@@ -93,10 +93,9 @@ struct TestKey: DeviceKey {
 /// A valid pairing QR (32-byte pin, 16-byte code).
 func inviteURI(
     hosts: [String] = ["192.168.1.20", "10.42.0.1"], port: Int = 8711, name: String = "PC%20di%20regia",
-    version: String = "1"
+    version: String = "1", code: String = String(repeating: "B", count: 21) + "A"
 ) -> String {
     let pin = String(repeating: "A", count: 43)
-    let code = String(repeating: "B", count: 21) + "A"
     let hostItems = hosts.map { "host=\($0)" }.joined(separator: "&")
     return "cutman://pair?v=\(version)&\(hostItems)&port=\(port)&spki=\(pin)&code=\(code)&name=\(name)"
 }
