@@ -605,9 +605,9 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     /// Schedules the opening of an item put back «in coda» by the queue.
-    private func scheduleOpen(_ id: UUID) {
+    private func scheduleOpen(_ id: UUID, after delay: Duration) {
         guard openScheduled.insert(id).inserted else { return }
-        scheduler.schedule(after: .zero) { [self] in await openStep(id) }
+        scheduler.schedule(after: delay) { [self] in await openStep(id) }
     }
 
     private func openStep(_ id: UUID) async {
@@ -618,18 +618,19 @@ public actor TransferCoordinator: PartEventSink {
         _ = try? await openUpload(item)
     }
 
-    /// True (and counted) while the item's automatic reopenings are within
-    /// `maxReopensPerWindow` per `reopenWindow`.
-    private func allowReopen(_ id: UUID) -> Bool {
+    /// The wait before an automatic reopening (`retryDelay` times the
+    /// reopenings in the window, this one included), or `nil` past
+    /// `maxReopensPerWindow` per `reopenWindow`. Counts this one.
+    private func reopenDelay(_ id: UUID) -> Duration? {
         let now = scheduler.uptime
         var recent = (reopenTimes[id] ?? []).filter { now - $0 < configuration.reopenWindow }
         guard recent.count < configuration.maxReopensPerWindow else {
             reopenTimes[id] = recent
-            return false
+            return nil
         }
         recent.append(now)
         reopenTimes[id] = recent
-        return true
+        return configuration.retryDelay * recent.count
     }
 
     /// The upload token is not (or no longer) known: reopening the upload
@@ -637,12 +638,12 @@ public actor TransferCoordinator: PartEventSink {
     /// waits.
     private func reopen(_ item: TransferItem, uploadID: String) async {
         await transport.cancel(uploadID: uploadID)
-        guard allowReopen(item.id) else {
+        guard let delay = reopenDelay(item.id) else {
             _ = try? await stop(item.id, .regiaNotReady, ifUploadID: uploadID)
             return
         }
         guard (try? await store.update(item.id, event: .retry, ifUploadID: uploadID)) != nil else { return }
-        scheduleOpen(item.id)
+        scheduleOpen(item.id, after: delay)
     }
 
     /// `upload_not_found`: the evening open now does not know the upload.
@@ -664,7 +665,7 @@ public actor TransferCoordinator: PartEventSink {
             var patch = TransferPatch()
             patch.uploadID = .some(nil)
             patch.confirmedParts = []
-            guard allowReopen(item.id) else {
+            guard let delay = reopenDelay(item.id) else {
                 _ = try? await stop(item.id, .regiaNotReady, patch: patch, ifUploadID: uploadID)
                 return
             }
@@ -673,7 +674,7 @@ public actor TransferCoordinator: PartEventSink {
             }
             forgetFailures(of: item.id)
             if reopen {
-                scheduleOpen(item.id)
+                scheduleOpen(item.id, after: delay)
             }
         }
     }
@@ -997,8 +998,11 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     /// Revocation ends every upload token at once (PROTOCOL.md § 6): all are
-    /// deleted now; every item still in the queue's hands stops in a
-    /// scheduled sweep.
+    /// deleted now; every item that could still travel (to prepare, queued,
+    /// sending, or waiting on a stop that clears by itself) stops with
+    /// «pairing lost» in a scheduled sweep. A preparation running now is left
+    /// to end; its item stops at its first send. Stops the videomaker must
+    /// act on keep their own reason.
     private func revocationSeen(message: String?) {
         eventID = nil
         for uploadID in tokens.storedUploadIDs() {
@@ -1011,10 +1015,10 @@ public actor TransferCoordinator: PartEventSink {
 
     private func stopAllForPairing(message: String?) async {
         revocationSweepScheduled = false
-        guard let listed = try? await store.items(in: [.queued, .sending]) else { return }
-        for entry in listed {
+        guard let listed = try? await store.items(in: [.toPrepare, .queued, .sending, .stopped]) else { return }
+        for entry in listed where !preparingNow.contains(entry.id) {
             await enterLane(entry.id)
-            if let item = try? await store.item(entry.id), item.state == .queued || item.state == .sending {
+            if let item = try? await store.item(entry.id), Self.travels(item), !preparingNow.contains(item.id) {
                 if let uploadID = item.uploadID {
                     await transport.cancel(uploadID: uploadID)
                     tokens.remove(for: uploadID)
@@ -1022,6 +1026,15 @@ public actor TransferCoordinator: PartEventSink {
                 _ = try? await stop(item.id, .pairingLost, message: message)
             }
             leaveLane(entry.id)
+        }
+    }
+
+    /// An item the revocation sweep stops.
+    private static func travels(_ item: TransferItem) -> Bool {
+        switch item.state {
+        case .toPrepare, .queued, .sending: true
+        case .stopped: item.stopReason?.clearsByItself == true
+        case .preparing, .delivered, .cancelled: false
         }
     }
 

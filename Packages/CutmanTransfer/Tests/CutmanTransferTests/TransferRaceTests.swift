@@ -20,8 +20,8 @@ private func eventually(_ seconds: Double = 1, _ condition: @Sendable () async -
 }
 
 /// The races and loops found in the T16.13 reviews, fixed by one lane per
-/// item, an epoch per opening and bounded reopenings. All but
-/// `cancelWhileStartingParts` failed (or never ended) on the queue of 0dd051b.
+/// item, an epoch per opening and bounded reopenings. Every test failed on
+/// the queue of 0dd051b (`nullTokenIsBounded` never ended there).
 @Suite("Queue: races and bounded loops", .timeLimit(.minutes(1)))
 struct TransferRaceTests {
     private func prepared(
@@ -64,14 +64,18 @@ struct TransferRaceTests {
         let env = TestEnvironment()
         let (coordinator, transport) = try await env.launch()
         let ready = try await prepared(env, coordinator, data: testBytes(count: raceFileSize))
-        let hold = (reached: Gate(), release: Gate())
-        await transport.set(inFlightHold: hold)
+        let starting = (reached: Gate(), release: Gate())
+        await transport.set(inFlightHold: starting)
+        let deleting = (reached: Gate(), release: Gate())
+        await env.regia.set(cancelHold: deleting)
         let sending = Task { try await coordinator.send(ready.id) }
-        await hold.reached.wait()  // opened; its parts about to start
+        await starting.reached.wait()  // opened; its parts about to start
         let cancelling = Task { try await coordinator.cancel(ready.id) }
-        _ = await eventually { await env.regia.cancelCalls == 1 }
-        hold.release.open()
+        // The old queue ran the cancel at once, up to its DELETE.
+        _ = await eventually { deleting.reached.isOpen }
+        starting.release.open()
         _ = try? await sending.value
+        deleting.release.open()
         let cancelled = try await cancelling.value
         await env.settle()
 
@@ -112,6 +116,25 @@ struct TransferRaceTests {
         if let reopened = await env.regia.upload(recordingID: "pk1-recording-a") {
             #expect(reopened.status == .cancelled, "an upload opened meanwhile is cancelled too")
         }
+    }
+
+    @Test("a reopening that gets another upload id deletes the old upload's token at once")
+    func reopenWithAnotherIDDeletesTheOldToken() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: raceFileSize))
+        let old = try #require(try await coordinator.send(ready.id).uploadID)
+        #expect(env.secrets.keys == ["upload-token." + old])
+        await transport.dropEverything()
+        _ = try await coordinator.store.update(ready.id, event: .stop(.regiaUnreachable))
+        // Meanwhile the regia's operator cancelled it: the reopening gets a new upload.
+        await env.regia.cancelFromRegia(old)
+        try await coordinator.retryWaiting()
+        await env.settle()
+        let now = try await item(coordinator, ready.id)
+        let new = try #require(now.uploadID)
+        #expect(new != old)
+        #expect(env.secrets.keys == ["upload-token." + new], "only the token of the upload the item holds")
     }
 
     // MARK: - Bounded loops
@@ -227,11 +250,16 @@ struct TransferRaceTests {
         let a = try await prepared(env, coordinator, data: testBytes(count: raceFileSize))
         _ = try await coordinator.send(a.id)
         let b = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 4), recording: "pk1-b")
+        let waiting = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 5), recording: "pk1-c")
+        _ = try await coordinator.store.update(waiting.id, event: .stop(.regiaUnreachable))
+        let later = try await coordinator.enqueue(env.video(recording: "pk1-d"))
         await env.regia.set(openErrors: [.api(ContractFixtures.error(.deviceRevoked))])
         _ = try? await coordinator.send(b.id)
         await env.settle()
         #expect(try await item(coordinator, b.id).stopReason == .pairingLost)
         #expect(try await item(coordinator, a.id).stopReason == .pairingLost)
+        #expect(try await item(coordinator, waiting.id).stopReason == .pairingLost, "a wait no longer clears by itself")
+        #expect(try await item(coordinator, later.id).stopReason == .pairingLost)
         #expect(env.secrets.keys.isEmpty)
     }
 

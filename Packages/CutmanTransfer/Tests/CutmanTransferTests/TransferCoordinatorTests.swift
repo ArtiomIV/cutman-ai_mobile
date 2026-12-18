@@ -71,6 +71,32 @@ struct TransferCoordinatorTests {
         #expect(env.secrets.keys.isEmpty)
     }
 
+    @Test("the app's scheduler (real tasks, real waits) carries an upload to «consegnato»")
+    func realScheduler() async throws {
+        var env = TestEnvironment()
+        env.configuration.statusPollInterval = .milliseconds(5)
+        env.configuration.retryDelay = .milliseconds(5)
+        await env.regia.set(verifyingPolls: 2)
+        let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: env.storeURL))
+        let transport = FakePartTransport(regia: env.regia)
+        let coordinator = TransferCoordinator(
+            store: store, server: env.regia, transport: transport, staging: env.staging,
+            tokens: UploadTokenVault(store: env.secrets), freeSpace: env.freeSpace, configuration: env.configuration)
+        await coordinator.attach()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.fail(uploadID, 1, with: .transport(.networkConnectionLost))  // resent after a real wait
+        let deadline = ContinuousClock.now + .seconds(10)
+        while try await item(coordinator, ready.id).state != .delivered, ContinuousClock.now < deadline {
+            await transport.deliverAll()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+        #expect(await transport.startCalls == [[0, 1, 2], [1]])
+    }
+
     @Test("all parts in but the regia still verifying: never «consegnato» before `delivered`")
     func neverDeliveredBeforeTheRegiaSaysSo() async throws {
         var env = TestEnvironment()
@@ -670,6 +696,7 @@ struct TransferCoordinatorTests {
         await transport.deliver(uploadID, 1)  // refused: token_invalid
         await env.settle()
         #expect(await env.regia.openCalls.count == 2)
+        #expect(env.scheduler.waits == [env.configuration.retryDelay], "the reopening is a delayed step")
         #expect(try await item(coordinator, ready.id).state == .sending)
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
