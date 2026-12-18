@@ -62,6 +62,7 @@ struct InteropTransferTests {
         #expect(api.httpStatus == 501)
         #expect(api.code == .notImplemented)
         #expect(api.bodyWasErrorShape)
+        #expect(!api.message.isEmpty, "the regia says why")
         // ...and what the queue made of it.
         #expect(after.state == .stopped)
         #expect(after.stopReason == .regiaNotReady)

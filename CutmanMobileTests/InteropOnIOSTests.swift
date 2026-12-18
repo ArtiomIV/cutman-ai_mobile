@@ -42,6 +42,19 @@ struct InteropOnIOSTests {
         #expect(await session.sessionOpenings == 1)
 
         // Upload routes are stubs on the regia today: the app's mapping.
+        let create = UploadCreate(
+            eventID: regia.eventID, recordingID: "pk1-interop-ios", originalName: "IMG_0003.MOV",
+            size: 20 * 1024 * 1024 + 7, sha256: String(repeating: "cd", count: 32), partSize: 8 * 1024 * 1024,
+            partCount: 3)
+        do {
+            _ = try await session.openUpload(create)
+            Issue.record("POST /uploads answered 2xx")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.httpStatus == 501 && api.code == .notImplemented)
+            #expect(api.bodyWasErrorShape && !api.message.isEmpty)
+            #expect(UploadRules.stopReason(for: error) == .regiaNotReady)
+        }
         do {
             _ = try await session.uploadStatus(uploadID: String(repeating: "u", count: 22))
             Issue.record("a stub route answered 2xx")
@@ -50,6 +63,7 @@ struct InteropOnIOSTests {
             #expect(api.httpStatus == 501 && api.code == .notImplemented)
             #expect(UploadRules.stopReason(for: error) == .regiaNotReady)
         }
+        #expect(await session.sessionOpenings == 1, "a 501 is not a session problem")
     }
 
     @Test("a wrong pin is refused by iOS before any request: the QR's code is not spent")

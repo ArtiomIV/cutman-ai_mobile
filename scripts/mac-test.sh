@@ -139,25 +139,10 @@ take_lock || exit 75
 set -m
 main_pid=$$
 step_pid=""
-# Ctrl+C on Windows or a dropped network closes the ssh session: this script
-# is then orphaned (parent pid 1) and gets a TERM from this watcher. If the
-# script is already gone, the watcher stops what it left behind.
-(
-    while sleep 5; do
-        if ! kill -0 "$main_pid" 2>/dev/null; then
-            for file in "$lock/step.pgid" "$lock/harness.pgid"; do
-                [ -s "$file" ] && kill -KILL -- "-$(cat "$file")" 2>/dev/null
-            done
-            rm -rf "$lock"
-            exit 0
-        fi
-        if [ "$(ps -o ppid= -p "$main_pid" | tr -d ' ')" = "1" ]; then
-            kill -TERM "$main_pid" 2>/dev/null
-        fi
-    done
-) </dev/null >/dev/null 2>&1 &
-watcher_pid=$!
-disown "$watcher_pid"  # out of the job table: no «Terminated» line when it is stopped
+# The process groups of this run's step and harness live in files of the
+# RUN's folder ($run_dir/.step.pgid, .harness.pgid), never in the shared
+# lock: a watcher (below) only ever touches its own run.
+run_dir=""
 # Stops the current step's command with all its children.
 kill_step() {
     [ -n "$step_pid" ] || return 0
@@ -169,7 +154,7 @@ kill_step() {
     done
     kill -KILL -- "-$step_pid" 2>/dev/null
     step_pid=""
-    rm -f "$lock/step.pgid"
+    rm -f "$run_dir/.step.pgid"
 }
 on_signal() {
     # The ssh session may be gone: a write to it must not kill this shell
@@ -211,9 +196,16 @@ stop_harness() {
         harness_rc=${harness_rc:-$?}
     fi
     harness_pid=""
-    rm -f "$lock/harness.pgid"
+    rm -f "$run_dir/.harness.pgid"
 }
-trap 'trap "" PIPE; kill_step; stop_harness; kill "$watcher_pid" 2>/dev/null; rm -rf "$lock"' EXIT
+# The lock is removed only while it is still this run's (pid file = $$).
+release_lock() {
+    [ "$(cat "$lock/pid" 2>/dev/null)" = "$main_pid" ] && rm -rf "$lock"
+    return 0
+}
+watcher_pid=""
+# The cleanup ignores TERM/INT/HUP: a second signal must not cut it short.
+trap 'trap "" PIPE TERM INT HUP; kill_step; stop_harness; [ -n "$watcher_pid" ] && kill "$watcher_pid" 2>/dev/null; release_lock' EXIT
 
 # Rule of the project: one xcodebuild at a time on this Mac (8 GB).
 if pgrep -x xcodebuild >/dev/null; then
@@ -224,6 +216,43 @@ fi
 run_dir="$logs_root/$(date +%Y%m%d-%H%M%S)-${sha:0:7}"
 mkdir -p "$run_dir"
 ln -sfn "$run_dir" "$logs_root/latest"
+
+# Ctrl+C on Windows or a dropped network closes the ssh session: this script
+# is then orphaned (parent pid 1). The watcher sends it ONE TERM (its trap
+# stops the step and the harness, then exits). If it is still alive 45 s
+# later, or if it is gone without its trap (kill -9), the watcher stops what
+# THIS run left: the process groups in this run's folder, and the lock only
+# while its pid file still names this run.
+(
+    termed_at=""
+    leftovers() {
+        local file
+        for file in "$run_dir/.step.pgid" "$run_dir/.harness.pgid"; do
+            [ -s "$file" ] && kill -KILL -- "-$(cat "$file")" 2>/dev/null
+            rm -f "$file"
+        done
+        [ "$(cat "$lock/pid" 2>/dev/null)" = "$main_pid" ] && rm -rf "$lock"
+    }
+    while sleep 5; do
+        if ! kill -0 "$main_pid" 2>/dev/null; then
+            leftovers
+            exit 0
+        fi
+        if [ -z "$termed_at" ]; then
+            if [ "$(ps -o ppid= -p "$main_pid" | tr -d ' ')" = "1" ]; then
+                kill -TERM "$main_pid" 2>/dev/null
+                termed_at=$SECONDS
+            fi
+        elif [ $((SECONDS - termed_at)) -ge 45 ]; then
+            kill -KILL "$main_pid" 2>/dev/null
+            sleep 1
+            leftovers
+            exit 0
+        fi
+    done
+) </dev/null >/dev/null 2>&1 &
+watcher_pid=$!
+disown "$watcher_pid"  # out of the job table: no «Terminated» line when it is stopped
 # Keep the last 10 runs.
 ls -1dt "$logs_root"/2*/ 2>/dev/null | tail -n +11 | while read -r old; do rm -rf "$old"; done
 
@@ -259,11 +288,11 @@ step() {
         # an interruption (trap above) can stop it with all its children.
         "$@" </dev/null >"$log" 2>&1 7>&- &
         step_pid=$!
-        echo "$step_pid" >"$lock/step.pgid"
+        echo "$step_pid" >"$run_dir/.step.pgid"
         wait "$step_pid"
         step_rc=$?
         step_pid=""
-        rm -f "$lock/step.pgid"
+        rm -f "$run_dir/.step.pgid"
     fi
     step_seconds=$((SECONDS - start))
     if [ "$step_rc" -ne 0 ]; then
@@ -334,7 +363,7 @@ start_harness() {
     (cd "$server_repo" && exec "$uv" run --quiet python scripts/mobile_dev_server.py \
         <"$fifo" >"$run_dir/harness.json" 2>"$run_dir/harness.log") &
     harness_pid=$!
-    echo "$harness_pid" >"$lock/harness.pgid"
+    echo "$harness_pid" >"$run_dir/.harness.pgid"
     exec 7>"$fifo"
     local waited=0
     while [ ! -s "$run_dir/harness.json" ] && [ "$waited" -lt 300 ]; do
