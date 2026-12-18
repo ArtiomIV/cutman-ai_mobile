@@ -242,6 +242,11 @@ cd "$repo"
 
 # --- interop: the real regia, started once for the whole run ---
 start_harness() {
+    # The server's test copy is shared: never reset it under a running pytest.
+    if pgrep -f pytest >/dev/null; then
+        echo "pytest is running on the Mac (the server's test copy is in use)"
+        return 75
+    fi
     git -C "$server_repo" fetch --quiet origin || return 1
     git -C "$server_repo" reset --quiet --hard "origin/$server_branch" || return 1
     echo "server at $(git -C "$server_repo" log --oneline -1)"

@@ -21,7 +21,8 @@ public enum APIErrorCode: Sendable, Hashable {
     case notFound
     // 405
     case methodNotAllowed
-    // 408: a request body went 30 s without a byte (connection closed)
+    // 408: a request body went 30 s without a byte, or a JSON body was not
+    // whole 30 s after the request head (connection closed)
     case requestTimeout
     // 409: the state on the regia does not allow it now
     case noEventOpen

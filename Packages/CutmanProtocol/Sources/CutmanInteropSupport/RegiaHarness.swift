@@ -107,6 +107,12 @@ public struct RegiaHarness: Sendable {
         return id
     }
 
+    /// «Annulla» on the QR: the code stops working, an undecided request
+    /// expires (a test cleans up what it left pending).
+    public func closePairingWindow() async throws {
+        _ = try await call("DELETE", "/api/mobile/pairing")
+    }
+
     /// «Scollega»: the phone's sessions stop at once.
     public func revoke(deviceID: String) async throws {
         _ = try await call("POST", "/api/mobile/devices/\(deviceID)/revoke")

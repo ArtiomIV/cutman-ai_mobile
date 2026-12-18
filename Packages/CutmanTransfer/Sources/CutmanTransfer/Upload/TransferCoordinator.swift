@@ -91,7 +91,8 @@ public enum UploadRules {
             // challenge race: the next attempt opens a new one.
             case .tokenInvalid, .sessionExpired, .challengeExpired: return .regiaNotReady
             case .notImplemented, .internalError, .serverBusy: return .regiaNotReady
-            // The body stopped flowing for 30 s (PROTOCOL.md § 2): the Wi-Fi.
+            // A body that stopped flowing for 30 s, or a JSON body not whole
+            // 30 s after its head (PROTOCOL.md § 2): the Wi-Fi.
             case .requestTimeout: return .regiaUnreachable
             default:
                 return api.statusClass == .serverError ? .regiaNotReady : .refused

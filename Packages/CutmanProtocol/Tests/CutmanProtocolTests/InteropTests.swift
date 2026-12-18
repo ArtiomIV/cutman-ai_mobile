@@ -84,6 +84,7 @@ struct InteropTests {
         let started = try await MobileAPIClient(endpoint: endpoint, pin: regia.spki).startPairing(request)
         #expect(started.status == .pending)
         #expect(try await regia.pairingState().matchCode == started.matchCode)
+        try await regia.closePairingWindow()  // the request stays undecided: expire it
     }
 
     @Test("an invalid stored session: ONE new session, the call retried once")
@@ -98,14 +99,14 @@ struct InteropTests {
         try store.set(stale, for: SessionClient.tokenStorageKey)
         let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key, store: store)
 
-        // The stale token alone is refused with token_invalid or session_expired.
+        // The stale token alone: a token the regia does not know is token_invalid.
         do {
             _ = try await phone.client.me(sessionToken: Secret(stale))
             Issue.record("a token the regia never issued was accepted")
         } catch {
             guard case .api(let api) = error else { throw error }
             #expect(api.httpStatus == 401)
-            #expect(api.code == .tokenInvalid || api.code == .sessionExpired)
+            #expect(api.code == .tokenInvalid)
         }
 
         let me = try await session.me()

@@ -62,5 +62,6 @@ struct InteropOnIOSTests {
         }
         let state = try await regia.pairingState()
         #expect(state.windowUsed == false, "the QR's code was not spent")
+        try await regia.closePairingWindow()
     }
 }
