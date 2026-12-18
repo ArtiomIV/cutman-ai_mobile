@@ -87,24 +87,64 @@ struct MobileAPIClientTests {
         #expect(try jsonEqual(try #require(requests[0].body), try TestResources.fixture("request_session_challenge")))
     }
 
-    @Test("a wrong key gets signature_invalid")
-    func openSessionWithWrongKey() async throws {
-        let registered = try P256.Signing.PublicKey(derRepresentation: SoftwareDeviceKey().publicKeyDER)
-        let (_, client) = StubServer.make { request in
-            if request.path.hasSuffix("/challenge") { return .fixture("challenge") }
-            guard let body = request.body, let sent = try? ProtocolJSON.makeDecoder().decode(SessionRequest.self, from: body),
+    /// A fake regia that knows one paired public key and checks the session
+    /// request like the server: a malformed body is `422 validation_error`,
+    /// a well-formed request whose signature does not verify with the paired
+    /// key over the documented message is `401 signature_invalid`.
+    private func sessionRegia(paired: P256.Signing.PublicKey) throws -> (StubServer, MobileAPIClient) {
+        let challenge = try ProtocolJSON.makeDecoder().decode(ChallengeOut.self, from: TestResources.fixture("challenge"))
+        return StubServer.make { request in
+            if request.path == "/m/v1/session/challenge" { return .fixture("challenge") }
+            guard request.path == "/m/v1/session", let body = request.body,
+                let sent = try? ProtocolJSON.makeDecoder().decode(SessionRequest.self, from: body),
+                sent.challengeID == challenge.challengeID,
                 let der = Data(base64Encoded: sent.signature),
                 let signature = try? P256.Signing.ECDSASignature(derRepresentation: der),
-                let message = try? SessionMessage.build(
-                    nonceBase64: "H7tKgLjXY7vhGONeCsVlLynttRnQyKzqDoW0ahO6DWI=", deviceID: sent.deviceID),
-                registered.isValidSignature(signature, for: message)
-            else { return .fixture("error_signature_invalid", status: 401) }
+                let message = try? SessionMessage.build(nonceBase64: challenge.nonce, deviceID: sent.deviceID)
+            else { return .fixture("error_validation_error", status: 422) }
+            guard paired.isValidSignature(signature, for: message) else {
+                return .fixture("error_signature_invalid", status: 401)
+            }
             return .fixture("session")
         }
-        await #expect(throws: MobileAPIError.api(
-            APIError(httpStatus: 401, code: .signatureInvalid, message: "La firma del telefono non è valida: inquadra di nuovo il QR."))
+    }
+
+    @Test("the paired key opens a session, another key gets signature_invalid")
+    func openSessionWithWrongKey() async throws {
+        let paired = SoftwareDeviceKey()
+        let (server, client) = try sessionRegia(paired: P256.Signing.PublicKey(derRepresentation: paired.publicKeyDER))
+
+        // Control: the same fake regia accepts the paired key.
+        let session = try await client.openSession(deviceID: Self.deviceID, key: paired)
+        #expect(session.sessionToken == Self.sessionToken)
+
+        // Another key: a well-formed request (not a 422) whose signature does not verify.
+        await #expect(
+            throws: MobileAPIError.api(
+                APIError(
+                    httpStatus: 401, code: .signatureInvalid,
+                    message: "La firma del telefono non è valida: inquadra di nuovo il QR."))
         ) {
             try await client.openSession(deviceID: Self.deviceID, key: SoftwareDeviceKey())
+        }
+        #expect(server.recorded.map(\.path) == [
+            "/m/v1/session/challenge", "/m/v1/session", "/m/v1/session/challenge", "/m/v1/session",
+        ])
+    }
+
+    @Test("a malformed session request is told apart from a wrong signature")
+    func malformedSessionRequest() async throws {
+        let (_, client) = try sessionRegia(paired: P256.Signing.PrivateKey().publicKey)
+        let request = SessionRequest(deviceID: Self.deviceID, challengeID: "wo_wQb234725M2TtDcZE2g", signature: "not base64")
+        do throws(MobileAPIError) {
+            _ = try await client.openSession(request)
+            Issue.record("expected an error")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .validationError && api.httpStatus == 422)
         }
     }
 
@@ -243,7 +283,7 @@ struct MobileAPIClientTests {
     @Test("part uploads are not part of the foreground client")
     func noPartUploads() {
         let client = MobileAPIClient(baseURL: URL(string: "https://10.0.0.1:8711/m/v1")!, session: .shared)
-        #expect(throws: MobileAPIError.self) {
+        #expect(throws: MobileAPIError.invalidArgument("part uploads belong to the background session")) {
             try client.makeRequest(.putPart, pathID: Self.uploadID, bearer: Self.uploadToken)
         }
     }

@@ -147,8 +147,10 @@ struct DeviceKeyTests {
         }
     }
 
-    /// Runs where a Secure Enclave exists: Macs with a T2 or Apple silicon
-    /// (`swift test`). Skipped on the simulator, which has none.
+    /// Runs where a Secure Enclave exists: under `swift test` on a Mac with a
+    /// T2 or Apple silicon (such as the build Mac). Skipped on a Mac without
+    /// one. (The simulator on such a Mac has one too: the app-hosted
+    /// Keychain test covers that path.)
     @Test("a Secure Enclave key signs, persists and restores", .enabled(if: SecureEnclave.isAvailable))
     func secureEnclaveKey() throws {
         let store = InMemorySecretStore()
@@ -174,12 +176,14 @@ struct DeviceKeyTests {
         #expect(publicKey.isValidSignature(again, for: message))
     }
 
-    @Test("a software key is never allowed on a real iPhone")
-    func softwarePolicy() {
-        #if os(iOS) && !targetEnvironment(simulator)
-            #expect(!DeviceKeyStore.softwareKeyAllowed)
-        #else
-            #expect(DeviceKeyStore.softwareKeyAllowed)
-        #endif
+    @Test("the public entry point creates a Secure Enclave key whenever there is one")
+    func publicEntryPointPrefersTheSecureEnclave() throws {
+        let store = InMemorySecretStore()
+        let key = try DeviceKeyStore.loadOrCreate(in: store)
+        #expect((key is SecureEnclaveDeviceKey) == SecureEnclave.isAvailable)
+        let stored = try #require(try store.data(for: DeviceKeyStore.storageKey))
+        #expect(stored.first == (SecureEnclave.isAvailable ? 1 : 2))
+        // Loading again through the public entry point gives the same key.
+        #expect(try DeviceKeyStore.loadOrCreate(in: store).publicKeyDER == key.publicKeyDER)
     }
 }

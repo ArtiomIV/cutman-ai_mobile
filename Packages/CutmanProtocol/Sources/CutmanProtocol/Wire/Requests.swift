@@ -123,12 +123,20 @@ public struct UploadCreate: Codable, Sendable, Equatable {
     }
 }
 
-extension PairingRequest: CustomStringConvertible, CustomDebugStringConvertible {
-    // The synthesized form would already redact `code` (a `Secret`); this one
-    // is shorter and keeps the public key out of the logs as well.
+extension PairingRequest: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    // `code` is a `Secret` and redacts itself. These three renderings also
+    // leave out the public key (not secret, but 120 characters of noise in a
+    // log) and keep `dump` and the debugger's mirror in step with them.
     public var description: String {
         "PairingRequest(deviceName: \(deviceName), platform: \(platform.rawValue), code: \(code))"
     }
 
     public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(
+            self,
+            children: ["deviceName": deviceName, "platform": platform.rawValue, "code": code],
+            displayStyle: .struct)
+    }
 }

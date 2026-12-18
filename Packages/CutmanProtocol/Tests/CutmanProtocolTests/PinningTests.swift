@@ -107,8 +107,11 @@ struct PinningTests {
         #expect(!PinnedTrustEvaluator(expectedPin: pin + "=").matches(trust))
         #expect(!PinnedTrustEvaluator(expectedPin: String(pin.dropLast())).matches(trust))
         #expect(!PinnedTrustEvaluator(expectedPin: "").matches(trust))
+        // The same digest in standard base64 is not the pin (this pin has a "-").
         let standardBase64 = pin.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        #expect(standardBase64 == pin || !PinnedTrustEvaluator(expectedPin: standardBase64).matches(trust))
+        try #require(standardBase64 != pin)
+        #expect(!PinnedTrustEvaluator(expectedPin: standardBase64).matches(trust))
+        #expect(!PinnedTrustEvaluator(expectedPin: pin.lowercased()).matches(trust))
     }
 
     @Test("the session delegate cancels a challenge it cannot verify and counts it")

@@ -34,8 +34,10 @@ public final class MobileAPIClient: Sendable {
         self.init(baseURL: endpoint.baseURL, session: session, pinDelegate: delegate)
     }
 
-    /// A client over a given session (tests: a `URLProtocol` stub).
-    public convenience init(baseURL: URL, session: URLSession) {
+    /// A client over a given session, NOT pinned: internal, for the tests
+    /// (a `URLProtocol` stub). The only public way to build a client is the
+    /// pinned `init(endpoint:pin:)`.
+    convenience init(baseURL: URL, session: URLSession) {
         self.init(baseURL: baseURL, session: session, pinDelegate: nil)
     }
 
@@ -140,6 +142,8 @@ public final class MobileAPIClient: Sendable {
 
     // MARK: - Transport
 
+    static let partUploadsElsewhere = "part uploads belong to the background session"
+
     /// The `URLError` codes a refused server trust can end with.
     static let pinRejectionCodes: Set<URLError.Code> = [
         .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
@@ -160,7 +164,7 @@ public final class MobileAPIClient: Sendable {
             guard let pathID, Base64URL.isID(pathID) else { throw .invalidArgument("id") }
             path = path.replacingOccurrences(of: route == .pairingStatus ? "{pairing_id}" : "{upload_id}", with: pathID)
         case .putPart:
-            throw .invalidArgument("part uploads belong to the background session")
+            throw .invalidArgument(Self.partUploadsElsewhere)
         default:
             guard pathID == nil else { throw .invalidArgument("id") }
         }

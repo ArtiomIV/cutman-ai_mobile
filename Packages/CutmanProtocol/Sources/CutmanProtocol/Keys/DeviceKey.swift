@@ -54,26 +54,40 @@ public struct SecureEnclaveDeviceKey: DeviceKey {
     }
 }
 
-/// A software key, for the tests and for a simulator or Mac without a
-/// Secure Enclave (the simulator has one when its Mac does).
-public struct SoftwareDeviceKey: DeviceKey {
-    private let key: P256.Signing.PrivateKey
+#if targetEnvironment(simulator) || os(macOS)
+    /// A software key, for the tests and for a simulator or Mac without a
+    /// Secure Enclave (the simulator has one when its Mac has a T2 or Apple
+    /// silicon).
+    ///
+    /// Internal and compiled ONLY for the simulator and macOS: in a build for
+    /// a real iPhone the type does not exist, so no code can create, restore
+    /// or use a software key there (CLAUDE.md rule 6). Tests reach it through
+    /// `@testable import`.
+    struct SoftwareDeviceKey: DeviceKey {
+        private let key: P256.Signing.PrivateKey
 
-    public init() {
-        key = P256.Signing.PrivateKey()
+        init() {
+            key = P256.Signing.PrivateKey()
+        }
+
+        init(rawRepresentation: Data) throws {
+            key = try P256.Signing.PrivateKey(rawRepresentation: rawRepresentation)
+        }
+
+        var rawRepresentation: Data { key.rawRepresentation }
+        var publicKeyDER: Data { key.publicKey.derRepresentation }
+
+        func sign(_ message: Data) throws -> Data {
+            try key.signature(for: message).derRepresentation
+        }
     }
 
-    public init(rawRepresentation: Data) throws {
-        key = try P256.Signing.PrivateKey(rawRepresentation: rawRepresentation)
+    extension SoftwareDeviceKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+        var description: String { "SoftwareDeviceKey(<private>)" }
+        var debugDescription: String { description }
+        var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
     }
-
-    public var rawRepresentation: Data { key.rawRepresentation }
-    public var publicKeyDER: Data { key.publicKey.derRepresentation }
-
-    public func sign(_ message: Data) throws -> Data {
-        try key.signature(for: message).derRepresentation
-    }
-}
+#endif
 
 // Keys never print their material: a failed test expectation or a log line
 // shows only the kind of key.
@@ -83,17 +97,11 @@ extension SecureEnclaveDeviceKey: CustomStringConvertible, CustomDebugStringConv
     public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
-extension SoftwareDeviceKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    public var description: String { "SoftwareDeviceKey(<private>)" }
-    public var debugDescription: String { description }
-    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
-}
-
 public enum DeviceKeyError: Error, Sendable, Equatable {
     /// The access control of the Secure Enclave key could not be built.
     case accessControl
-    /// This is a real iPhone without a usable Secure Enclave: the app refuses
-    /// a software key there.
+    /// No usable Secure Enclave, and no software key allowed: always the
+    /// case on a real iPhone without one.
     case secureEnclaveUnavailable
     /// The stored key is not readable (wrong format or another device's).
     case unreadableStoredKey
@@ -103,9 +111,10 @@ public enum DeviceKeyError: Error, Sendable, Equatable {
 ///
 /// One item, `storageKey`: a kind byte (1 = Secure Enclave blob, 2 = software
 /// raw key) followed by the key data. An existing key is always reused (a new
-/// key means pairing again). The Secure Enclave is used whenever it is
-/// available (also on a simulator whose Mac has one); a software key only
-/// where there is none and only off a real iPhone.
+/// key means pairing again); an unreadable one is an error, never silently
+/// replaced. The Secure Enclave is used whenever it is available (also on a
+/// simulator whose Mac has one). A software key exists only in simulator and
+/// macOS builds, and only where there is no Secure Enclave.
 public enum DeviceKeyStore {
     public static let storageKey = "device-signing-key"
 
@@ -114,22 +123,19 @@ public enum DeviceKeyStore {
         case software = 2
     }
 
-    /// Whether this build may fall back to a software key when there is no
-    /// Secure Enclave: never on a real iPhone.
-    public static var softwareKeyAllowed: Bool {
-        #if os(iOS) && !targetEnvironment(simulator)
-            false
-        #else
-            true
-        #endif
+    /// The app's only entry point: the Secure Enclave when available, else
+    /// (simulator and macOS builds only) a software key.
+    public static func loadOrCreate(in store: any SecretStore) throws -> any DeviceKey {
+        try loadOrCreate(in: store, useSecureEnclave: SecureEnclave.isAvailable, allowSoftwareKey: true)
     }
 
-    /// - Parameter useSecureEnclave: injectable for tests; defaults to
-    ///   `SecureEnclave.isAvailable`.
-    public static func loadOrCreate(
+    /// For tests: injects whether the Secure Enclave is used and whether a
+    /// software key may be created or restored. In a real-iPhone build a
+    /// software key is refused whatever `allowSoftwareKey` says.
+    static func loadOrCreate(
         in store: any SecretStore,
-        useSecureEnclave: Bool = SecureEnclave.isAvailable,
-        allowSoftwareKey: Bool = softwareKeyAllowed
+        useSecureEnclave: Bool,
+        allowSoftwareKey: Bool
     ) throws -> any DeviceKey {
         if let stored = try store.data(for: storageKey) {
             return try restore(stored, allowSoftwareKey: allowSoftwareKey)
@@ -139,10 +145,14 @@ public enum DeviceKeyStore {
             try store.set(Data([Kind.secureEnclave.rawValue]) + key.dataRepresentation, for: storageKey)
             return key
         }
-        guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
-        let key = SoftwareDeviceKey()
-        try store.set(Data([Kind.software.rawValue]) + key.rawRepresentation, for: storageKey)
-        return key
+        #if targetEnvironment(simulator) || os(macOS)
+            guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
+            let key = SoftwareDeviceKey()
+            try store.set(Data([Kind.software.rawValue]) + key.rawRepresentation, for: storageKey)
+            return key
+        #else
+            throw DeviceKeyError.secureEnclaveUnavailable
+        #endif
     }
 
     /// Forgets the key (before pairing again from scratch).
@@ -162,11 +172,15 @@ public enum DeviceKeyStore {
             }
             return key
         case .software:
-            guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
-            guard let key = try? SoftwareDeviceKey(rawRepresentation: body) else {
-                throw DeviceKeyError.unreadableStoredKey
-            }
-            return key
+            #if targetEnvironment(simulator) || os(macOS)
+                guard allowSoftwareKey else { throw DeviceKeyError.secureEnclaveUnavailable }
+                guard let key = try? SoftwareDeviceKey(rawRepresentation: body) else {
+                    throw DeviceKeyError.unreadableStoredKey
+                }
+                return key
+            #else
+                throw DeviceKeyError.secureEnclaveUnavailable
+            #endif
         }
     }
 }
