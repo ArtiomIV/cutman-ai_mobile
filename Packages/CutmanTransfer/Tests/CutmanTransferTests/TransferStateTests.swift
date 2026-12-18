@@ -104,9 +104,21 @@ struct TransferStateTests {
         #expect(TransferState.allCases.map(\.rawValue) == [
             "to_prepare", "preparing", "queued", "sending", "delivered", "stopped", "cancelled",
         ])
-        #expect(StopReason(rawValue: "no_event_open") == .noEventOpen)
-        #expect(StopReason(rawValue: "upload_failed") == .uploadFailed)
-        #expect(Set(StopReason.allCases.map(\.rawValue)).count == StopReason.allCases.count)
+        // Every stop reason, pinned: a rename would strand stored items.
+        let pinned: [StopReason: String] = [
+            .noEventOpen: "no_event_open", .notAssigned: "not_assigned", .regiaUnreachable: "regia_unreachable",
+            .regiaNotReady: "regia_not_ready", .eventChanged: "event_changed", .phoneSpaceLow: "phone_space_low",
+            .originalInICloud: "original_in_icloud", .originalUnavailable: "original_unavailable",
+            .phoneStorageError: "phone_storage_error", .fileTooLarge: "file_too_large",
+            .formatNotAllowed: "format_not_allowed", .regiaDiskFull: "regia_disk_full", .uploadFailed: "upload_failed",
+            .cancelledByRegia: "cancelled_by_regia", .pairingLost: "pairing_lost",
+            .serverIdentityChanged: "server_identity_changed", .refused: "refused",
+        ]
+        #expect(Set(StopReason.allCases) == Set(pinned.keys), "a new reason must be pinned here")
+        for reason in StopReason.allCases {
+            #expect(reason.rawValue == pinned[reason])
+            #expect(StopReason(rawValue: pinned[reason] ?? "") == reason)
+        }
     }
 
     @Test("Italian labels for every state and reason")

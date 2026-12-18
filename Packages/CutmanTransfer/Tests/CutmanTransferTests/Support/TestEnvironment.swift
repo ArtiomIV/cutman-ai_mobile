@@ -115,3 +115,47 @@ struct TestEnvironment {
             creationDate: Date(timeIntervalSince1970: 1_800_000_000), expectedSize: size, automatic: false)
     }
 }
+
+/// A one-shot gate: `wait` suspends until `open` (and returns at once after).
+final class Gate: @unchecked Sendable {
+    // @unchecked: `isOpen` and `waiters` are touched only under `lock`.
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        let waiting = lock.withLock {
+            isOpen = true
+            defer { waiters = [] }
+            return waiters
+        }
+        for waiter in waiting { waiter.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock {
+                if isOpen { return true }
+                waiters.append(waiter)
+                return false
+            }
+            if now { waiter.resume() }
+        }
+    }
+}
+
+/// Gives the first half of `data`, opens `reached`, waits for `release`,
+/// then gives the rest: a preparation the test holds in the middle.
+struct GatedChunkSource: ChunkSource {
+    let data: Data
+    let reached = Gate()
+    let release = Gate()
+
+    func read(_ onChunk: @escaping @Sendable (Data) throws -> Void) async throws {
+        let half = data.count / 2
+        try onChunk(data.subdata(in: 0..<half))
+        reached.open()
+        await release.wait()
+        try onChunk(data.subdata(in: half..<data.count))
+    }
+}

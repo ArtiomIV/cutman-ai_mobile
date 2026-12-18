@@ -10,6 +10,8 @@ final class PartStubProtocol: URLProtocol, @unchecked Sendable {
         let method: String
         let path: String
         let headers: [String: String]
+        /// The body as the server would read it (from the upload stream).
+        let body: Data?
     }
 
     // @unchecked: the static tables are touched only under `lock`.
@@ -35,9 +37,12 @@ final class PartStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
+        let body = request.httpBody ?? request.httpBodyStream.map(Self.readAll)
         Self.lock.withLock {
             Self.seen[host, default: []].append(
-                Seen(method: request.httpMethod ?? "", path: url.path, headers: request.allHTTPHeaderFields ?? [:]))
+                Seen(
+                    method: request.httpMethod ?? "", path: url.path, headers: request.allHTTPHeaderFields ?? [:],
+                    body: body))
         }
         let response = HTTPURLResponse(
             url: url, statusCode: reply.0, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
@@ -54,6 +59,19 @@ final class PartStubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    private static func readAll(_ stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
 }
 
 /// Collects the events of a transport.
@@ -84,11 +102,11 @@ struct ForegroundPartTransportTests {
         return ForegroundPartTransport(baseURL: URL(string: "https://\(host):8711/m/v1")!, configuration: configuration)
     }
 
-    private func part(length: Int = 1000) throws -> PartUpload {
-        let data = testBytes(count: length)
-        let url = folder.url.appendingPathComponent("part-00003")
+    private func part(length: Int = 1000, index: Int = 3) throws -> PartUpload {
+        let data = testBytes(count: length, seed: UInt64(index))
+        let url = folder.url.appendingPathComponent(String(format: "part-%05d", index))
         try data.write(to: url)
-        return PartUpload(uploadID: uploadID, index: 3, fileURL: url, length: Int64(length), sha256: sha256Hex(data))
+        return PartUpload(uploadID: uploadID, index: index, fileURL: url, length: Int64(length), sha256: sha256Hex(data))
     }
 
     @Test("the request: PUT, raw bytes, the part's hash and length, the upload token")
@@ -123,9 +141,63 @@ struct ForegroundPartTransportTests {
         }
         #expect(received.status == .receiving)
         #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
-        let seen = try #require(PartStubProtocol.requests(host: host).first)
+        let requests = PartStubProtocol.requests(host: host)
+        #expect(requests.count == 1)
+        let seen = try #require(requests.first)
         #expect(seen.method == "PUT")
         #expect(seen.path == "/m/v1/uploads/\(uploadID)/parts/3")
+        #expect(seen.headers["Authorization"] == "Bearer " + token.revealed)
+        #expect(seen.headers["X-Part-SHA256"] == sha256Hex(testBytes(count: 1000, seed: 3)))
+        #expect(seen.headers["Content-Length"] == "1000")
+        #expect(seen.headers["Content-Type"] == "application/octet-stream")
+        #expect(seen.body == testBytes(count: 1000, seed: 3), "the part file's bytes, nothing else")
+    }
+
+    @Test("several parts at once: one request and one confirmation each, with its own bytes")
+    func severalParts() async throws {
+        let host = "regia-many.test"
+        PartStubProtocol.register(host: host, status: 200, body: ContractFixtures.data("part_received"))
+        let transport = transport(host: host)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        let parts = try (0..<3).map { try part(length: 1000 + $0, index: $0) }
+        await transport.start(parts, token: token)
+        let events = await sink.waitForEvents(3)
+        #expect(events.count == 3)
+        #expect(Set(events.map(\.index)) == [0, 1, 2])
+        #expect(events.allSatisfy { if case .success = $0.result { true } else { false } })
+        #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
+        let requests = PartStubProtocol.requests(host: host)
+        #expect(requests.count == 3)
+        for part in parts {
+            let seen = try #require(requests.first { $0.path == "/m/v1/uploads/\(uploadID)/parts/\(part.index)" })
+            #expect(seen.headers["X-Part-SHA256"] == part.sha256)
+            #expect(seen.headers["Content-Length"] == String(part.length))
+            #expect(seen.body == (try Data(contentsOf: part.fileURL)))
+        }
+    }
+
+    @Test("cancel then start the same part again: the old task's end is ignored, the new one reports")
+    func restartIgnoresTheOldTask() async throws {
+        let host = "regia-restart.test"
+        PartStubProtocol.register(host: host, status: 200, body: ContractFixtures.data("part_received"), delay: 0.3)
+        let transport = transport(host: host)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        let part = try part()
+        await transport.start([part], token: token)
+        await transport.cancel(uploadID: uploadID)
+        await transport.start([part], token: token)
+        #expect(await transport.inFlight(uploadID: uploadID) == [3])
+        let events = await sink.waitForEvents(1)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await sink.events.count == 1, "exactly one event: the new task's")
+        let event = try #require(events.first)
+        guard case .success = event.result else {
+            Issue.record("the old task's cancellation leaked: \(event.result)")
+            return
+        }
+        #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
     }
 
     @Test("an error body becomes the contract's error")

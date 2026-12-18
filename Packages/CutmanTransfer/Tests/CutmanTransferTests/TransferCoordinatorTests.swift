@@ -621,6 +621,7 @@ struct TransferCoordinatorTests {
         #expect(try await item(coordinator, a.id).stopReason == .pairingLost)
         #expect(try await item(coordinator, b.id).stopReason == .pairingLost)
         #expect(await transport.pending().isEmpty)
+        #expect(env.secrets.keys.isEmpty, "revocation ends every upload token: none is kept")
     }
 
     @Test("the regia's whole-file check fails: stopped, the next try is a new upload with new parts")
@@ -777,11 +778,211 @@ struct TransferCoordinatorTests {
 
     // MARK: - Mapping
 
+    // MARK: - Concurrency and cleanup
+
+    @Test("resumeAfterLaunch while a preparation runs in this process: left alone, never written twice")
+    func resumeLeavesARunningPreparationAlone() async throws {
+        let env = TestEnvironment()
+        let (coordinator, _) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let queued = try await coordinator.enqueue(env.video(recording: "pk1-recording-a", size: Int64(data.count)))
+        let source = GatedChunkSource(data: data)
+        let preparing = Task { try await coordinator.prepare(queued.id, from: source) }
+        await source.reached.wait()
+        #expect(try await item(coordinator, queued.id).state == .preparing)
+
+        try await coordinator.resumeAfterLaunch()  // e.g. the app back in the foreground
+        #expect(try await item(coordinator, queued.id).state == .preparing)
+        #expect(FileManager.default.fileExists(atPath: env.staging.directory(for: queued.id).path))
+
+        source.release.open()
+        let ready = try await preparing.value
+        #expect(ready.state == .queued)
+        #expect(ready.sha256 == sha256Hex(data))
+        #expect(env.staging.existingParts(for: queued.id) == [0, 1, 2])
+    }
+
+    @Test("two sends of the same item at once: one POST /uploads, no error")
+    func concurrentSendsOpenOnce() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        async let first = coordinator.send(ready.id)
+        async let second = coordinator.send(ready.id)
+        _ = try await (first, second)
+        #expect(await env.regia.openCalls.count == 1)
+        #expect(await transport.startCalls == [[0, 1, 2]])
+        #expect(try await item(coordinator, ready.id).state == .sending)
+    }
+
+    @Test("runOnce and retryWaiting: one item's error never stops the others")
+    func oneBadItemDoesNotStopThePass() async throws {
+        let env = TestEnvironment()
+        let (coordinator, _) = try await env.launch()
+        // Older items first: the broken one is met first in both passes.
+        let broken = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 5), recording: "pk1-x")
+        let good = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 6), recording: "pk1-y")
+        var damage = TransferPatch()
+        damage.sha256 = .some(nil)  // `send` refuses an item without its hash
+        _ = try await coordinator.store.update(broken.id, damage)
+
+        try await coordinator.runOnce { _ in nil }
+        #expect(try await item(coordinator, broken.id).state == .queued)
+        #expect(try await item(coordinator, good.id).state == .sending)
+
+        let late = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 7), recording: "pk1-z")
+        _ = try await coordinator.store.update(broken.id, event: .stop(.regiaUnreachable))
+        _ = try await coordinator.store.update(late.id, event: .stop(.regiaUnreachable))
+        try await coordinator.retryWaiting()
+        #expect(try await item(coordinator, late.id).state == .sending)
+    }
+
+    @Test("«già ricevuto» on a reopen: the old upload token is deleted")
+    func alreadyReceivedOnReopenRemovesTheToken() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        #expect(env.secrets.keys == ["upload-token." + uploadID])
+        // Every part reaches the regia, every answer is lost.
+        let token = try #require(await env.regia.upload(uploadID)?.tokens.first)
+        for part in await transport.pending() {
+            _ = await env.regia.receivePart(
+                uploadID: uploadID, index: part.index, token: token, body: try Data(contentsOf: part.fileURL),
+                sha256: part.sha256)
+        }
+        _ = try await env.regia.uploadStatus(uploadID: uploadID)  // verified: delivered
+        await transport.dropEverything()
+        _ = try await coordinator.store.update(ready.id, event: .stop(.regiaUnreachable))
+
+        try await coordinator.retryWaiting()
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .delivered && now.alreadyReceived)
+        #expect(env.secrets.keys.isEmpty)
+    }
+
+    @Test("launch sweep: tokens of uploads no live item holds are deleted, the others kept")
+    func launchSweepsTokens() async throws {
+        let env = TestEnvironment()
+        let held: String
+        let finished: String
+        do {
+            let (coordinator, transport) = try await env.launch()
+            let a = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+            held = try #require(try await coordinator.send(a.id).uploadID)
+            let b = try await prepared(env, coordinator, data: testBytes(count: 9_000_000, seed: 3), recording: "pk1-b")
+            finished = try #require(try await coordinator.send(b.id).uploadID)
+            for part in await transport.pending() where part.uploadID == finished {
+                await transport.deliver(finished, part.index)
+            }
+            #expect(try await item(coordinator, b.id).state == .delivered)
+            await transport.dropEverything()
+        }
+        // A crash between saving «consegnato» and deleting the token, and a
+        // token of an upload no item knows.
+        try env.secrets.set("x", for: "upload-token." + finished)
+        try env.secrets.set("x", for: "upload-token.zzzzzzzzzzzzzzzzzzzzzz")
+        try env.secrets.set("x", for: "session")
+        let (coordinator, _) = try await env.launch()
+        try await coordinator.resumeAfterLaunch()
+        #expect(env.secrets.keys == ["upload-token." + held, "session"])
+    }
+
+    @Test("cancelled while the upload was opening: no token kept, the regia's upload cancelled too")
+    func cancelDuringOpen() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(openHold: hold)
+        let sending = Task { try await coordinator.send(ready.id) }
+        await hold.reached.wait()
+        #expect(try await coordinator.cancel(ready.id).state == .cancelled)
+        hold.release.open()
+        #expect(try await sending.value.state == .cancelled)
+        #expect(env.secrets.keys.isEmpty)
+        #expect(await transport.startCalls.isEmpty)
+        let opened = try #require(await env.regia.upload(recordingID: "pk1-recording-a"))
+        #expect(opened.status == .cancelled)
+    }
+
+    @Test("a late status answer about an upload the item already left changes nothing")
+    func lateStatusOfAnOldUpload() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let old = try #require(try await coordinator.send(ready.id).uploadID)
+        await env.regia.cancelFromRegia(old)
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(statusHold: hold)
+        let poll = Task { await coordinator.refresh(ready.id) }
+        await hold.reached.wait()  // «cancelled» about `old` is on its way
+        // Meanwhile the item leaves `old` for a new upload.
+        await transport.fail(old, 0, with: .api(ContractFixtures.error(.uploadNotFound)))
+        let moved = try #require(try await item(coordinator, ready.id).uploadID)
+        #expect(moved != old)
+
+        hold.release.open()
+        await poll.value
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending && now.uploadID == moved)
+        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2], "the parts are not deleted")
+        await transport.deliverAll()
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(moved) == data)
+    }
+
+    @Test("a bound item whose POST /uploads answers event_changed: «serata cambiata», no POST in the new evening")
+    func boundItemOpenAnswersEventChanged() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.deliver(uploadID, 0)
+        for _ in 0..<env.configuration.maxPartAttempts {
+            await transport.fail(uploadID, 1, with: .transport(.notConnectedToInternet))
+        }
+        #expect(try await item(coordinator, ready.id).stopReason == .regiaUnreachable)
+
+        await env.regia.set(eveningOnNextOpen: "evt_2")  // switched just as the POST arrives
+        try await coordinator.retryWaiting()
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .eventChanged)
+        #expect(now.uploadID == uploadID && now.eventID == "evt_1" && now.confirmedParts == [0])
+        #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"], "never a POST into evt_2")
+        #expect(env.staging.existingParts(for: ready.id) == [1, 2])
+    }
+
+    @Test("PROTOCOL.md § 8: a part in flight with the token of before a reopen still counts; after the end, closed")
+    func earlierTokenStaysValidUntilTheEnd() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        let firstToken = try #require(await env.regia.upload(uploadID)?.tokens.first)
+        // The phone loses the token: the next status check reopens (new token)
+        // while the three parts are still in flight with the first one.
+        try env.secrets.delete("upload-token." + uploadID)
+        await coordinator.refresh(ready.id)
+        #expect(await env.regia.openCalls.count == 2)
+        #expect(await env.regia.upload(uploadID)?.tokens.count == 2)
+        #expect(await transport.startCalls == [[0, 1, 2]], "parts in flight are not started again")
+
+        await transport.deliverAll()  // sent with the first token
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+        let late = await env.regia.receivePart(
+            uploadID: uploadID, index: 0, token: firstToken, body: Data(), sha256: "")
+        #expect(late == .failure(.api(ContractFixtures.error(.uploadClosed))))
+    }
+
     @Test("error → stop reason: unknown codes follow their HTTP status")
     func mapping() {
         #expect(UploadRules.stopReason(for: .api(APIError(httpStatus: 503, code: .unknown("busy"), message: "x"))) == .regiaNotReady)
         #expect(UploadRules.stopReason(for: .api(APIError(httpStatus: 418, code: .unknown("teapot"), message: "x"))) == .refused)
-        #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.eventChanged))) == .noEventOpen)
+        #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.eventChanged))) == .eventChanged)
         #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.sessionExpired))) == .regiaNotReady)
         #expect(UploadRules.stopReason(for: .invalidResponse(httpStatus: 200)) == .refused)
         #expect(UploadRules.refusal(originalName: "A.MOV", size: nil) == nil)

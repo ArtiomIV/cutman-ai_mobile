@@ -42,4 +42,11 @@ public struct UploadTokenVault: Sendable {
     public func remove(for uploadID: String) {
         try? store.delete(Self.key(uploadID))
     }
+
+    /// The uploads that have a token stored (empty if the store cannot list).
+    public func storedUploadIDs() -> [String] {
+        let prefix = Self.key("")
+        let keys = (try? store.keys(withPrefix: prefix)) ?? []
+        return keys.map { String($0.dropFirst(prefix.count)) }
+    }
 }

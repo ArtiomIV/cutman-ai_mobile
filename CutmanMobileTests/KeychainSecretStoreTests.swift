@@ -59,6 +59,25 @@ struct KeychainSecretStoreTests {
         #expect(try second.string(for: "a") == "3")
     }
 
+    @Test("keys by prefix: only this service's accounts, never values")
+    func keysWithPrefix() throws {
+        let store = makeStore()
+        let other = makeStore()
+        defer {
+            for key in ["upload-token.b", "upload-token.a", "session"] { try? store.delete(key) }
+            try? other.delete("upload-token.c")
+        }
+        #expect(try store.keys(withPrefix: "upload-token.").isEmpty)
+        try store.set("1", for: "upload-token.b")
+        try store.set("2", for: "upload-token.a")
+        try store.set("3", for: "session")
+        try other.set("4", for: "upload-token.c")
+        #expect(try store.keys(withPrefix: "upload-token.") == ["upload-token.a", "upload-token.b"])
+        #expect(try store.keys(withPrefix: "") == ["session", "upload-token.a", "upload-token.b"])
+        try store.delete("upload-token.a")
+        #expect(try store.keys(withPrefix: "upload-token.") == ["upload-token.b"])
+    }
+
     @Test("the device key is created once and found again in the Keychain")
     func deviceKey() throws {
         let store = makeStore()

@@ -135,30 +135,59 @@ struct PhotoLibraryTests {
 
     @Test("automatic sending: videos already in the library never come out, a new recording does")
     func autoSendSeesOnlyNewVideos() async throws {
-        // Test-only: the app itself never writes to the library. A new asset
-        // is the only way to make "a recording after the switch" here.
-        let source = try video(named: try #require(PhotoFixtures.all.first).name)
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
-        defer { try? FileManager.default.removeItem(at: copy) }
-        let collected = DataBox()
-        try await library.readOriginal(of: source.localIdentifier) { collected.append($0) }
-        try collected.data.write(to: copy)
+        // Test-only: the app itself never writes to the library. One marker
+        // asset, made on the first run and reused after: «a recording after
+        // the switch» is the marker's creation date moved to now, so the
+        // library does not grow run after run (deleting would need a tap on
+        // the system's confirmation, which a test cannot give).
+        let marker = try await markerVideo()
+        let past = Date(timeIntervalSinceNow: -24 * 3600)
+        if (marker.creationDate ?? .distantFuture) > past {
+            try await setCreationDate(past, of: marker.localIdentifier)
+        }
 
         // Whole seconds: the library may store creation dates without the fraction.
         let switchedOn = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         let watcher = NewVideoWatcher(cutoff: AutoSendCutoff(enabledAt: switchedOn))
         let stream = watcher.videos()
         defer { watcher.stop() }
-        let name = "cmwatch-\(UUID().uuidString.prefix(8)).mov"
+        try await setCreationDate(Date(), of: marker.localIdentifier)
+        let first = await firstElement(of: stream, timeout: .seconds(20))
+        #expect(first?.localIdentifier == marker.localIdentifier, "the first video out is the new one, none of the old ones")
+        #expect(library.videos().filter { $0.originalFilename == Self.markerName }.count == 1)
+    }
+
+    private static let markerName = "cmwatch-marker.mov"
+
+    /// The marker asset, created (dated in the past) when missing.
+    private func markerVideo() async throws -> LibraryVideo {
+        if let found = library.videos().first(where: { $0.originalFilename == Self.markerName }) {
+            return found
+        }
+        let source = try video(named: try #require(PhotoFixtures.all.first).name)
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let collected = DataBox()
+        try await library.readOriginal(of: source.localIdentifier) { collected.append($0) }
+        try collected.data.write(to: copy)
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             let options = PHAssetResourceCreationOptions()
-            options.originalFilename = name
+            options.originalFilename = Self.markerName
             request.addResource(with: .video, fileURL: copy, options: options)
-            request.creationDate = Date()
+            request.creationDate = Date(timeIntervalSinceNow: -24 * 3600)
         }
-        let first = await firstElement(of: stream, timeout: .seconds(20))
-        #expect(first?.originalFilename == name, "the first video out is the new one, none of the old ones")
+        return try video(named: Self.markerName)
+    }
+
+    private func setCreationDate(_ date: Date, of localIdentifier: String) async throws {
+        try #require(PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).count == 1)
+        try await PHPhotoLibrary.shared().performChanges {
+            // Fetched here: a PHAsset does not cross into the change block.
+            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject
+            else { return }
+            PHAssetChangeRequest(for: asset).creationDate = date
+        }
     }
 }
 

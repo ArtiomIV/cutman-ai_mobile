@@ -14,11 +14,20 @@ public actor ForegroundPartTransport: PartTransport {
     private let session: URLSession
     private let pinDelegate: PinnedSessionDelegate?
     private weak var sink: (any PartEventSink)?
-    private var tasks: [Key: Task<Void, Never>] = [:]
+    private var tasks: [Key: Running] = [:]
+    /// Increases with every task: a task's completion counts only while its
+    /// generation is still the one in `tasks` (after cancel + start of the
+    /// same part, the old task's late end is ignored).
+    private var generation: UInt64 = 0
 
     private struct Key: Hashable {
         let uploadID: String
         let index: Int
+    }
+
+    private struct Running {
+        let generation: UInt64
+        let task: Task<Void, Never>
     }
 
     /// A transport pinned to `pin` (the QR's `spki`), Wi-Fi only.
@@ -52,11 +61,15 @@ public actor ForegroundPartTransport: PartTransport {
         for part in parts {
             let key = Key(uploadID: part.uploadID, index: part.index)
             guard tasks[key] == nil else { continue }
-            tasks[key] = Task { [weak self] in
+            generation += 1
+            let mine = generation
+            let task = Task { [weak self] in
                 guard let self else { return }
                 let result = await self.send(part, token: token)
-                await self.finish(key, event: PartEvent(uploadID: part.uploadID, index: part.index, result: result))
+                await self.finish(
+                    key, generation: mine, event: PartEvent(uploadID: part.uploadID, index: part.index, result: result))
             }
+            tasks[key] = Running(generation: mine, task: task)
         }
     }
 
@@ -65,15 +78,16 @@ public actor ForegroundPartTransport: PartTransport {
     }
 
     public func cancel(uploadID: String) {
-        for (key, task) in tasks where key.uploadID == uploadID {
-            task.cancel()
+        for (key, running) in tasks where key.uploadID == uploadID {
+            running.task.cancel()
             tasks[key] = nil
         }
     }
 
-    private func finish(_ key: Key, event: PartEvent) async {
-        // A cancelled part sends no event (the queue asked for it).
-        guard tasks.removeValue(forKey: key) != nil else { return }
+    private func finish(_ key: Key, generation: UInt64, event: PartEvent) async {
+        // A cancelled part, or one replaced by a newer start, sends no event.
+        guard tasks[key]?.generation == generation else { return }
+        tasks[key] = nil
         await sink?.handle(event)
     }
 

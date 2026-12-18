@@ -61,6 +61,13 @@ actor FakeRegia: UploadServer {
     var verifyingPolls = 0
     /// The whole-file check fails (as if the file on the regia were damaged).
     var failVerification = false
+    /// The next `POST /uploads` opens `reached`, then waits for `release`.
+    var openHold: (reached: Gate, release: Gate)?
+    /// The next `GET /uploads/{id}` computes its answer, opens `reached`,
+    /// waits for `release`, then returns it (a late answer).
+    var statusHold: (reached: Gate, release: Gate)?
+    /// The regia opens this evening just as the next `POST /uploads` arrives.
+    var eveningOnNextOpen: String?
 
     private(set) var uploads: [String: Upload] = [:]
     private(set) var meCalls = 0
@@ -74,6 +81,9 @@ actor FakeRegia: UploadServer {
     func set(statusErrors: [MobileAPIError]) { self.statusErrors = statusErrors }
     func set(verifyingPolls: Int) { self.verifyingPolls = verifyingPolls }
     func set(failVerification: Bool) { self.failVerification = failVerification }
+    func set(openHold: (reached: Gate, release: Gate)?) { self.openHold = openHold }
+    func set(statusHold: (reached: Gate, release: Gate)?) { self.statusHold = statusHold }
+    func set(eveningOnNextOpen: String?) { self.eveningOnNextOpen = eveningOnNextOpen }
 
     /// Puts an upload in a given state (a regia that already has something).
     func seed(_ upload: Upload) { uploads[upload.id] = upload }
@@ -123,6 +133,15 @@ actor FakeRegia: UploadServer {
 
     func openUpload(_ request: UploadCreate) async throws(MobileAPIError) -> UploadOpenResult {
         openCalls.append(request)
+        if let hold = openHold {
+            openHold = nil
+            hold.reached.open()
+            await hold.release.wait()
+        }
+        if let next = eveningOnNextOpen {
+            eveningOnNextOpen = nil
+            openEvening(next)
+        }
         if !openErrors.isEmpty { throw openErrors.removeFirst() }
         guard let event = meAnswer.event else { throw .api(ContractFixtures.error(.noEventOpen)) }
         guard meAnswer.assigned else { throw .api(ContractFixtures.error(.notAssigned)) }
@@ -185,9 +204,15 @@ actor FakeRegia: UploadServer {
             }
             uploads[uploadID] = upload
         }
-        return UploadStatusOut(
+        let answer = UploadStatusOut(
             uploadID: upload.id, status: upload.status, partCount: upload.partCount,
             receivedParts: upload.parts.keys.sorted(), reason: upload.reason)
+        if let hold = statusHold {
+            statusHold = nil
+            hold.reached.open()
+            await hold.release.wait()
+        }
+        return answer
     }
 
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
@@ -201,7 +226,9 @@ actor FakeRegia: UploadServer {
         return UploadCancelled(uploadID: uploadID, status: .cancelled)
     }
 
-    /// `PUT /uploads/{id}/parts/{n}` (called by the fake transport).
+    /// `PUT /uploads/{id}/parts/{n}` (called by the fake transport). Every
+    /// token of the upload is accepted until it ends (PROTOCOL.md § 8:
+    /// earlier tokens stay valid after a reopen); then `upload_closed`.
     func receivePart(uploadID: String, index: Int, token: String, body: Data, sha256: String)
         -> Result<PartReceived, PartFailure>
     {

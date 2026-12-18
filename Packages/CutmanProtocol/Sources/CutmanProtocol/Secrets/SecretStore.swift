@@ -10,6 +10,8 @@ public protocol SecretStore: Sendable {
     func set(_ data: Data, for key: String) throws
     /// Removes the value; removing a missing value is not an error.
     func delete(_ key: String) throws
+    /// The stored keys that start with `prefix` (never the values), sorted.
+    func keys(withPrefix prefix: String) throws -> [String]
 }
 
 extension SecretStore {
@@ -95,6 +97,27 @@ public struct KeychainSecretStore: SecretStore {
         }
     }
 
+    public func keys(withPrefix prefix: String) throws -> [String] {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecUseDataProtectionKeychain: true,
+            kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitAll,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let items = result as? [[CFString: Any]] else { throw SecretStoreError.keychain(errSecInternalError) }
+            return items.compactMap { $0[kSecAttrAccount] as? String }.filter { $0.hasPrefix(prefix) }.sorted()
+        case errSecItemNotFound:
+            return []
+        default:
+            throw SecretStoreError.keychain(status)
+        }
+    }
+
     /// The accessibility class of a stored item (for tests).
     public func accessibility(of key: String) throws -> String? {
         var query = baseQuery(key)
@@ -128,6 +151,10 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
 
     public func delete(_ key: String) throws {
         lock.withLock { _ = values.removeValue(forKey: key) }
+    }
+
+    public func keys(withPrefix prefix: String) throws -> [String] {
+        lock.withLock { values.keys.filter { $0.hasPrefix(prefix) }.sorted() }
     }
 
     public var keys: Set<String> {
