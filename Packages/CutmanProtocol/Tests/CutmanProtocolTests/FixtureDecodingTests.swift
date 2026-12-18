@@ -33,6 +33,7 @@ enum FixtureTable {
             "pairing_started.json": kind(PairingStarted.self),
             "pairing_status_accepted.json": kind(PairingStatusOut.self),
             "pairing_status_accepted_no_label.json": kind(PairingStatusOut.self),
+            "pairing_status_expired.json": kind(PairingStatusOut.self),
             "pairing_status_pending.json": kind(PairingStatusOut.self),
             "pairing_status_rejected.json": kind(PairingStatusOut.self),
             "part_received.json": kind(PartReceived.self),
@@ -46,6 +47,8 @@ enum FixtureTable {
             "upload_cancelled.json": kind(UploadCancelled.self),
             "upload_created.json": kind(UploadOpened.self),
             "upload_resumed.json": kind(UploadOpened.self),
+            "upload_verifying.json": kind(UploadOpened.self),
+            "upload_status_cancelled.json": kind(UploadStatusOut.self),
             "upload_status_delivered.json": kind(UploadStatusOut.self),
             "upload_status_failed.json": kind(UploadStatusOut.self),
             "upload_status_receiving.json": kind(UploadStatusOut.self),
@@ -205,6 +208,36 @@ struct FixtureDecodingTests {
         let keys = Set(try TestResources.fixtureObject(name).keys)
         #expect(keys == properties, "\(name) vs \(schemaName)")
         #expect(required == properties, "\(schemaName): every key is required (nullable ones included)")
+    }
+
+    /// PROTOCOL.md § 2: responses may grow (the models ignore unknown keys),
+    /// requests are strict (the models write exactly the documented keys).
+    @Test("responses are open, requests are closed, as the models assume")
+    func extensibility() throws {
+        let schemas = try #require((try TestResources.openAPI()["components"] as? [String: Any])?["schemas"] as? [String: Any])
+        let requests: Set<String> = ["ChallengeRequest", "PairingRequest", "SessionRequest", "UploadCreate"]
+        for (name, value) in schemas {
+            let schema = try #require(value as? [String: Any])
+            let open = try #require(schema["additionalProperties"] as? Bool, "\(name)")
+            #expect(open == !requests.contains(name), "\(name): additionalProperties \(open)")
+        }
+    }
+
+    @Test("the fixtures cover every status value")
+    func statusCoverage() throws {
+        let decoder = ProtocolJSON.makeDecoder()
+        var pairing: Set<PairingStatus> = []
+        var upload: Set<UploadStatus> = []
+        for name in try TestResources.fixtureNames() {
+            let data = try TestResources.fixture(name)
+            if name.hasPrefix("pairing_status_") {
+                pairing.insert(try decoder.decode(PairingStatusOut.self, from: data).status)
+            } else if name.hasPrefix("upload_status_") {
+                upload.insert(try decoder.decode(UploadStatusOut.self, from: data).status)
+            }
+        }
+        #expect(pairing == Set(PairingStatus.allCases))
+        #expect(upload == Set(UploadStatus.allCases))
     }
 
     @Test("every schema of openapi.json has a Swift model")

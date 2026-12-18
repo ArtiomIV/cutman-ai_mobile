@@ -1,8 +1,9 @@
 import Foundation
 
 /// Validation of a regia address from the QR: an IPv4 address, an IPv6
-/// address (optionally with a zone, `fe80::1%en0`), or a DNS host name.
-/// Never a path, a port, userinfo or brackets.
+/// address (not link-local, no zone), or a DNS host name (PROTOCOL.md § 3:
+/// the server sends only IPs today, a host name may come later). Never a
+/// path, a port, userinfo or brackets.
 enum HostAddress {
     enum Kind: Equatable {
         case ipv4
@@ -45,23 +46,19 @@ enum HostAddress {
         return text
     }
 
+    /// A global or unique-local IPv6 address. Refused: zones (`%en0`) and
+    /// link-local addresses (`fe80::/10`): the server never sends them
+    /// (PROTOCOL.md § 3), and a zone names an interface of the regia that
+    /// means nothing on the phone.
     private static func ipv6(_ text: String) -> String? {
-        let pieces = text.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false)
-        let address = String(pieces[0])
-        var zone: String?
-        if pieces.count == 2 {
-            let candidate = pieces[1]
-            guard (1...15).contains(candidate.count),
-                candidate.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0)) })
-            else { return nil }
-            zone = String(candidate)
-        }
+        guard !text.contains("%") else { return nil }
         var raw = in6_addr()
-        guard inet_pton(AF_INET6, address, &raw) == 1 else { return nil }
+        guard inet_pton(AF_INET6, text, &raw) == 1 else { return nil }
+        let firstTwo = withUnsafeBytes(of: &raw) { (bytes: UnsafeRawBufferPointer) in (bytes[0], bytes[1]) }
+        guard !(firstTwo.0 == 0xFE && firstTwo.1 & 0xC0 == 0x80) else { return nil }
         var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
         guard inet_ntop(AF_INET6, &raw, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil else { return nil }
-        let canonical = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        return zone.map { "\(canonical)%\($0)" } ?? canonical
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// RFC 1123 labels of letters, digits and hyphens; the last label is not
@@ -97,8 +94,7 @@ public struct MobileEndpoint: Sendable, Equatable, Hashable {
         let authorityHost: String
         switch kind {
         case .ipv6:
-            // RFC 6874: brackets, and the zone's "%" percent-encoded.
-            authorityHost = "[" + normalized.replacingOccurrences(of: "%", with: "%25") + "]"
+            authorityHost = "[" + normalized + "]"
         case .ipv4, .hostname:
             authorityHost = normalized
         }

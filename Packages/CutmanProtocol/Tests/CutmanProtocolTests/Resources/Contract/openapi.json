@@ -98,16 +98,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -163,16 +153,6 @@
           },
           "500": {
             "description": "Codes: internal_error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
             "content": {
               "application/json": {
                 "schema": {
@@ -238,16 +218,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -306,16 +276,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         }
       }
@@ -347,16 +307,6 @@
           },
           "500": {
             "description": "Codes: internal_error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Codes: not_implemented",
             "content": {
               "application/json": {
                 "schema": {
@@ -865,7 +815,7 @@
             "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "challenge_id",
@@ -911,7 +861,7 @@
             "description": "Italian sentence for the videomaker. Never parse it."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "code",
@@ -937,7 +887,7 @@
             "title": "Name"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "event_id",
@@ -967,7 +917,7 @@
             "title": "Server Version"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "service",
@@ -1025,7 +975,7 @@
             "description": "null when no evening is open on the regia."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "device_id",
@@ -1125,7 +1075,7 @@
             "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "pairing_id",
@@ -1180,7 +1130,7 @@
             "description": "Only when `accepted`, and even then null if the regia gave no label yet."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "status",
@@ -1227,7 +1177,7 @@
             "title": "Part Count"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "upload_id",
@@ -1256,7 +1206,7 @@
             "description": "UTC, whole seconds, e.g. 2026-12-19T21:30:00Z."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "session_token",
@@ -1317,7 +1267,7 @@
             "title": "Status"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "upload_id",
@@ -1449,7 +1399,7 @@
             "description": "0-based indexes of the parts already verified, ascending."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "upload_id",
@@ -1511,7 +1461,7 @@
             "description": "When `failed`: the error code of the cause (e.g. checksum_mismatch)."
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "type": "object",
         "required": [
           "upload_id",

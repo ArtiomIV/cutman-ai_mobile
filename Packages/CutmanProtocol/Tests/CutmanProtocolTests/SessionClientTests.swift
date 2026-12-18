@@ -1,0 +1,172 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import CutmanProtocol
+
+/// A fake regia with sessions: each `POST /session` (with a valid signature)
+/// issues a new token, `token-1`, `token-2`…; `/me` answers what `meReply`
+/// says for the token it receives.
+private final class SessionRegia: @unchecked Sendable {
+    // @unchecked: every mutable field is touched only under `lock`.
+    private let lock = NSLock()
+    private var issued = 0
+    private var meRule: @Sendable (String) -> (Int, String) = { _ in (200, "me_assigned") }
+    let paired = SoftwareDeviceKey()
+
+    static func token(_ n: Int) -> String {
+        let base = "token-\(n)-"
+        return base + String(repeating: "x", count: 43 - base.count)
+    }
+
+    func setMeRule(_ rule: @escaping @Sendable (String) -> (Int, String)) {
+        lock.withLock { meRule = rule }
+    }
+
+    var sessionsIssued: Int { lock.withLock { issued } }
+
+    func handle(_ request: RecordedRequest) -> Result<StubReply, URLError> {
+        switch request.path {
+        case "/m/v1/session/challenge":
+            return .fixture("challenge")
+        case "/m/v1/session":
+            guard let body = request.body,
+                let sent = try? ProtocolJSON.makeDecoder().decode(SessionRequest.self, from: body),
+                let der = Data(base64Encoded: sent.signature),
+                let signature = try? P256.Signing.ECDSASignature(derRepresentation: der),
+                let message = try? SessionMessage.build(
+                    nonceBase64: "H7tKgLjXY7vhGONeCsVlLynttRnQyKzqDoW0ahO6DWI=", deviceID: sent.deviceID),
+                let key = try? P256.Signing.PublicKey(derRepresentation: paired.publicKeyDER),
+                key.isValidSignature(signature, for: message)
+            else { return .fixture("error_signature_invalid", status: 401) }
+            let n = lock.withLock {
+                issued += 1
+                return issued
+            }
+            return .json(#"{"session_token":"\#(Self.token(n))","expires_at":"2026-12-20T12:00:00Z"}"#, status: 200)
+        case "/m/v1/me":
+            let bearer = String((request.header("Authorization") ?? "").dropFirst("Bearer ".count))
+            let (status, fixture) = lock.withLock { meRule }(bearer)
+            return .fixture(fixture, status: status)
+        default:
+            return .fixture("error_not_found", status: 404)
+        }
+    }
+}
+
+@Suite("SessionClient: one silent re-auth, never a loop")
+struct SessionClientTests {
+    static let deviceID = "nZD7qyLolFzSogA0227i5w"
+
+    private func make(store: (any SecretStore)? = nil) -> (SessionRegia, StubServer, SessionClient) {
+        let regia = SessionRegia()
+        let (server, api) = StubServer.make { regia.handle($0) }
+        return (regia, server, SessionClient(api: api, deviceID: Self.deviceID, key: regia.paired, store: store))
+    }
+
+    private func paths(_ server: StubServer) -> [String] {
+        server.recorded.map { $0.path.replacingOccurrences(of: "/m/v1", with: "") }
+    }
+
+    @Test("the first call opens a session, the next ones reuse it")
+    func opensOnce() async throws {
+        let store = InMemorySecretStore()
+        let (_, server, client) = make(store: store)
+        _ = try await client.me()
+        _ = try await client.me()
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+        #expect(server.recorded[2].header("Authorization") == "Bearer \(SessionRegia.token(1))")
+        #expect(try store.string(for: SessionClient.tokenStorageKey) == SessionRegia.token(1))
+    }
+
+    @Test(
+        "token_invalid or session_expired: one new session, one retry",
+        arguments: [(401, "error_token_invalid"), (401, "error_session_expired")])
+    func reauthenticatesOnce(status: Int, fixture: String) async throws {
+        let (regia, server, client) = make()
+        regia.setMeRule { token in token == SessionRegia.token(1) ? (status, fixture) : (200, "me_assigned") }
+        let me = try await client.me()
+        #expect(me.label == "CAM2")
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/session/challenge", "/session", "/me"])
+        #expect(server.recorded.last?.header("Authorization") == "Bearer \(SessionRegia.token(2))")
+        #expect(await client.sessionOpenings == 2)
+    }
+
+    @Test("a second refusal is returned, not retried again")
+    func neverLoops() async throws {
+        let (regia, server, client) = make()
+        regia.setMeRule { _ in (401, "error_session_expired") }
+        await #expect(
+            throws: MobileAPIError.api(
+                APIError(
+                    httpStatus: 401, code: .sessionExpired,
+                    message: "La sessione è scaduta: l'app ne apre una nuova da sola."))
+        ) { try await client.me() }
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/session/challenge", "/session", "/me"])
+        #expect(regia.sessionsIssued == 2)
+    }
+
+    @Test("a stored token is used first, and replaced when refused")
+    func storedToken() async throws {
+        let store = InMemorySecretStore()
+        try store.set("stale-token-from-yesterday-xxxxxxxxxxxxxxxx", for: SessionClient.tokenStorageKey)
+        let (regia, server, client) = make(store: store)
+        regia.setMeRule { token in token.hasPrefix("stale") ? (401, "error_token_invalid") : (200, "me_assigned") }
+        _ = try await client.me()
+        #expect(paths(server) == ["/me", "/session/challenge", "/session", "/me"])
+        #expect(try store.string(for: SessionClient.tokenStorageKey) == SessionRegia.token(1))
+    }
+
+    @Test(
+        "device revoked or unknown: no retry, the session is forgotten",
+        arguments: [(401, "error_device_revoked"), (401, "error_device_unknown")])
+    func deviceGone(status: Int, fixture: String) async throws {
+        let store = InMemorySecretStore()
+        let (regia, server, client) = make(store: store)
+        regia.setMeRule { _ in (status, fixture) }
+        do throws(MobileAPIError) {
+            _ = try await client.me()
+            Issue.record("expected an error")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .deviceRevoked || api.code == .deviceUnknown)
+        }
+        #expect(paths(server) == ["/session/challenge", "/session", "/me"])
+        #expect(try store.data(for: SessionClient.tokenStorageKey) == nil)
+    }
+
+    @Test("a failing session opening is returned, not retried")
+    func openingFails() async throws {
+        let regia = SessionRegia()
+        let (server, api) = StubServer.make { regia.handle($0) }
+        // Not the paired key: POST /session answers signature_invalid.
+        let client = SessionClient(api: api, deviceID: Self.deviceID, key: SoftwareDeviceKey())
+        await #expect(throws: MobileAPIError.self) { try await client.me() }
+        #expect(paths(server) == ["/session/challenge", "/session"])
+    }
+
+    @Test("calls refused together share one new session")
+    func sharedReauth() async throws {
+        let (regia, _, client) = make()
+        _ = try await client.me()  // session 1
+        regia.setMeRule { token in token == SessionRegia.token(1) ? (401, "error_token_invalid") : (200, "me_assigned") }
+        async let a = client.me()
+        async let b = client.me()
+        async let c = client.me()
+        _ = try await (a, b, c)
+        #expect(regia.sessionsIssued == 2)
+    }
+
+    @Test("other errors are returned as they are, the session kept")
+    func otherErrors() async throws {
+        let (regia, server, client) = make()
+        regia.setMeRule { _ in (500, "error_internal_error") }
+        await #expect(throws: MobileAPIError.self) { try await client.me() }
+        regia.setMeRule { _ in (200, "me_assigned") }
+        _ = try await client.me()
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+    }
+}

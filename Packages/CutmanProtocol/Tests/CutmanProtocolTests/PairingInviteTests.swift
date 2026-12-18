@@ -9,12 +9,11 @@ struct PairingInviteTests {
     static let code = "MvTGRHnB3KENZUU3IDGY9w"
 
     /// Built by the server's `cutman.mobile.qr.pairing_uri` (cutman-ai
-    /// 61d6e26), byte for byte.
+    /// 263b997), byte for byte.
     static let serverURIs = [
         "cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=\(spki)&code=\(code)&name=Regia%20CutManAI",
         "cutman://pair?v=1&host=192.168.1.10&port=8711&spki=\(spki)&code=\(code)&name=Regia%20%26%20Co.%20%C3%A8%2B1",
-        "cutman://pair?v=1&host=fe80%3A%3A1&port=9000&spki=\(spki)&code=\(code)&name=Regia",
-        "cutman://pair?v=1&host=fe80%3A%3A1%25en0&host=2001%3Adb8%3A%3A10&port=8711&spki=\(spki)&code=\(code)&name=Regia%20%F0%9F%A5%8A%20Martellago",
+        "cutman://pair?v=1&host=2001%3Adb8%3A%3A10&host=192.168.1.10&port=9000&spki=\(spki)&code=\(code)&name=Regia%20%F0%9F%A5%8A%20Martellago",
     ]
 
     /// The documented URI with one query value replaced (or removed with nil).
@@ -56,23 +55,33 @@ struct PairingInviteTests {
         #expect(try PairingInvite(uri: Self.uri(["name": "a+b"])).name == "a+b")
     }
 
-    @Test("IPv6 hosts, with and without a zone, and another port")
+    @Test("IPv6 hosts and another port, in the QR's order")
     func ipv6() throws {
-        let plain = try PairingInvite(uri: Self.serverURIs[2])
-        #expect(plain.hosts == ["fe80::1"])
-        #expect(plain.port == 9000)
-        #expect(plain.endpoints.first?.baseURL.absoluteString == "https://[fe80::1]:9000/m/v1")
-
-        let zoned = try PairingInvite(uri: Self.serverURIs[3])
-        #expect(zoned.hosts == ["fe80::1%en0", "2001:db8::10"])
-        #expect(zoned.name == "Regia 🥊 Martellago")
+        let invite = try PairingInvite(uri: Self.serverURIs[2])
+        #expect(invite.hosts == ["2001:db8::10", "192.168.1.10"])
+        #expect(invite.port == 9000)
+        #expect(invite.name == "Regia 🥊 Martellago")
         #expect(
-            zoned.endpoints.map(\.baseURL.absoluteString) == [
-                "https://[fe80::1%25en0]:8711/m/v1", "https://[2001:db8::10]:8711/m/v1",
+            invite.endpoints.map(\.baseURL.absoluteString) == [
+                "https://[2001:db8::10]:9000/m/v1", "https://192.168.1.10:9000/m/v1",
             ])
         // IPv6 is normalized to its canonical text.
         let long = try PairingInvite(uri: Self.uri(["host": "2001%3A0DB8%3A0000%3A0000%3A0000%3A0000%3A0000%3A0010"]))
         #expect(long.hosts == ["2001:db8::10"])
+    }
+
+    @Test(
+        "link-local IPv6 and zones are refused (the server never sends them)",
+        arguments: ["fe80%3A%3A1", "fe80%3A%3A1%25en0", "FEBF%3A%3A1", "fe80%3A%3A1%2512", "2001%3Adb8%3A%3A10%25en0"])
+    func linkLocal(host: String) {
+        #expect(throws: PairingInviteError.invalidHost) { try PairingInvite(uri: Self.uri(["host": host])) }
+    }
+
+    @Test("the edge of fe80::/10")
+    func linkLocalEdge() throws {
+        // fec0:: is outside fe80::/10 (deprecated site-local, but not link-local).
+        #expect(try PairingInvite(uri: Self.uri(["host": "fec0%3A%3A1"])).hosts == ["fec0::1"])
+        #expect(try PairingInvite(uri: Self.uri(["host": "fe7f%3A%3A1"])).hosts == ["fe7f::1"])
     }
 
     @Test("a host name is accepted and lower-cased")
@@ -126,7 +135,7 @@ struct PairingInviteTests {
         arguments: [
             "192.168.1.300", "192.168.01.1", "1.2.3", "1.2.3.4.5", "1.2.3.4%3A80", "regia.local%2Fevil",
             "user%40192.168.1.10", "%5B%3A%3A1%5D", "-bad.host", "bad-.host", "a..b", "a%00b", "a%20b",
-            "%C3%A8.local", "fe80%3A%3A1%25", "fe80%3A%3A1%25en%2F0", "1%3A2%3A3", "", "0x7f.1",
+            "%C3%A8.local", "2001%3Adb8%3A%3A1%25", "1%3A2%3A3", "", "0x7f.1",
             String(repeating: "a", count: 64) + ".local",
         ])
     func invalidHost(host: String) {

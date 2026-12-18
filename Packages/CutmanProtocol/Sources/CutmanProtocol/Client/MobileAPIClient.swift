@@ -97,7 +97,11 @@ public final class MobileAPIClient: Sendable {
         try await send(.openSession, body: request, as: SessionOut.self).value
     }
 
-    /// Challenge, signature, session: the whole of PROTOCOL.md § 5.
+    /// Challenge, signature, session: the whole of PROTOCOL.md § 5. Always a
+    /// fresh challenge, signed at once: a device has at most 4 outstanding
+    /// (the latest is the one to sign) and each is spent by `POST /session`
+    /// whatever the answer. No retry here; `SessionClient` decides when to
+    /// open a new session.
     public func openSession(deviceID: String, key: any DeviceKey) async throws(MobileAPIError) -> SessionOut {
         let challenge = try await challenge(deviceID: deviceID)
         let signature: String
