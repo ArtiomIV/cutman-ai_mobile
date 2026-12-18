@@ -30,6 +30,18 @@ struct SettingsScreen: View {
             if model.record != nil {
                 Button("Scollega questo telefono") { model.isConfirmingUnpair = true }
                     .buttonStyle(.danger)
+                    // On the button: iOS 26 shows the dialog as a popover from it.
+                    .confirmationDialog(
+                        "Scollegare questo telefono?", isPresented: $model.isConfirmingUnpair,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Scollega", role: .destructive) {
+                            Task { await model.unpair() }
+                        }
+                        Button("Annulla", role: .cancel) {}
+                    } message: {
+                        Text(unpairMessage)
+                    }
                     .padding(.top, 8)
             } else {
                 Text("Nessuna regia collegata.")
@@ -41,16 +53,6 @@ struct SettingsScreen: View {
                 .foregroundStyle(Palette.dim)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
-        }
-        .confirmationDialog(
-            "Scollegare questo telefono?", isPresented: $model.isConfirmingUnpair, titleVisibility: .visible
-        ) {
-            Button("Scollega", role: .destructive) {
-                Task { await model.unpair() }
-            }
-            Button("Annulla", role: .cancel) {}
-        } message: {
-            Text(unpairMessage)
         }
     }
 

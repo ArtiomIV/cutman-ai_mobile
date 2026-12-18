@@ -170,6 +170,22 @@ public struct TransferRow: Sendable, Hashable, Identifiable {
     public let actions: [TransferAction]
     /// The row's border is the role's colour (stopped rows stand out).
     public let highlighted: Bool
+    /// The buttons under the row: only when the row waits for a decision
+    /// (stopped, or waiting for its evening). An ordinary row has none (N5);
+    /// its «Togli» is the small control beside the name (`quietRemove`).
+    public var buttons: [TransferAction] {
+        needsDecision ? actions : []
+    }
+
+    /// «Togli» as a small control beside the name.
+    public var quietRemove: Bool {
+        !needsDecision && actions.contains(.remove)
+    }
+
+    private var needsDecision: Bool {
+        highlighted || actions.contains { $0 != .remove }
+    }
+
     /// The whole row for VoiceOver.
     public var accessibilityText: String {
         var parts = [name, statusText]

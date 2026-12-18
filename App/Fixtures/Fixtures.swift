@@ -132,7 +132,6 @@
                 model.openScanner()
                 model.scannerMessage = "Questo non è un QR di CutManAI"
             case .videosNotice: model.libraryNotice = .needsFullAccess
-            case .confirmUnpair: model.isConfirmingUnpair = true
             case .eveningMode: model.isEveningMode = true
             default: break
             }
@@ -140,6 +139,11 @@
             Task { @MainActor in
                 try? await fixture.seed(FixtureSeeder(store: store))
                 await model.reloadItems()
+                if fixture == .confirmUnpair {
+                    // After the screen is laid out: the dialog anchors to its button.
+                    try? await Task.sleep(for: .milliseconds(800))
+                    model.isConfirmingUnpair = true
+                }
             }
             return model
         }

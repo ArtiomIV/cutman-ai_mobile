@@ -153,6 +153,26 @@ struct TransferPresenterTests {
         #expect(TransferPresenter.row(item).advice?.hasPrefix("La regia è in manutenzione.") == true)
     }
 
+    @Test("buttons only on rows that wait for a decision; elsewhere «Togli» stays small")
+    func buttons() async throws {
+        let seeds = try Seeds()
+        for item in [
+            try await seeds.toPrepare(), try await seeds.queued(), try await seeds.sending(confirmed: 3),
+            try await seeds.delivered(),
+        ] {
+            let row = TransferPresenter.row(item)
+            #expect(row.buttons.isEmpty && row.quietRemove, "\(row.statusText)")
+        }
+        let verifying = TransferPresenter.row(try await seeds.verifying())
+        #expect(verifying.buttons.isEmpty && !verifying.quietRemove)
+        let waiting = TransferPresenter.row(try await seeds.stopped(.eventChanged, eventID: "ev-18"))
+        #expect(waiting.buttons == [.resendHere, .remove] && !waiting.quietRemove)
+        for reason in StopReason.allCases where reason != .eventChanged {
+            let row = TransferPresenter.row(try await seeds.stopped(reason))
+            #expect(row.buttons == row.actions && row.buttons.contains(.remove) && !row.quietRemove, "\(reason)")
+        }
+    }
+
     @Test("action titles")
     func actions() {
         #expect(TransferAction.allCases.map(\.title) == ["Riprova", "Manda in questa serata", "Togli"])
