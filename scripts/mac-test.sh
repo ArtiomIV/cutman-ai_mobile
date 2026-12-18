@@ -631,13 +631,15 @@ fixtures_absent() {
     release="$products/Release-iphoneos/CutmanMobile.app"
     debug="$products/Debug-iphonesimulator/CutmanMobile.app"
     [ -d "$release" ] || { echo "missing: $release"; return 1; }
-    hits="$(find "$release" -type f -print0 | xargs -0 grep -a -l -e cutmanFixture -e FixtureSeeder 2>/dev/null || true)"
+    # The fixtures' own type name: present only if their code is compiled in
+    # (the launch-argument string could legitimately appear elsewhere).
+    hits="$(find "$release" -type f -print0 | xargs -0 grep -a -l -e FixtureSeeder 2>/dev/null || true)"
     if [ -n "$hits" ]; then
         echo "fixtures in the Release app: $hits"
         return 1
     fi
     echo "clean: $release"
-    if find "$debug" -path "$debug/PlugIns" -prune -o -type f -print0 | xargs -0 grep -a -q -e cutmanFixture 2>/dev/null; then
+    if find "$debug" -path "$debug/PlugIns" -prune -o -type f -print0 | xargs -0 grep -a -q -e FixtureSeeder 2>/dev/null; then
         echo "control: found in the Debug app"
     else
         echo "control failed: not found in $debug"
