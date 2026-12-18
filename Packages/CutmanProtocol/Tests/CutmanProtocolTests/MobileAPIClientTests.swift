@@ -325,6 +325,7 @@ struct MobileAPIClientTests {
         #expect(!configuration.httpShouldSetCookies)
         #expect(configuration.urlCredentialStorage == nil)
         #expect(configuration.tlsMinimumSupportedProtocolVersion == .TLSv12)
+        #expect(configuration.httpMaximumConnectionsPerHost == 2, "far below the regia's 16 per address")
     }
 
     @Test("a pinned client points at the endpoint's base URL")

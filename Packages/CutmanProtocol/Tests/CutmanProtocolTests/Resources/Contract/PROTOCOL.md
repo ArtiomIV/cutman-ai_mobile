@@ -26,13 +26,28 @@ until the server task T16.8 lands.
   regia regenerated its identity: the phone must scan a new QR.
 - Wi-Fi only, never cellular.
 - **Connections.** HTTP/1.1, keep-alive welcome. The server closes a
-  connection that does not deliver a whole request head (request line
-  and headers) within **20 seconds** of opening or of its previous
-  answer, and an idle connection after **10 seconds**: just reconnect.
-  With more than **64** connections open, a new one is answered
-  `503 server_busy` and closed: retry after a few seconds. WebSocket and
-  other protocol upgrades are not offered (the request is served as
-  plain HTTP).
+  connection whose TLS handshake is not done within **10 seconds** of
+  connecting, one that does not deliver a whole request head (request
+  line and headers) within **20 seconds** of the handshake or of its
+  previous answer, and an idle connection after **10 seconds**: just
+  reconnect. When it closes, it waits at most **5 seconds** for the TLS
+  goodbye (`close_notify`).
+- **Answers before the body.** An answer the server gives before it
+  read the request's whole body (an error on a part, `PUT
+  /uploads/{id}/parts/{n}`, for instance) carries `Connection: close`,
+  and the connection is closed after it: the rest of the body is not
+  read. The app may then see the connection end while it is still
+  sending: read the answer if one arrived, otherwise treat it as a
+  network error and retry (§ 10). Send the next request on a new
+  connection.
+- **How many.** Connections count from the moment they are accepted,
+  before TLS. With **64** open, a new one is answered `503 server_busy`
+  and closed: retry after a few seconds. With **80** open, or **16** open
+  from the same IP address, a new connection is closed at once, before
+  the TLS handshake (the app sees a connection error: retry after a few
+  seconds, and do not keep more than a few connections open at once).
+  WebSocket and other protocol upgrades are not offered (the request is
+  served as plain HTTP).
 - First call on every connection attempt: `GET /health`. If it does not
   answer `service == "cutman"` with `1` in `protocol_versions`, this is not
   a regia the app can talk to.
@@ -41,7 +56,8 @@ until the server task T16.8 lands.
 
 | What | Encoding |
 |---|---|
-| ids (`device_id`, `pairing_id`, `challenge_id`, `upload_id`), the QR `code` | 128 random bits, base64url, no padding: 22 characters |
+| ids (`device_id`, `pairing_id`, `upload_id`), the QR `code` | 128 random bits, base64url, no padding: 22 characters |
+| `challenge_id` | 16 bytes, base64url, no padding: 22 characters; opaque (§ 5), send it back as it came |
 | tokens (`session_token`, `upload_token`), the QR `spki` | 256 bits, base64url, no padding: 43 characters |
 | `public_key`, `nonce`, `signature` | standard base64 **with** padding |
 | `sha256`, `X-Part-SHA256` | lowercase hex, 64 characters |
@@ -132,14 +148,16 @@ a new device and pairs again.
 ## 5. Session
 
 1. `POST /session/challenge` with `{device_id}` returns `{challenge_id, nonce, expires_at}`.
-   The nonce is 32 random bytes. A challenge is valid for **60 seconds** and **once**.
-   Sign it and send it **at once**, always the latest one you received.
-   The server keeps every challenge until it is used or expires; only
-   when it holds too many (about a thousand: a flood on the network) does
-   it drop some, chosen among those of whoever asks the most, so a
-   phone's latest challenge survives a flood from other addresses. If the
-   answer is `challenge_expired` anyway, ask for a new challenge and try
-   again (it is always safe, § 10).
+   The nonce is 32 bytes that look random (the server derives them; do
+   not assume anything else about them). A challenge is valid for
+   **60 seconds** and **once**. Sign it and send it **at once**, always the
+   latest one you received. The `challenge_id` is opaque (22 characters,
+   § 2): send it back as it came.
+   The server stores nothing for a challenge it hands out: every one you
+   got stays valid until it is used or expires, whatever anyone else on
+   the network asks for in your name. A restart of the regia invalidates
+   them all: the answer is then `challenge_expired`; ask for a new
+   challenge and try again (it is always safe, § 10).
 2. Sign these exact bytes:
 
    ```
@@ -155,9 +173,10 @@ a new device and pairs again.
    `{session_token, expires_at}`. The session lasts at most **16 hours**.
    The server stores only the token's sha256. A device holds at most **4**
    sessions: opening a fifth ends its oldest (that token then answers
-   `401 token_invalid`), so keep using the latest one. The challenge is spent by
-   this call **whatever the answer**: after `signature_invalid`, ask for a
-   new one.
+   `401 token_invalid`), so keep using the latest one. Only a session
+   that opens spends the challenge: a `signature_invalid` answer leaves it
+   as it was (so a stranger's wrong signature cannot spend yours). Still,
+   after `signature_invalid` the key does not match: see the table below.
 4. A session also ends when the regia **closes or changes the evening**:
    it belongs to the evening open when it was made. The next call answers
    `401 token_invalid` or `401 session_expired`: open a new session
@@ -209,12 +228,18 @@ time it would have expired; after that it is just unknown
   opening a session and every time it wants to know whether it was added
   (every 5 to 10 seconds while it waits is plenty).
 - `assigned: true`: the phone is in the open evening, and `label` is its
-  label there (e.g. `CAM2`, 1 to 32 printable characters, unique in the
-  evening whatever its case or Unicode compatibility form: `ＣＡＭ１` is
-  the same label as `CAM1`). It becomes the prefix of the delivered files'
-  names, so it is never a Windows device name (`CON`, `NUL`, `COM1`...),
-  never starts or ends with a dot and has none of `< > : " / \ | ? *`
-  nor invisible characters. The regia can change the label or take the
+  label there (e.g. `CAM2`, 1 to 32 characters, unique in the evening
+  whatever its case or Unicode compatibility form: `ＣＡＭ１` is the same
+  label as `CAM1`). It becomes the prefix of the delivered files' names,
+  so it is made only of letters (Unicode categories Lu, Ll, Lt, Lo: not
+  the modifier letters Lm), digits (N*), combining marks (Mn, Mc) after
+  a letter or a digit, and the space, `-`, `_` and `.`; it never starts
+  with `-` or `.`, never ends with `.`, holds no invisible letter
+  (Hangul fillers, the Braille blank, variation selectors...) nor a mark
+  drawing a slash or a bar over a letter (U+0334 to U+0338...), and is
+  never a Windows device name (`CON`, `NUL`, `COM1`...); the same holds
+  for its NFKC form. No emoji, no other sign (`$ # ( ) ' + ~ %`...). An
+  app may show it as it is. The regia can change the label or take the
   phone out of the evening at any time: `/me` always gives the current
   state.
 - The assignment belongs to the **evening**: in another evening the phone
@@ -359,7 +384,7 @@ Every non-2xx answer has this body:
 | 401 | `device_unknown` | No such `device_id` (or the server forgot the phone: no session opened for 180 days). |
 | 401 | `token_invalid` | Missing, malformed or unknown bearer token. |
 | 401 | `signature_invalid` | The challenge signature does not verify with the paired key. |
-| 401 | `challenge_expired` | Challenge older than 60 s, already used, or unknown. |
+| 401 | `challenge_expired` | Challenge older than 60 s, already used, unknown, made for another device, or made before the regia restarted. |
 | 403 | `not_assigned` | The phone is not in the open evening (upload). |
 | 403 | `pairing_closed` | No pairing window open on the regia (none, closed, or older than 2 minutes). |
 | 403 | `pairing_invalid` | Wrong or already used QR code. |
@@ -380,7 +405,7 @@ Every non-2xx answer has this body:
 | 422 | `validation_error` | Malformed request: bad JSON, unknown key, wrong type, string limits, path or header format. |
 | 500 | `internal_error` | A bug on the regia. Retry later. |
 | 501 | `not_implemented` | The route exists but this server does not implement it yet. |
-| 503 | `server_busy` | More than 64 connections open on the regia. Retry after a few seconds. |
+| 503 | `server_busy` | 64 or more connections open on the regia (§ 1). Retry after a few seconds. |
 | 507 | `disk_full` | Not enough space on the regia's disk. |
 
 ## 10. Retrying safely

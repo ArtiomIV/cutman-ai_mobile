@@ -33,13 +33,23 @@ public actor ForegroundPartTransport: PartTransport {
     /// A transport pinned to `pin` (the QR's `spki`), Wi-Fi only.
     public init(endpoint: MobileEndpoint, pin: String) {
         let delegate = PinnedSessionDelegate(evaluator: PinnedTrustEvaluator(expectedPin: pin))
+        self.baseURL = endpoint.baseURL
+        self.session = URLSession(
+            configuration: Self.makeSessionConfiguration(), delegate: delegate, delegateQueue: nil)
+        self.pinDelegate = delegate
+    }
+
+    /// The API's configuration (Wi-Fi only, no cache…) with the parts' own
+    /// timeouts and at most 4 connections at once: the regia closes a 17th
+    /// connection from one address before TLS (PROTOCOL.md § 1), and the
+    /// API calls hold a few more.
+    static func makeSessionConfiguration() -> URLSessionConfiguration {
         let configuration = MobileAPIClient.makeSessionConfiguration()
         // A 64 MiB part on a busy Wi-Fi: minutes, not the 60 s of the API calls.
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 30 * 60
-        self.baseURL = endpoint.baseURL
-        self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        self.pinDelegate = delegate
+        configuration.httpMaximumConnectionsPerHost = 4
+        return configuration
     }
 
     /// NOT pinned: internal, for the tests (a `URLProtocol` stub).
@@ -106,6 +116,11 @@ public actor ForegroundPartTransport: PartTransport {
         return request
     }
 
+    /// One part's request. An answer the regia gives before reading the
+    /// whole body (an error) comes with `Connection: close` and the
+    /// connection ends (PROTOCOL.md § 1): when URLSession hands the answer
+    /// over it is read and acted on; when the connection just ends, it is a
+    /// network error and the queue sends the part again.
     private func send(_ part: PartUpload, token: Secret) async -> Result<PartReceived, PartFailure> {
         guard let request = makeRequest(part, token: token) else { return .failure(.fileUnreadable) }
         let size = (try? FileManager.default.attributesOfItem(atPath: part.fileURL.path)[.size] as? Int64) ?? nil

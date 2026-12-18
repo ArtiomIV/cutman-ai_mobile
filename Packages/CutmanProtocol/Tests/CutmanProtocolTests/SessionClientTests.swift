@@ -244,6 +244,22 @@ struct SessionClientTests {
         #expect(paths(otherServer) == ["/session/challenge", "/session", "/session/challenge", "/session"])
     }
 
+    @Test("the challenge_id is opaque: sent back exactly as it came")
+    func opaqueChallengeID() async throws {
+        let (regia, server, client) = make()
+        let odd = "op.aque~ID/not-22+chars=="
+        regia.queue(
+            "/session/challenge",
+            [
+                .json(
+                    #"{"challenge_id":"\#(odd)","nonce":"H7tKgLjXY7vhGONeCsVlLynttRnQyKzqDoW0ahO6DWI=","expires_at":"2026-12-20T12:00:00Z"}"#,
+                    status: 200)
+            ])
+        _ = try await client.me()
+        let body = try #require(server.recorded.first { $0.path == "/m/v1/session" }?.body)
+        #expect(try ProtocolJSON.makeDecoder().decode(SessionRequest.self, from: body).challengeID == odd)
+    }
+
     @Test("other errors are returned as they are, the session kept")
     func otherErrors() async throws {
         let (regia, server, client) = make()

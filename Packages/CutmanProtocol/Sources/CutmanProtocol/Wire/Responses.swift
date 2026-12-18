@@ -127,8 +127,10 @@ public struct PairingStatusOut: Codable, Sendable, Equatable {
 
 /// `POST /session/challenge`: the nonce to sign, valid 60 seconds, once.
 public struct ChallengeOut: Codable, Sendable, Equatable {
+    /// Opaque (PROTOCOL.md § 2): never checked, sent back as it came.
     public var challengeID: String
-    /// 32 random bytes, standard base64 with padding.
+    /// 32 bytes that look random (the regia derives them), standard base64
+    /// with padding.
     public var nonce: String
     public var expiresAt: Date
 

@@ -68,6 +68,9 @@ public final class MobileAPIClient: Sendable {
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
+        // The regia closes a 17th connection from one address before TLS
+        // (PROTOCOL.md § 1); the API calls of one phone need very few.
+        configuration.httpMaximumConnectionsPerHost = 2
         return configuration
     }
 
@@ -99,9 +102,11 @@ public final class MobileAPIClient: Sendable {
     }
 
     /// Challenge, signature, session: the whole of PROTOCOL.md § 5. Always a
-    /// fresh challenge, signed and sent at once (the latest one received);
-    /// each is spent by `POST /session` whatever the answer. No retry here:
-    /// `SessionClient` asks again once on `challenge_expired`.
+    /// fresh challenge, signed and sent at once (the latest one received),
+    /// its `challenge_id` sent back exactly as it came (opaque). Only a
+    /// session that opens spends it; a restart of the regia invalidates it
+    /// (`challenge_expired`). No retry here: `SessionClient` asks again once
+    /// on `challenge_expired`.
     public func openSession(deviceID: String, key: any DeviceKey) async throws(MobileAPIError) -> SessionOut {
         let challenge = try await challenge(deviceID: deviceID)
         let signature: String

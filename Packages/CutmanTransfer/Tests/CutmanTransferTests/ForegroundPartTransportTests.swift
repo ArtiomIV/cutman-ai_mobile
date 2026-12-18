@@ -17,10 +17,17 @@ final class PartStubProtocol: URLProtocol, @unchecked Sendable {
     // @unchecked: the static tables are touched only under `lock`.
     nonisolated(unsafe) private static var replies: [String: (Int, Data, Double)] = [:]
     nonisolated(unsafe) private static var seen: [String: [Seen]] = [:]
+    nonisolated(unsafe) private static var failures: [String: URLError.Code] = [:]
     private static let lock = NSLock()
 
     static func register(host: String, status: Int, body: Data, delay: Double = 0) {
         lock.withLock { replies[host] = (status, body, delay) }
+    }
+
+    /// Every request to `host` ends with `code`, no answer (e.g. the regia
+    /// closed the connection while the body was still being sent).
+    static func register(host: String, failure code: URLError.Code) {
+        lock.withLock { failures[host] = code }
     }
 
     static func requests(host: String) -> [Seen] {
@@ -31,6 +38,10 @@ final class PartStubProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if let host = request.url?.host, let code = Self.lock.withLock({ Self.failures[host] }) {
+            client?.urlProtocol(self, didFailWithError: URLError(code))
+            return
+        }
         guard let url = request.url, let host = url.host,
             let reply = Self.lock.withLock({ Self.replies[host] })
         else {
@@ -217,6 +228,30 @@ struct ForegroundPartTransportTests {
         await transport.start([try part()], token: token)
         let event = try #require(await sink.waitForEvents(1).first)
         #expect(event.result == .failure(.api(ContractFixtures.error(.checksumMismatch))))
+    }
+
+    @Test("the connection dropped while the part was being sent, no answer: a network error (the queue resends)")
+    func droppedMidSend() async throws {
+        let host = "regia-dropped.test"
+        PartStubProtocol.register(host: host, failure: .networkConnectionLost)
+        let transport = transport(host: host)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        await transport.start([try part()], token: token)
+        let event = try #require(await sink.waitForEvents(1).first)
+        #expect(event.result == .failure(.transport(.networkConnectionLost)))
+        #expect(await transport.inFlight(uploadID: uploadID).isEmpty)
+    }
+
+    @Test("a phone keeps few connections to the regia (PROTOCOL.md § 1: 16 per address)")
+    func fewConnections() {
+        let configuration = ForegroundPartTransport.makeSessionConfiguration()
+        #expect(configuration.httpMaximumConnectionsPerHost == 4)
+        #expect(!configuration.allowsCellularAccess)
+        #expect(
+            configuration.httpMaximumConnectionsPerHost
+                + MobileAPIClient.makeSessionConfiguration().httpMaximumConnectionsPerHost <= 8,
+            "parts and API calls together stay at half the regia's limit per address")
     }
 
     @Test("a part file of the wrong length is never sent")
