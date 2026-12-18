@@ -1,0 +1,182 @@
+import CutmanInteropSupport
+import Foundation
+import Testing
+
+@testable import CutmanProtocol
+
+/// The app's protocol code against the REAL regia (cutman-ai's
+/// `scripts/mobile_dev_server.py`): real TLS with the server's self-signed
+/// key, the real pairing, session and `/me`. Opt-in: run by
+/// `scripts/mac-test.sh --interop`, skipped otherwise (the normal run stays
+/// hermetic). On macOS the device key is a software P-256 key.
+@Suite(
+    "Interop with the real regia (macOS)", .serialized, .timeLimit(.minutes(2)),
+    .enabled(if: RegiaHarness.isRequested, "set CUTMAN_INTEROP_HARNESS (scripts/mac-test.sh --interop)"))
+struct InteropTests {
+    let regia: RegiaHarness
+
+    init() throws {
+        regia = try RegiaHarness.fromEnvironment()
+    }
+
+    private func client(pin: String) throws -> MobileAPIClient {
+        let endpoint = try #require(MobileEndpoint(host: "127.0.0.1", port: regia.lanPort))
+        return MobileAPIClient(endpoint: endpoint, pin: pin)
+    }
+
+    @Test("GET /health through the pinned client: a compatible regia")
+    func health() async throws {
+        let health = try await client(pin: regia.spki).health()
+        #expect(health.isCompatibleRegia)
+        #expect(health.protocolVersions.contains(1))
+    }
+
+    @Test("pair, accept, session, /me: assigned to the evening with its label")
+    func pairSessionMe() async throws {
+        let key = SoftwareDeviceKey()
+        let label = RegiaHarness.uniqueLabel("MAC")
+        let phone = try await regia.pair(key: key, deviceName: "Interop macOS", label: label)
+        #expect(phone.invite.spkiPin == regia.spki)
+        #expect(phone.invite.hosts == regia.hosts)
+        #expect(phone.label == label, "the poll tells the phone its label")
+        #expect(phone.matchCode.count == 4 && phone.matchCode.allSatisfy(\.isNumber), "4 digits (PROTOCOL.md § 4)")
+
+        let store = InMemorySecretStore()
+        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key, store: store)
+        let me = try await session.me()
+        #expect(me.deviceID == phone.deviceID)
+        #expect(me.deviceName == "Interop macOS")
+        #expect(me.assigned)
+        #expect(me.label == label)
+        #expect(me.event?.eventID == regia.eventID)
+        #expect(await session.sessionOpenings == 1)
+        #expect(store.keys == [SessionClient.tokenStorageKey], "the session token is kept in the store")
+        // A second call reuses the session.
+        _ = try await session.me()
+        #expect(await session.sessionOpenings == 1)
+        #expect(try await regia.eveningLabels()[phone.deviceID] == label)
+    }
+
+    @Test("a wrong pin is refused before any request: the QR's code is not spent")
+    func wrongPin() async throws {
+        let invite = try PairingInvite(uri: try await regia.openPairingWindow())
+        let endpoint = try #require(invite.endpoints.first)
+        // The pin of another key (any 32 bytes): the regia's real key does not match.
+        let wrongPin = Data(repeating: 0xA5, count: 32).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        #expect(wrongPin != regia.spki)
+        let key = SoftwareDeviceKey()
+        let request = PairingRequest(
+            code: invite.code, deviceName: "Interop wrong pin", publicKey: key.publicKeyBase64, platform: .ios,
+            osVersion: "26.3", appVersion: "0.1.0")
+        await #expect(throws: MobileAPIError.serverIdentityMismatch) {
+            try await MobileAPIClient(endpoint: endpoint, pin: wrongPin).startPairing(request)
+        }
+        await #expect(throws: MobileAPIError.serverIdentityMismatch) {
+            try await MobileAPIClient(endpoint: endpoint, pin: wrongPin).health()
+        }
+        // Nothing reached the regia: the window's code is still unused...
+        let state = try await regia.pairingState()
+        #expect(state.windowOpen)
+        #expect(state.windowUsed == false)
+        // ...and the same code works with the right pin.
+        let started = try await MobileAPIClient(endpoint: endpoint, pin: regia.spki).startPairing(request)
+        #expect(started.status == .pending)
+        #expect(try await regia.pairingState().matchCode == started.matchCode)
+    }
+
+    @Test("an invalid stored session: ONE new session, the call retried once")
+    func invalidSessionReauth() async throws {
+        let key = SoftwareDeviceKey()
+        let phone = try await regia.pair(
+            key: key, deviceName: "Interop stale session", label: RegiaHarness.uniqueLabel("MAC"))
+        let store = InMemorySecretStore()
+        // A token of the right shape that the regia never issued (as after a
+        // restart of the regia, or a token from an older session).
+        let stale = String(repeating: "A", count: 43)
+        try store.set(stale, for: SessionClient.tokenStorageKey)
+        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key, store: store)
+
+        // The stale token alone is refused with token_invalid or session_expired.
+        do {
+            _ = try await phone.client.me(sessionToken: Secret(stale))
+            Issue.record("a token the regia never issued was accepted")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.httpStatus == 401)
+            #expect(api.code == .tokenInvalid || api.code == .sessionExpired)
+        }
+
+        let me = try await session.me()
+        #expect(me.deviceID == phone.deviceID)
+        #expect(await session.sessionOpenings == 1, "exactly one new session")
+        let saved = try #require(try store.string(for: SessionClient.tokenStorageKey))
+        #expect(saved != stale, "the new token replaced the stale one")
+    }
+
+    @Test("a phone the regia revoked: device_revoked, the session forgotten")
+    func revoked() async throws {
+        let key = SoftwareDeviceKey()
+        let phone = try await regia.pair(
+            key: key, deviceName: "Interop revoked", label: RegiaHarness.uniqueLabel("MAC"))
+        let store = InMemorySecretStore()
+        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key, store: store)
+        #expect(try await session.me().assigned)
+
+        try await regia.revoke(deviceID: phone.deviceID)
+
+        do {
+            _ = try await session.me()
+            Issue.record("a revoked phone still reads /me")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.httpStatus == 401)
+            #expect(api.code == .deviceRevoked)
+        }
+        #expect(store.keys.isEmpty, "the session token is forgotten")
+        // A new session is refused too (the challenge route checks the device).
+        do {
+            _ = try await phone.client.openSession(deviceID: phone.deviceID, key: key)
+            Issue.record("a revoked phone opened a session")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.code == .deviceRevoked)
+        }
+        #expect(try await regia.eveningLabels()[phone.deviceID] == nil, "out of the evening")
+    }
+
+    @Test("upload routes not built yet: 501 not_implemented, mapped as a server error")
+    func uploadsNotImplemented() async throws {
+        let key = SoftwareDeviceKey()
+        let phone = try await regia.pair(
+            key: key, deviceName: "Interop uploads", label: RegiaHarness.uniqueLabel("MAC"))
+        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key)
+        let size: Int64 = 20 * 1024 * 1024 + 7
+        let partSize: Int64 = 8 * 1024 * 1024
+        let create = UploadCreate(
+            eventID: regia.eventID, recordingID: "pk1-interop-recording", originalName: "IMG_0001.MOV", size: size,
+            sha256: String(repeating: "ab", count: 32), partSize: partSize, partCount: 3)
+        let uploadID = String(repeating: "u", count: 22)
+
+        func expectNotImplemented(_ call: () async throws(MobileAPIError) -> Void) async {
+            do {
+                try await call()
+                Issue.record("a stub route answered 2xx")
+            } catch {
+                guard case .api(let api) = error else {
+                    Issue.record("expected an API error, got \(error)")
+                    return
+                }
+                #expect(api.httpStatus == 501)
+                #expect(api.code == .notImplemented)
+                #expect(api.bodyWasErrorShape)
+                #expect(api.statusClass == .serverError)
+            }
+        }
+        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.openUpload(create) }
+        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.uploadStatus(uploadID: uploadID) }
+        await expectNotImplemented { () throws(MobileAPIError) in _ = try await session.cancelUpload(uploadID: uploadID) }
+        #expect(await session.sessionOpenings == 1, "a 501 is not a session problem")
+    }
+}

@@ -13,6 +13,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "CutmanTransfer", dependencies: ["CutmanProtocol"]),
-        .testTarget(name: "CutmanTransferTests", dependencies: ["CutmanTransfer"]),
+        .testTarget(
+            name: "CutmanTransferTests",
+            dependencies: [
+                "CutmanTransfer",
+                .product(name: "CutmanInteropSupport", package: "CutmanProtocol"),
+            ]),
     ]
 )

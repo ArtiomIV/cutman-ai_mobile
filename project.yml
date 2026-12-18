@@ -82,6 +82,11 @@ targets:
     platform: iOS
     sources:
       - path: CutmanMobileTests
+      # The interop tests' regia (tests only), compiled into this bundle: the
+      # bundle gets CutmanProtocol from the host app, so linking the package's
+      # CutmanInteropSupport product would put a second copy of it here.
+      - path: Packages/CutmanProtocol/Sources/CutmanInteropSupport/RegiaHarness.swift
+        group: CutmanMobileTests
     dependencies:
       - target: CutmanMobile
     settings:

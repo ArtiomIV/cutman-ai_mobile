@@ -6,6 +6,18 @@
 #                                       # but warnings of unchanged files are
 #                                       # not printed again, so the warning
 #                                       # check is only trustworthy when clean)
+#   scripts/mac-test.sh --interop       # the same run, plus the interop tests
+#                                       # against the REAL regia (see below)
+#
+# --interop: on the Mac, ~/dev/cutman-ai (a test copy of the server, nobody
+# edits it) is reset to origin/$CUTMAN_SERVER_BRANCH (default dev-mobile) and
+# its scripts/mobile_dev_server.py is started (the real app, a throwaway
+# evening, an in-memory keyring, loopback only). Its JSON line goes to the
+# tests as CUTMAN_INTEROP_HARNESS (to the simulator as
+# TEST_RUNNER_CUTMAN_INTEROP_HARNESS); the interop suites must then RUN and
+# pass, on macOS (swift test) and in the app on the simulator. The harness is
+# always stopped at the end (its stdin is closed), even on failure. Without
+# --interop those suites skip themselves and the run is hermetic.
 #
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree, so the
 #    commit that is tested is exactly the local HEAD);
@@ -32,6 +44,8 @@ local_env="$(git rev-parse --show-toplevel 2>/dev/null)/local.env"
 [ -f "$local_env" ] && . "$local_env"
 mac_host="${CUTMAN_MAC_HOST:-}"
 mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
+server_branch="${CUTMAN_SERVER_BRANCH:-dev-mobile}"
+[[ "$server_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "mac-test: bad CUTMAN_SERVER_BRANCH" >&2; exit 2; }
 # The runtime is "iOS 26.3 (26.3.1)": xcodebuild matches OS= against the full
 # version, so OS=26.3 finds no device.
 sim_destination="${CUTMAN_SIM_DESTINATION:-platform=iOS Simulator,name=iPhone 17,OS=26.3.1}"
@@ -42,9 +56,11 @@ die() {
 }
 
 build_mode="clean"
+interop="no"
 for arg in "$@"; do
     case "$arg" in
         --incremental) build_mode="incremental" ;;
+        --interop) interop="yes" ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "$0" | sed '$d'
             exit 0
@@ -69,18 +85,20 @@ sha="$(git rev-parse HEAD)"
 echo "mac-test: pushing $branch ($(git rev-parse --short HEAD)) to $mac_remote"
 git push --quiet "$mac_remote" "$branch"
 
-echo "mac-test: running on $mac_host ($build_mode build)"
+echo "mac-test: running on $mac_host ($build_mode build, interop: $interop)"
 # The remote script gets its inputs as positional arguments; they are plain
 # words (branch name checked above, hex sha, destination quoted with printf %q).
 set +e
 ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$mac_host" \
-    "bash -s -- $(printf '%q ' "$branch" "$sha" "$sim_destination" "$build_mode")" <<'REMOTE'
+    "bash -s -- $(printf '%q ' "$branch" "$sha" "$sim_destination" "$build_mode" "$interop" "$server_branch")" <<'REMOTE'
 set -uo pipefail
 
 branch="$1"
 sha="$2"
 sim_destination="$3"
 build_mode="$4"
+interop="$5"
+server_branch="$6"
 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 repo="$HOME/dev/cutman-ai_mobile"
@@ -88,6 +106,8 @@ xcodegen="$HOME/tools/xcodegen/xcodegen/bin/xcodegen"
 derived_data="$HOME/dev/DerivedData/cutman-ai_mobile"
 logs_root="$HOME/dev/logs/mac-test"
 lock="$HOME/dev/logs/mac-test.lock"
+server_repo="$HOME/dev/cutman-ai"
+uv="$HOME/.local/bin/uv"
 packages="CutmanProtocol CutmanTransfer CutmanLibrary"
 
 mkdir -p "$logs_root"
@@ -110,7 +130,32 @@ take_lock() {
     echo $$ >"$lock/pid"
 }
 take_lock || exit 75
-trap 'rm -rf "$lock"' EXIT
+
+# --- the interop harness (only with --interop) ---
+harness_pid=""
+harness_line=""
+harness_rc=""
+# Closes the harness's stdin (its documented stop), waits, kills as a last resort.
+stop_harness() {
+    [ -n "$harness_pid" ] || return 0
+    exec 7>&-
+    local waited=0
+    while kill -0 "$harness_pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if kill -0 "$harness_pid" 2>/dev/null; then
+        echo "mac-test: the harness did not stop in 30 s, killing it"
+        pkill -TERM -P "$harness_pid" 2>/dev/null
+        kill -TERM "$harness_pid" 2>/dev/null
+        harness_rc=124
+    else
+        wait "$harness_pid" 2>/dev/null
+        harness_rc=${harness_rc:-$?}
+    fi
+    harness_pid=""
+}
+trap 'stop_harness; rm -rf "$lock"' EXIT
 
 # Rule of the project: one xcodebuild at a time on this Mac (8 GB).
 if pgrep -x xcodebuild >/dev/null; then
@@ -145,7 +190,9 @@ step() {
     shift 2
     local start=$SECONDS
     echo "==> $name"
-    "$@" >"$log" 2>&1
+    # fd 7 (the harness's stdin, with --interop) is not handed down: a
+    # process left behind by a step must not keep the harness alive.
+    "$@" >"$log" 2>&1 7>&-
     step_rc=$?
     step_seconds=$((SECONDS - start))
     if [ "$step_rc" -ne 0 ]; then
@@ -193,6 +240,47 @@ if [ "$step_rc" -ne 0 ]; then
 fi
 cd "$repo"
 
+# --- interop: the real regia, started once for the whole run ---
+start_harness() {
+    git -C "$server_repo" fetch --quiet origin || return 1
+    git -C "$server_repo" reset --quiet --hard "origin/$server_branch" || return 1
+    echo "server at $(git -C "$server_repo" log --oneline -1)"
+    local fifo="$run_dir/harness.stdin"
+    rm -f "$fifo"
+    mkfifo "$fifo" || return 1
+    # The harness stops when its stdin closes: fd 7 holds the fifo open.
+    (cd "$server_repo" && exec "$uv" run --quiet python scripts/mobile_dev_server.py \
+        <"$fifo" >"$run_dir/harness.json" 2>"$run_dir/harness.log") &
+    harness_pid=$!
+    exec 7>"$fifo"
+    local waited=0
+    while [ ! -s "$run_dir/harness.json" ] && [ "$waited" -lt 300 ]; do
+        kill -0 "$harness_pid" 2>/dev/null || { echo "the harness exited:"; tail -20 "$run_dir/harness.log"; return 1; }
+        sleep 1
+        waited=$((waited + 1))
+    done
+    harness_line="$(head -n 1 "$run_dir/harness.json")"
+    [ -n "$harness_line" ] || { echo "no JSON line after 300 s"; tail -20 "$run_dir/harness.log"; return 1; }
+    # Loopback only, in-memory keyring: anything else is not the harness we expect.
+    printf '%s' "$harness_line" | grep -q '"main_url": "http://127.0.0.1:' || { echo "main_url is not loopback"; return 1; }
+    printf '%s' "$harness_line" | grep -q '"keyring": "memory"' || { echo "keyring is not the in-memory one"; return 1; }
+    echo "harness: $harness_line"
+}
+if [ "$interop" = "yes" ]; then
+    # Called directly, not through `step`: `step` closes fd 7 for what it runs.
+    echo "==> interop harness"
+    harness_start=$SECONDS
+    start_harness >"$run_dir/harness-start.log" 2>&1
+    harness_start_rc=$?
+    [ "$harness_start_rc" -eq 0 ] || tail -n 40 "$run_dir/harness-start.log"
+    record "interop harness" "$harness_start_rc" "$((SECONDS - harness_start))" \
+        "$(git -C "$server_repo" log --oneline -1 2>/dev/null | cut -c1-60)"
+    if [ "$harness_start_rc" -ne 0 ]; then
+        printf '\n%s' "$summary"
+        exit 1
+    fi
+fi
+
 # --- clean build: no cached objects, so every warning is printed again ---
 if [ "$build_mode" = "clean" ]; then
     rm -rf "$derived_data"
@@ -217,7 +305,8 @@ fi
 # --- 3. package tests on the Mac host ---
 for package in $packages; do
     log="$run_dir/swift-test-$package.log"
-    step "swift test $package" "$log" swift test --package-path "Packages/$package"
+    step "swift test $package" "$log" env CUTMAN_INTEROP_HARNESS="$harness_line" \
+        swift test --package-path "Packages/$package"
     counts="$(grep -E 'Test run with [0-9]+ tests?' "$log" | tail -n 1 | sed -E 's/^.*(Test run with [0-9]+ tests?).*(passed|failed).*$/\1 \2/')"
     record "swift test $package" "$step_rc" "$step_seconds" "${counts:-no test count found}"
 done
@@ -300,6 +389,7 @@ record "simulator photo library" "$step_rc" "$step_seconds" "$(grep -cE ':[0-9]+
 result_bundle="$run_dir/test.xcresult"
 step "xcodebuild test (simulator)" "$run_dir/xcodebuild-test.log" \
     env TEST_RUNNER_CUTMAN_PHOTO_FIXTURES="$photo_fixtures" \
+    TEST_RUNNER_CUTMAN_INTEROP_HARNESS="$harness_line" \
     xcodebuild test \
     -project CutmanMobile.xcodeproj \
     -scheme CutmanMobile \
@@ -339,6 +429,28 @@ if grep -q '✔ Suite "PhotoKit library on the simulator" passed' "$run_dir/xcod
     record "PhotoKit suite ran" 0 0 "passed on the simulator"
 else
     record "PhotoKit suite ran" 1 0 "not run or not passed (see xcodebuild-test.log)"
+fi
+
+# --- interop: every interop suite must have RUN and passed, then the harness stops cleanly ---
+if [ "$interop" = "yes" ]; then
+    for check in \
+        "swift-test-CutmanProtocol.log|Interop with the real regia (macOS)" \
+        "swift-test-CutmanTransfer.log|Interop: the queue against the real regia (macOS)" \
+        "xcodebuild-test.log|Interop with the real regia (iOS, in the app)"; do
+        log="${check%%|*}"
+        suite="${check#*|}"
+        if grep -q "Suite \"$suite\" passed" "$run_dir/$log"; then
+            record "interop: ${suite:0:40}" 0 0 "passed"
+        else
+            record "interop: ${suite:0:40}" 1 0 "not run or not passed ($log)"
+        fi
+    done
+    stop_harness
+    if [ "$harness_rc" = "0" ]; then
+        record "interop harness stopped" 0 0 "exit 0 (stdin closed)"
+    else
+        record "interop harness stopped" 1 0 "exit ${harness_rc:-?} (harness.log)"
+    fi
 fi
 
 # --- 6. build for a real device, signing disabled ---
