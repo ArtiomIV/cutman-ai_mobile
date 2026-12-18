@@ -74,9 +74,14 @@ anche per i test dell'app vera.
 - Tutto in una cartella per prova (`P1a`, `P2b`…), zippata, a noi.
 
 Nel registro dell'app contano: `challenge_bg` (sfida TLS arrivata all'app, con lo stato dell'app in quel
-momento), `bg_events_launch` (iOS ha svegliato o riavviato l'app per la sessione), un `launch` con un codice
-nuovo (l'app è ripartita), `part_ok` / `part_failed` (con codice d'errore e motivo dell'annullamento),
+momento), `bg_events_launch` (iOS ha svegliato o riavviato l'app per la sessione), `resumed_after_gap` (l'app
+è rimasta ferma, cioè sospesa, per N secondi ed è stata appena risvegliata), un `launch` con un codice nuovo
+(l'app è ripartita), `part_ok` / `part_failed` (con codice d'errore e motivo dell'annullamento),
 `waiting_connectivity`, `resume_plan` («Riprendi»: quanti pezzi mancano e quanti si rimandano).
+
+Mentre prepara i pezzi (scritta «Preparazione»: circa un minuto per 2 GB) l'app tiene lo schermo acceso:
+finché non compaiono gli `enqueued` / `task_sending` non c'è ancora niente in coda, e bloccare lo schermo
+in quel momento sospende solo la preparazione.
 
 ## 2. Le prove
 
@@ -99,9 +104,10 @@ all'app di controllare l'impronta anche mentre l'app è sospesa. Pezzi da **16 M
 
 - **Da raccogliere**: registro, `events.csv` del server, testo del terminale, screenshot della scheda Invio
   dopo la riapertura.
-- **Riuscita**: tutti i pezzi arrivano senza riaprire l'app. Nel registro ci sono `challenge_bg … ok` con lo
-  stato `background`, o con un `launch` nuovo seguito da `bg_events_launch`, per i pezzi partiti dopo il
-  blocco. In P1c deve esserci un `launch` nuovo che non hai fatto tu.
+- **Riuscita**: tutti i pezzi arrivano senza riaprire l'app. Nel registro ci sono `resumed_after_gap` (prova
+  che l'app era sospesa) seguiti da `bg_events_launch` e da `challenge_bg … ok` con lo stato `background`,
+  oppure un `launch` nuovo seguito da `bg_events_launch`, per i pezzi partiti dopo il blocco. In P1c deve
+  esserci un `launch` nuovo che non hai fatto tu.
 - **Non riuscita**: dopo il blocco il server non riceve più `PART`, oppure mostra `TLS handshake failed`, e
   l'invio riprende solo riaprendo l'app. Allora vale il ripiego del § 9: installare il certificato sul
   telefono, oppure solo modalità serata.
@@ -111,9 +117,10 @@ all'app di controllare l'impronta anche mentre l'app è sospesa. Pezzi da **16 M
 Server normale (senza opzioni). Servono 2 GB liberi sul telefono. Fai ogni prova con pezzi da **16, 64 e
 128 MB**; per P2d basta 64 MB.
 
-1. **P2a, schermo bloccato**: «Genera e invia» (2 GB), blocca subito, aspetta che il server stampi
-   `COMPLETE`.
-2. **P2b, un'altra app davanti**: come P2a, con Safari o YouTube in primo piano.
+1. **P2a, schermo bloccato**: «Genera e invia» (2 GB). Aspetta la fine della preparazione (nel registro
+   `enqueued` e i primi `task_sending`), poi blocca lo schermo e aspetta che il server stampi `COMPLETE`.
+2. **P2b, un'altra app davanti**: come P2a (sempre dopo i primi `task_sending`), con Safari o YouTube in primo
+   piano.
 3. **P2c, Wi-Fi staccato e riattaccato**: a metà invio Impostazioni → Wi-Fi **spento** (il Centro di
    Controllo stacca soltanto) per 30 s, poi acceso. Non toccare l'app. Dopo 2 minuti: è ripartito da solo?
    Se no, «Riprendi».
@@ -139,7 +146,8 @@ Server sul Mac con `--throttle-mbps 2`, così i pezzi restano in coda a lungo. 1
 1. **P3a, indirizzo cambiato dall'app**: «Genera e invia» verso l'IP del Mac. A metà invio: Impostazioni →
    «Nuovo indirizzo» = il nome `.local` stampato dal server → «Cambia indirizzo e rimetti in coda». L'app
    annulla i pezzi in coda, chiede al server, al nuovo indirizzo, quelli mancanti e rimette in coda solo
-   quelli.
+   quelli. Se il nuovo indirizzo non risponde, i pezzi restano annullati e non riparte niente: rifai
+   «Cambia indirizzo e rimetti in coda» con l'IP.
 2. **P3b, l'IP della regia cambia davvero**: «Genera e invia», poi sul Mac cambia IP senza toccare l'app (Wi-Fi
    → Dettagli → TCP/IP → Configura IPv4 manualmente, un indirizzo libero della stessa rete; oppure passa il Mac
    su un'altra rete). Aspetta 2 minuti e annota cosa succede nel registro. Poi nell'app «Cambia indirizzo e
@@ -180,7 +188,7 @@ Windows**, senza opzioni, tutti sulla stessa Wi-Fi, quella della serata se possi
 
 1. **Riferimento**: un telefono da solo, 2 GB, pezzi da 64 MB. Annota i `MB/s` della riga `UPLOAD`.
 2. **Tre insieme**: su tutti e tre «Genera e invia» (2 GB) entro pochi secondi. La preparazione dura circa
-   un minuto, poi gli invii si sovrappongono.
+   un minuto (schermo acceso), poi gli invii si sovrappongono: il riepilogo del server dice quanto.
 3. Durante l'invio apri CutManAI sul PC (`run.bat`) e usa la pagina della regia: resta fluida? Screenshot del
    Task Manager (CPU, disco, rete).
 
@@ -206,8 +214,10 @@ Windows**, senza opzioni, tutti sulla stessa Wi-Fi, quella della serata se possi
    video sul telefono (screenshot affiancati).
 
 - **Da raccogliere**: uscita di `ffprobe`, i due sha256, registro, screenshot del confronto dei colori.
-- **Riuscita del trasferimento**: `pix_fmt` a 10 bit (`yuv420p10le`), `color_transfer` HLG (`arib-std-b67`),
-  `color_primaries` `bt2020`, i dati Dolby Vision presenti, sha256 identico alla copia AirDrop.
+- **Riuscita del trasferimento** (il criterio è `ffprobe`): `pix_fmt` a 10 bit (`yuv420p10le`),
+  `color_transfer` HLG (`arib-std-b67`), `color_primaries` `bt2020`, i dati Dolby Vision presenti, e nel
+  registro `original resource`. Lo sha256 uguale alla copia AirDrop è una conferma in più. Se è diverso non
+  conta come fallimento: AirDrop può mandare una versione diversa dell'originale.
 - **Colori del reel**: se sono slavati o sbagliati, la regola resta «HDR spento» (ARCHITETTURA § 8) finché il
   render non converte i colori.
 

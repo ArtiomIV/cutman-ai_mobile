@@ -31,11 +31,16 @@ What it does:
   the TLS handshake inside that thread (a slow phone never blocks the others):
     GET  /health              -> {"ok": true, ...}
     POST /u                   {name, size, part_size, part_count, sha256} -> {id}
-    PUT  /u/{id}/p/{n}        raw body, header X-Part-SHA256 (hex) -> part written
-                              at n * part_size, hash checked while streaming
+    PUT  /u/{id}/p/{n}        raw body, header X-Part-SHA256 (hex) -> the part is
+                              streamed into its own temporary file, hashed on the
+                              way, and renamed to <id>.pNNNNN if the hash matches
     GET  /u/{id}              -> received and missing parts, status
-  when the last part arrives the whole file is hashed in a thread and the
-  status becomes `complete` (file renamed to <id>_<name>) or `corrupt`;
+  when the last part arrives the parts are joined in order into <id>_<name>
+  while hashing (one pass, in a thread): status `complete` or `corrupt`.
+  One file per part, not one preallocated file: on Windows preallocating
+  2 GB with truncate() took 29 s (longer than the app's 15 s request
+  timeout), and the same part arriving on two connections at once (a
+  resend over a dying connection) simply writes two temporary files;
 - options for the tests: `--throttle-mbps X` caps each connection at X MB/s
   (a slow Wi-Fi, or time to send the app to the background), `--no-keepalive`
   closes the connection after every part, so every part needs a NEW TLS
@@ -347,15 +352,13 @@ class Upload:
         self.meta = meta
         self.directory = directory
         self.lock = threading.Lock()
-        self.writing: set[int] = set()
 
     @property
     def id(self) -> str:
         return str(self.meta["id"])
 
-    @property
-    def data_path(self) -> Path:
-        return self.directory / f"{self.id}.part"
+    def part_path(self, n: int) -> Path:
+        return self.directory / f"{self.id}.p{n:05d}"
 
     @property
     def final_path(self) -> Path:
@@ -440,8 +443,6 @@ class Store:
             "status": "receiving",
         }
         up = Upload(meta, self.directory)
-        with open(up.data_path, "wb") as f:
-            f.truncate(size)
         up.save()
         with self._lock:
             self.uploads[up.id] = up
@@ -455,16 +456,23 @@ class Store:
         threading.Thread(target=self._verify, args=(up,), daemon=True).start()
 
     def _verify(self, up: Upload) -> None:
+        """Joins the parts in order into the final file, hashing on the way."""
         start = time.monotonic()
         digest = hashlib.sha256()
-        with open(up.data_path, "rb") as f:
-            while block := f.read(8 * CHUNK):
-                digest.update(block)
+        joining = self.directory / f"{up.id}.joining"
+        with open(joining, "wb") as out:
+            for n in range(int(up.meta["part_count"])):
+                with open(up.part_path(n), "rb") as f:
+                    while block := f.read(8 * CHUNK):
+                        digest.update(block)
+                        out.write(block)
         ok = digest.hexdigest() == up.meta["sha256"]
         with up.lock:
             up.meta["status"] = "complete" if ok else "corrupt"
             if ok:
-                os.replace(up.data_path, up.final_path)
+                os.replace(joining, up.final_path)
+                for n in range(int(up.meta["part_count"])):
+                    up.part_path(n).unlink(missing_ok=True)
             up.save()
         m = up.meta
         span = ((m["last_part_ms"] or 0) - (m["first_part_ms"] or 0)) / 1000
@@ -474,13 +482,13 @@ class Store:
             f"UPLOAD {up.id} {'COMPLETE, sha256 OK' if ok else 'CORRUPT: sha256 differs'}: "
             f"{m['name']} {m['size'] / 1e6:.1f} MB, {m['part_count']} parts, "
             f"{span:.1f} s from first to last part = {rate:.2f} MB/s "
-            f"(hash checked in {time.monotonic() - start:.1f} s)",
+            f"(joined and hashed in {time.monotonic() - start:.1f} s)",
             client=m["client"],
             upload=up.id,
             bytes=m["size"],
             duration_s=f"{span:.3f}",
             mbps=f"{rate:.3f}",
-            detail=str(up.final_path if ok else up.data_path),
+            detail=str(up.final_path if ok else joining),
         )
         for line in self.stats.summary_lines():
             self.log.say(line)
@@ -639,14 +647,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         with up.lock:
             duplicate = n in up.meta["received"]
-            busy = not duplicate and n in up.writing
-            if not duplicate and not busy:
-                up.writing.add(n)
-        if busy:
-            # Another connection is writing this part right now: answering
-            # 200 would let the phone delete a part that may still fail.
-            self.refuse(409, f"part {n} is being received on another connection", length)
-            return
         self.receive_part(up, n, length, want, duplicate)
 
     def receive_part(self, up: Upload, n: int, length: int, want: str, duplicate: bool) -> None:
@@ -659,11 +659,12 @@ class Handler(BaseHTTPRequestHandler):
         digest = hashlib.sha256()
         got = 0
         ok = False
+        # Each attempt has its own temporary file: two connections sending the
+        # same part never write into each other.
+        tmp = self.server.store.directory / f"{up.id}.p{n:05d}.{conn}.tmp"
         try:
-            handle = None if duplicate else open(up.data_path, "r+b")
+            handle = None if duplicate else open(tmp, "wb")
             try:
-                if handle is not None:
-                    handle.seek(n * int(up.meta["part_size"]))
                 throttle = self.server.throttle_bps
                 while got < length:
                     block = self.rfile.read(min(CHUNK if not throttle else 256 * 1024, length - got))
@@ -683,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, TimeoutError) as exc:
             secs = time.monotonic() - t0
             stats.part_ended(client, start_ms, now_ms(), got, ok=False)
-            self.release(up, n, duplicate)
+            tmp.unlink(missing_ok=True)
             self.server.log.event(
                 "part_aborted",
                 f"{client} PART {up.id}/{n} ABORTED after {got / 1e6:.1f}/{length / 1e6:.1f} MB "
@@ -703,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
         rate = got / secs / 1e6
         if got < length:
             stats.part_ended(client, start_ms, end_ms, got, ok=False)
-            self.release(up, n, duplicate)
+            tmp.unlink(missing_ok=True)
             self.server.log.event(
                 "part_aborted",
                 f"{client} PART {up.id}/{n} ABORTED: connection closed after "
@@ -720,7 +721,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if digest.hexdigest() != want:
             stats.part_ended(client, start_ms, end_ms, got, ok=False)
-            self.release(up, n, duplicate)
+            tmp.unlink(missing_ok=True)
             self.server.log.event(
                 "part_bad_hash",
                 f"{client} PART {up.id}/{n} BAD HASH ({got / 1e6:.1f} MB)",
@@ -736,13 +737,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(422, {"error": "part sha256 mismatch", "part": n})
             return
         ok = True
-        stats.part_ended(client, start_ms, end_ms, got, ok=not duplicate)
         complete_now = False
         with up.lock:
-            if not duplicate:
-                up.writing.discard(n)
-                if n not in up.meta["received"]:
-                    up.meta["received"].append(n)
+            if not duplicate and n in up.meta["received"]:
+                duplicate = True  # the same part finished first on another connection
+            if duplicate:
+                tmp.unlink(missing_ok=True)
+            else:
+                os.replace(tmp, up.part_path(n))
+                up.meta["received"].append(n)
                 meta = up.meta
                 meta["first_part_ms"] = (
                     start_ms if meta["first_part_ms"] is None else min(meta["first_part_ms"], start_ms)
@@ -754,6 +757,7 @@ class Handler(BaseHTTPRequestHandler):
                 up.save()
             received = len(up.meta["received"])
             status = up.meta["status"]
+        stats.part_ended(client, start_ms, end_ms, got, ok=not duplicate)
         self.server.log.event(
             "part_duplicate" if duplicate else "part_ok",
             f"{client} PART {up.id}/{n}{' (duplicate, not written)' if duplicate else ''} "
@@ -775,12 +779,6 @@ class Handler(BaseHTTPRequestHandler):
         )
         if complete_now:
             self.server.store.verify_async(up)
-
-    @staticmethod
-    def release(up: Upload, n: int, duplicate: bool) -> None:
-        if not duplicate:
-            with up.lock:
-                up.writing.discard(n)
 
 
 class SpikeServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -1013,11 +1011,6 @@ def selftest() -> int:
                 return code
 
             check("bad part hash -> 422", put(client, 0, parts[0], "f" * 64) == 422)
-            with server.store.get(uid).lock:  # type: ignore[union-attr]
-                server.store.get(uid).writing.add(1)  # type: ignore[union-attr]
-            check("a part being written elsewhere -> 409", put(client, 1, parts[1]) == 409)
-            with server.store.get(uid).lock:  # type: ignore[union-attr]
-                server.store.get(uid).writing.discard(1)  # type: ignore[union-attr]
             check("wrong part length -> 400", put(client, 1, parts[1][:-1]) == 400)
             check("part out of range -> 404", put(client, count, b"x") == 404)
 
@@ -1033,6 +1026,23 @@ def selftest() -> int:
                 str(body),
             )
             check("a duplicate part is accepted and not rewritten", put(client, first[0], parts[first[0]]) == 200)
+
+            same = rest.pop()  # the same part on two connections at once
+            codes: list[int] = []
+
+            def same_part() -> None:
+                c = PinnedClient(port, pin)
+                try:
+                    codes.append(put(c, same, parts[same]))
+                finally:
+                    c.close()
+
+            pair = [threading.Thread(target=same_part) for _ in range(2)]
+            for t in pair:
+                t.start()
+            for t in pair:
+                t.join()
+            check("the same part on two connections at once: both 200", codes == [200, 200], str(codes))
 
             results: dict[int, int] = {}
 
@@ -1064,6 +1074,8 @@ def selftest() -> int:
                 len(files) == 1 and files[0].read_bytes() == data and ".." not in files[0].name,
                 str(files),
             )
+            leftovers = [f.name for f in out.iterdir() if f.suffix in (".tmp", ".joining") or ".p0" in f.name]
+            check("no part or temporary file left", leftovers == [], str(leftovers))
             client.close()
 
             with (out / "events.csv").open(encoding="utf-8") as f:
