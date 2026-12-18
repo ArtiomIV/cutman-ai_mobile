@@ -71,6 +71,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -86,6 +87,7 @@ CHUNK = 1024 * 1024
 SOCKET_TIMEOUT = 60.0  # seconds of silence before a connection is dropped
 MAX_PART = 256 * 1024 * 1024
 MAX_SIZE = 64 * 1024 * 1024 * 1024
+MAX_PARTS = 10_000  # bounds every per-upload list (missing/received) and the {n} route
 URL_SCHEME = "cutmanprova"
 
 
@@ -271,6 +273,15 @@ class Stats:
         self.first_ms: int | None = None
         self.last_ms: int | None = None
         self.total_bytes = 0
+        self.probe_ms: list[float] = []
+        self.probe_failures = 0
+
+    def probe(self, ms: float | None) -> None:
+        with self._lock:
+            if ms is None:
+                self.probe_failures += 1
+            else:
+                self.probe_ms.append(ms)
 
     def part_started(self, client: str) -> None:
         with self._lock:
@@ -332,12 +343,29 @@ class Stats:
                     f"  TOTAL: {self.total_bytes / 1e6:.1f} MB in {span:.1f} s = {rate:.2f} MB/s "
                     f"({len(self.clients)} clients)"
                 )
+            if self.probe_ms or self.probe_failures:
+                ordered = sorted(self.probe_ms)
+
+                def pct(q: float) -> float:
+                    return ordered[min(len(ordered) - 1, int(q * len(ordered)))] if ordered else 0.0
+
+                lines.append(
+                    f"  PROBE: {len(ordered)} answers, {self.probe_failures} failures; latency ms "
+                    f"p50 {pct(0.5):.0f}, p95 {pct(0.95):.0f}, max {ordered[-1] if ordered else 0:.0f}"
+                )
             return lines
 
 
 # --- uploads --------------------------------------------------------------------
 
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+def strict_int(value: Any, field: str) -> int:
+    """A JSON integer: not a bool, not a float (`Infinity` included), not a string."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field} must be an integer")
+    return value
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -407,23 +435,31 @@ class Store:
             try:
                 meta = json.loads(meta_file.read_text(encoding="utf-8"))
                 if ID_RE.match(str(meta.get("id", ""))):
-                    up = Upload(meta, directory)
-                    if up.meta["status"] == "verifying":  # interrupted by a restart
-                        up.meta["status"] = "receiving"
-                    self.uploads[up.id] = up
+                    self.uploads[str(meta["id"])] = Upload(meta, directory)
             except (OSError, ValueError):
                 continue
         if self.uploads:
             log.say(f"reloaded {len(self.uploads)} uploads from {directory}")
+        # A restart during the join (or with every part already in) would leave
+        # the upload stuck: nothing would ever trigger the join again.
+        for up in self.uploads.values():
+            if up.meta["status"] in ("receiving", "verifying") and not up.missing():
+                up.meta["status"] = "verifying"
+                log.event("upload_rejoin", f"UPLOAD {up.id}: all parts present, joining again", upload=up.id)
+                self.verify_async(up)
 
     def create(self, body: dict[str, Any], client: str) -> Upload:
-        name = str(body.get("name", ""))[:200]
-        size = int(body["size"])
-        part_size = int(body["part_size"])
-        part_count = int(body["part_count"])
+        # The name comes from the LAN: printable characters only (it is printed
+        # on the console and written to the CSV), at most 200.
+        name = "".join(ch for ch in str(body.get("name", "")) if ch.isprintable())[:200]
+        size = strict_int(body["size"], "size")
+        part_size = strict_int(body["part_size"], "part_size")
+        part_count = strict_int(body["part_count"], "part_count")
         sha = str(body["sha256"]).lower()
         if not (0 < size <= MAX_SIZE and 0 < part_size <= MAX_PART):
             raise ValueError("size or part_size out of range")
+        if not 0 < part_count <= MAX_PARTS:
+            raise ValueError(f"part_count must be 1..{MAX_PARTS}")
         if part_count != -(-size // part_size):
             raise ValueError(f"part_count must be ceil(size / part_size) = {-(-size // part_size)}")
         if not HEX64.match(sha):
@@ -456,6 +492,20 @@ class Store:
         threading.Thread(target=self._verify, args=(up,), daemon=True).start()
 
     def _verify(self, up: Upload) -> None:
+        try:
+            self._join(up)
+        except Exception as exc:  # noqa: BLE001 - any failure must be visible, not a stuck upload
+            with up.lock:
+                up.meta["status"] = "error"
+                up.save()
+            self.log.event(
+                "upload_error",
+                f"UPLOAD {up.id} ERROR while joining: {type(exc).__name__}: {exc}",
+                upload=up.id,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+
+    def _join(self, up: Upload) -> None:
         """Joins the parts in order into the final file, hashing on the way."""
         start = time.monotonic()
         digest = hashlib.sha256()
@@ -604,7 +654,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             up = self.server.store.create(body, self.client)
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             self.refuse(400, f"bad upload: {exc}")
             return
         m = up.meta
@@ -622,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:  # noqa: N802
         length = self.content_length()
-        m = re.fullmatch(r"/u/([0-9a-f]{16})/p/(\d{1,6})", self.path)
+        m = re.fullmatch(r"/u/([0-9a-f]{16})/p/(\d{1,4})", self.path)  # 0..9999 = MAX_PARTS
         if not m:
             self.refuse(404, "no such route", MAX_PART + 1 if length is None else length)
             return
@@ -866,6 +916,25 @@ class SpikeServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         self.log.event("server_error", None, client=str(client_address[0]), detail=repr(sys.exc_info()[1]))
 
 
+def run_probe(url: str, log: EventLog, stats: Stats, stop: threading.Event) -> None:
+    """Risk 5: GET `url` once a second and log the latency, so "is the regia
+    page still responsive" is a number (for example the CutManAI page's
+    `http://127.0.0.1:8000/api/queue`, polled like the page does). Plain
+    http only (checked in main): the regia page is http on loopback."""
+    while not stop.wait(1.0):
+        t0 = time.monotonic()
+        try:
+            with urllib.request.urlopen(url, timeout=10) as answer:  # noqa: S310
+                answer.read()
+                code = answer.status
+            ms = (time.monotonic() - t0) * 1000
+            stats.probe(ms)
+            log.event("probe", None, duration_s=f"{ms / 1000:.4f}", http=code, detail=url)
+        except (OSError, ValueError) as exc:
+            stats.probe(None)
+            log.event("probe_failed", None, detail=f"{url}: {type(exc).__name__}: {exc}")
+
+
 def make_context(cert: Path, key: Path) -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -992,6 +1061,10 @@ def selftest() -> int:
             check("POST /u opens an upload", status == 200 and "id" in body, str(body))
             uid = body.get("id", "")
 
+            def put_raw(c: PinnedClient, upload: str, n: int) -> int:
+                code, _ = c.request("PUT", f"/u/{upload}/p/{n}", b"x", {"X-Part-SHA256": "0" * 64})
+                return code
+
             status, _ = client.request(
                 "POST",
                 "/u",
@@ -1000,6 +1073,29 @@ def selftest() -> int:
                 ).encode(),
             )
             check("POST /u with a wrong part_count -> 400", status == 400)
+
+            def open_upload(body: dict[str, Any]) -> int:
+                code, _ = client.request("POST", "/u", json.dumps(body).encode())
+                return code
+
+            check(
+                f"POST /u with more than {MAX_PARTS} parts -> 400",
+                open_upload(
+                    {"name": "x", "size": MAX_PARTS + 1, "part_size": 1, "part_count": MAX_PARTS + 1, "sha256": "0" * 64}
+                )
+                == 400,
+            )
+            code_inf, _ = client.request(
+                "POST",
+                "/u",
+                b'{"name": "x", "size": Infinity, "part_size": 1048576, "part_count": 1, "sha256": "' + b"0" * 64 + b'"}',
+            )
+            check("POST /u with size Infinity -> 400", code_inf == 400)
+            check(
+                "POST /u with a string size -> 400",
+                open_upload({"name": "x", "size": "5", "part_size": 1, "part_count": 5, "sha256": "0" * 64}) == 400,
+            )
+            check("part number past the route bound -> 404", put_raw(client, uid, 10_000) == 404)
 
             def put(c: PinnedClient, n: int, payload: bytes, sha: str | None = None) -> int:
                 code, _ = c.request(
@@ -1076,6 +1172,41 @@ def selftest() -> int:
             )
             leftovers = [f.name for f in out.iterdir() if f.suffix in (".tmp", ".joining") or ".p0" in f.name]
             check("no part or temporary file left", leftovers == [], str(leftovers))
+
+            # a server restart with every part in but the join not done: the
+            # reload joins again instead of leaving the upload stuck
+            small = rng.randbytes(3000)
+            stuck = server.store.create(
+                {
+                    "name": "bell\x07\x1b[31mred.mov",
+                    "size": 3000,
+                    "part_size": 1000,
+                    "part_count": 3,
+                    "sha256": hashlib.sha256(small).hexdigest(),
+                },
+                "127.0.0.1",
+            )
+            check(
+                "control characters stripped from the name",
+                all(ch.isprintable() for ch in stuck.meta["name"]),
+                repr(stuck.meta["name"]),
+            )
+            for n in range(3):
+                stuck.part_path(n).write_bytes(small[n * 1000 : (n + 1) * 1000])
+            stuck.meta["received"] = [0, 1, 2]
+            stuck.meta["status"] = "verifying"
+            stuck.save()
+            reloaded = Store(out, log, _stats)
+            again = reloaded.get(stuck.id)
+            for _ in range(100):
+                if again is not None and again.meta["status"] != "verifying":
+                    break
+                time.sleep(0.05)
+            check(
+                "an upload stuck in the join is joined again on reload",
+                again is not None and again.meta["status"] == "complete" and again.final_path.exists(),
+                str(again.meta["status"] if again else None),
+            )
             client.close()
 
             with (out / "events.csv").open(encoding="utf-8") as f:
@@ -1106,6 +1237,11 @@ def main() -> int:
         "--throttle-mbps", type=float, default=0.0, help="cap every connection at this many MB/s (0 = no cap)"
     )
     parser.add_argument(
+        "--probe",
+        metavar="URL",
+        help="GET this URL every second and log its latency (risk 5: is the regia page still responsive?)",
+    )
+    parser.add_argument(
         "--no-keepalive",
         action="store_true",
         help="close the connection after every part: each part needs a new TLS handshake (risk 1)",
@@ -1115,6 +1251,8 @@ def main() -> int:
         return selftest()
     if args.dir is None:
         parser.error("--dir is required (where the received files and events.csv go)")
+    if args.probe is not None and not args.probe.startswith("http://"):
+        parser.error("--probe takes an http:// URL (the regia page, e.g. http://127.0.0.1:8000/api/queue)")
 
     server, pin, log, stats = start_server(args.dir.resolve(), args.port, args.bind)
     server.throttle_bps = args.throttle_mbps * 1e6
@@ -1139,6 +1277,10 @@ def main() -> int:
         log.say(f"  {URL_SCHEME}://{host}:{port}?pin={pin}")
     log.say("Ctrl+C stops the server and prints the per-client summary")
     log.say("=" * 72)
+    probe_stop = threading.Event()
+    if args.probe:
+        log.say(f"probe  : GET {args.probe} every second (latency in events.csv, summary at the end)")
+        threading.Thread(target=run_probe, args=(args.probe, log, stats, probe_stop), daemon=True).start()
     log.event(
         "server_start",
         None,
@@ -1150,6 +1292,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        probe_stop.set()
         server.server_close()
         for line in stats.summary_lines():
             log.say(line)

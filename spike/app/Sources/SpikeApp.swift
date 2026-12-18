@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 /// Launch arguments, for driving the app with `xcrun simctl launch` (no UI test):
 ///   --set-host H --set-port N --set-pin P --set-part-mb M   persist settings
+///   --part-kb K                                              this launch's automated sends only: parts of
+///                                                            K KiB (gallery: a small original in >= 3 parts)
 ///   --auto-test-connection                                   «Prova connessione»
 ///   --auto-synthetic-mb N                                    send a synthetic file of N MiB
 ///   --auto-send-latest-video                                 send the newest video of the library
@@ -122,6 +124,7 @@ enum Automation {
         if let port = value("--set-port").flatMap(Int.init) { Settings.port = port }
         if let pin = value("--set-pin") { Settings.pin = pin }
         if let part = value("--set-part-mb").flatMap(Int.init) { Settings.partMB = part }
+        let partSize = value("--part-kb").flatMap(Int.init).map { $0 * 1024 } ?? Settings.partMB * 1_048_576
         let synthetic = value("--auto-synthetic-mb").flatMap(Int64.init)
         let changeHost = value("--auto-change-host")
         let changePort = value("--auto-change-port").flatMap(Int.init)
@@ -170,7 +173,7 @@ enum Automation {
             }
             if let synthetic {
                 await Uploader.shared.send(
-                    .synthetic(bytes: synthetic * 1_048_576), partSize: Settings.partMB * 1_048_576)
+                    .synthetic(bytes: synthetic * 1_048_576), partSize: partSize)
             }
             if latestVideo {
                 let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -182,7 +185,7 @@ enum Automation {
                     return
                 }
                 await Uploader.shared.send(
-                    .asset(localIdentifier: asset.localIdentifier), partSize: Settings.partMB * 1_048_576)
+                    .asset(localIdentifier: asset.localIdentifier), partSize: partSize)
             }
         }
     }

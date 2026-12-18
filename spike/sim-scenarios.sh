@@ -9,8 +9,14 @@
 # (the default set), plus `remote`, which sends to a spike server running on
 # ANOTHER computer (for example the Windows regia) instead of the Mac:
 #
-#   SPIKE_REMOTE_HOST=192.168.1.8 SPIKE_REMOTE_PIN=<pin> [SPIKE_REMOTE_MB=2048] \
+#   SPIKE_REMOTE_HOST=<IP of the other computer> SPIKE_REMOTE_PIN=<pin> [SPIKE_REMOTE_MB=2048] \
 #       spike/sim-scenarios.sh remote
+#
+# The Mac: CUTMAN_MAC_HOST (ssh target, user@host) and CUTMAN_MAC_REMOTE (git
+# remote, default `mac`), from the environment or from the untracked
+# `local.env` at the repository root (shared with scripts/mac-test.sh):
+#
+#   CUTMAN_MAC_HOST="${CUTMAN_MAC_HOST:-<user>@<Mac IP>}"
 #
 # `gallery` needs the photo fixtures that scripts/mac-test.sh puts in the
 # simulator once; it grants the spike app photo access (its own TCC row).
@@ -30,11 +36,13 @@
 # real app's tests keep their photo fixtures in it).
 set -euo pipefail
 
-mac_host="${CUTMAN_MAC_HOST:-artiomlessioivanov@192.168.1.12}"
-mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
-
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
+# shellcheck source=/dev/null
+[ -f local.env ] && . ./local.env
+mac_host="${CUTMAN_MAC_HOST:-}"
+mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
+[ -n "$mac_host" ] || { echo "set CUTMAN_MAC_HOST (user@host of the Mac), or put it in local.env" >&2; exit 2; }
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "unsupported branch: $branch" >&2; exit 2; }
 if [ -n "$(git status --porcelain)" ]; then
@@ -219,11 +227,11 @@ for scenario in $scenarios; do
             --auto-set-pin "$wrong_pin" --auto-set-pin-after 9
         sleep 40
         cp "$(app_csv)" "$dir/app.csv"
-        refused_fg=$(agrep connection_test "$dir" | grep -c failed)
+        refused_fg=$(agrep challenge_fg "$dir" | grep -c 'refused: pin mismatch')
         refused_bg=$(agrep challenge_bg "$dir" | grep -c 'pin mismatch')
         failed=$(aev part_failed "$dir")
         tls_failed=$(sev tls_failed "$dir")
-        echo "  app: $(agrep connection_test "$dir" | head -1)"
+        echo "  app: $(agrep challenge_fg "$dir" | grep 'pin mismatch' | head -1)"
         agrep challenge_bg "$dir" | grep 'mismatch' | head -2 | sed 's/^/  app: /'
         agrep part_failed "$dir" | head -2 | sed 's/^/  app: /'
         # 3) right pin again + «Riprendi»: the missing parts go
@@ -232,7 +240,7 @@ for scenario in $scenarios; do
         wait_server upload_complete "$dir" 120; rc=$?
         sleep 3; collect "$dir" 6
         [ "$refused_fg" -ge 1 ] && [ "$refused_bg" -ge 1 ] && [ "$failed" -ge 1 ] && [ $rc -eq 0 ] && r=0 || r=1
-        verdict wrongpin $r "fg refused=$refused_fg, bg challenges refused=$refused_bg, parts failed=$failed, server TLS failures=$tls_failed, complete after Riprendi=$([ $rc -eq 0 ] && echo yes || echo no)"
+        verdict wrongpin $r "fg challenges refused for pin mismatch=$refused_fg, bg challenges refused=$refused_bg, parts failed=$failed, server TLS failures=$tls_failed, complete after Riprendi=$([ $rc -eq 0 ] && echo yes || echo no)"
         ;;
     background)
         start_server "$dir" --throttle-mbps 2 --no-keepalive || continue
@@ -244,11 +252,12 @@ for scenario in $scenarios; do
         wait_server upload_complete "$dir" 240; rc=$?
         sleep 2; collect "$dir" 6
         bg=$(agrep challenge_bg "$dir" | grep -c 'app background')
+        gap=$(awk -F, '$5 == "resumed_after_gap" && $4 == "background"' "$dir/app.csv" | wc -l | tr -d ' ')
         after=$(awk -F, -v t="$t_bg" '$3 == "part_ok" && $1 > t' "$dir/server/events.csv" | wc -l | tr -d ' ')
         echo "  app events while in background: $(awk -F, '$4 == "background"' "$dir/app.csv" | wc -l | tr -d ' '), launches: $(cut -d, -f3 "$dir/app.csv" | sort -u | grep -vc launch)"
         launch >/dev/null 2>&1   # back to the foreground
-        [ $rc -eq 0 ] && [ "$after" -ge 1 ] && r=0 || r=1
-        verdict background $r "parts received after backgrounding=$after, challenges answered with app in background=$bg, complete=$([ $rc -eq 0 ] && echo yes || echo no)"
+        [ $rc -eq 0 ] && [ "$after" -ge 1 ] && [ "$bg" -ge 1 ] && [ "$gap" -ge 1 ] && r=0 || r=1
+        verdict background $r "parts received after backgrounding=$after, challenges answered with app in background=$bg, suspensions seen in background (resumed_after_gap)=$gap, complete=$([ $rc -eq 0 ] && echo yes || echo no)"
         ;;
     kill)
         start_server "$dir" --throttle-mbps 2 --no-keepalive || continue
@@ -271,7 +280,8 @@ for scenario in $scenarios; do
             rc=0
         fi
         sleep 2; collect "$dir" 6
-        verdict kill $rc "after simctl terminate: parts kept arriving=$after, app relaunched by the system=$([ "$launches" -gt 1 ] && echo yes || echo no), complete without Riprendi=$([ $rc_bg -eq 0 ] && echo yes || echo no), complete in the end=$([ $rc -eq 0 ] && echo yes || echo no)"
+        [ $rc_bg -eq 0 ] && r=0 || r=1   # «Riprendi» needed = the system did not carry on alone
+        verdict kill $r "after simctl terminate: parts kept arriving=$after, app relaunched by the system=$([ "$launches" -gt 1 ] && echo yes || echo no), complete without Riprendi=$([ $rc_bg -eq 0 ] && echo yes || echo no), complete in the end=$([ $rc -eq 0 ] && echo yes || echo no)"
         ;;
     cancel)
         start_server "$dir" --throttle-mbps 2 || continue
@@ -323,7 +333,9 @@ for scenario in $scenarios; do
         start_server "$dir" || continue
         reset_app
         grant_photos_spike >"$dir/grant.log" 2>&1 || { verdict gallery 1 "photo access not granted"; continue; }
-        launch --set-host 127.0.0.1 --set-port $port --set-pin "$pin" --set-part-mb 16 --auto-send-latest-video
+        # 100 KiB parts: even the smallest fixture (~330 KB) spans >= 3 parts,
+        # so the PhotoKit stream crosses part boundaries
+        launch --set-host 127.0.0.1 --set-port $port --set-pin "$pin" --part-kb 100 --auto-send-latest-video
         wait_server upload_complete "$dir" 120; rc=$?
         sleep 2; collect "$dir" 4
         agrep prepared "$dir" | cut -c1-300 | sed 's/^/  app: /'
@@ -331,8 +343,9 @@ for scenario in $scenarios; do
         sha="$([ -n "$got" ] && shasum -a 256 "$dir/server/$got" | awk '{print $1}')"
         match="$(awk -F'\t' -v s="$sha" '$3 == s {print $1}' "$manifest")"
         original=$(agrep prepared "$dir" | grep -c 'original resource')
-        [ $rc -eq 0 ] && [ -n "$match" ] && [ "$original" -ge 1 ] && r=0 || r=1
-        verdict gallery $r "PhotoKit original: received ${got:-nothing}, sha256 equal to fixture ${match:-NONE}, path=$([ "$original" -ge 1 ] && echo 'original resource' || echo other)"
+        nparts=$(awk -F, '$3 == "upload_open"' "$dir/server/events.csv" | grep -oE 'part_count=[0-9]+' | head -1 | cut -d= -f2)
+        [ $rc -eq 0 ] && [ -n "$match" ] && [ "$original" -ge 1 ] && [ "${nparts:-0}" -ge 3 ] && r=0 || r=1
+        verdict gallery $r "PhotoKit original: received ${got:-nothing} in ${nparts:-0} parts, sha256 equal to fixture ${match:-NONE}, path=$([ "$original" -ge 1 ] && echo 'original resource' || echo other)"
         rm -f "$dir/server/$got"
         ;;
     remote)

@@ -20,12 +20,17 @@
 # Full logs, the .xcresult bundle and the exported screenshots stay on the Mac
 # under ~/dev/logs/mac-test/<run>/ (the summary prints the path).
 #
-# Environment overrides: CUTMAN_MAC_HOST (ssh target), CUTMAN_MAC_REMOTE (git
-# remote name), CUTMAN_SIM_DESTINATION (xcodebuild simulator destination,
+# Environment: CUTMAN_MAC_HOST (ssh target, user@host; required, from the
+# environment or from the untracked `local.env` at the repository root, e.g.
+# `CUTMAN_MAC_HOST="${CUTMAN_MAC_HOST:-<user>@<Mac IP>}"`), CUTMAN_MAC_REMOTE
+# (git remote name), CUTMAN_SIM_DESTINATION (xcodebuild simulator destination,
 # `platform=iOS Simulator,name=<device>,OS=<runtime version>`).
 set -euo pipefail
 
-mac_host="${CUTMAN_MAC_HOST:-artiomlessioivanov@192.168.1.12}"
+local_env="$(git rev-parse --show-toplevel 2>/dev/null)/local.env"
+# shellcheck source=/dev/null
+[ -f "$local_env" ] && . "$local_env"
+mac_host="${CUTMAN_MAC_HOST:-}"
 mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
 # The runtime is "iOS 26.3 (26.3.1)": xcodebuild matches OS= against the full
 # version, so OS=26.3 finds no device.
@@ -50,6 +55,7 @@ done
 
 repo_root="$(git rev-parse --show-toplevel)" || die "not inside a git repository"
 cd "$repo_root"
+[ -n "$mac_host" ] || die "set CUTMAN_MAC_HOST (user@host of the Mac), or put it in local.env"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [ "$branch" != "HEAD" ] || die "detached HEAD: check out a branch first"

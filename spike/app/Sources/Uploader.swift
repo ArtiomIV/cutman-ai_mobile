@@ -113,11 +113,6 @@ final class Uploader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var preparing: Preparing?
     private var counters = Counters()
     private var lastAlive: (count: Int, at: Date)?
-    /// 409 retries per part ("localId|part"): the server still holds a dying
-    /// connection for that part (seen after «Cambia indirizzo»).
-    private var busyRetries: [String: Int] = [:]
-    private static let busyRetryDelay: Duration = .seconds(3)
-    private static let busyRetryLimit = 5
 
     private let log = EventLog.shared
 
@@ -589,32 +584,6 @@ final class Uploader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         if allSentNow {
             log.log("all_parts_sent", upload: key.localId)
             Task { await self.verify(key.localId) }
-        }
-        if http == 409, !stale {
-            retryBusy(key)
-        }
-    }
-
-    /// 409 = the server is still receiving this part on another (dying)
-    /// connection: send it again a little later, a limited number of times.
-    private func retryBusy(_ key: TaskKey) {
-        let name = "\(key.localId)|\(key.part)"
-        let attempt: Int = lock.withLock {
-            let next = (busyRetries[name] ?? 0) + 1
-            busyRetries[name] = next
-            return next
-        }
-        guard attempt <= Self.busyRetryLimit else {
-            log.log("busy_retry_gave_up", upload: key.localId, part: key.part, result: "after \(attempt - 1) tries")
-            return
-        }
-        log.log("busy_retry", upload: key.localId, part: key.part, result: "try \(attempt) in 3 s")
-        Task {
-            try? await Task.sleep(for: Self.busyRetryDelay)
-            guard let job = self.lock.withLock({ self.jobs[key.localId] }), job.epoch == key.epoch,
-                !job.doneParts.contains(key.part)
-            else { return }
-            self.enqueue(job, parts: [key.part])
         }
     }
 

@@ -8,8 +8,13 @@
 1. **Il server di prova non ha autenticazione**: chiunque sia sulla stessa rete può mandargli file. Usarlo SOLO
    sulla rete di casa, sul vostro router o su un hotspot vostro, MAI su una rete pubblica o condivisa. Fermarlo
    con Ctrl+C a fine prova.
-2. **Hotspot di Windows (prova 4)**: accenderlo può staccare il PC dalla rete di casa. Cadono la sessione SSH
-   verso il Mac e la sessione di Claude su questo PC. Farla per ultima.
+2. **Hotspot (prova 4) e cambio di rete (P3b)**: accendere l'hotspot di Windows può staccare il PC dalla rete di
+   casa; la **Condivisione Internet del Mac** (P4b) porta il Wi-Fi del Mac sulla rete che crea lui, quindi il
+   Mac **esce dal Wi-Fi di casa**: cadono la sessione SSH verso il Mac, i test dell'app sul Mac e la sessione
+   di Claude su questo PC. La prova 4 si fa per ultima e, a fine prova, si spegne l'hotspot (il Mac torna da
+   solo sul Wi-Fi di casa). Ogni hotspot con **WPA2 o WPA3 e una password** non banale, mai aperto: il server
+   di prova non ha autenticazione (avvertenza 1). Mac: Condivisione Internet → «Opzioni Wi-Fi…» → Sicurezza
+   «WPA2/WPA3 Personale» + password. Windows: Hotspot mobile → Modifica → password, banda a scelta.
 3. **Avviare l'app dall'icona**, non con Run di Xcode: con il debugger attaccato iOS non sospende l'app e le
    prove in background non valgono. Dopo l'installazione: Stop in Xcode (⌘.), poi icona.
 4. **Prima di ogni prova**: «Prova connessione» con l'app in primo piano. La prima volta iOS chiede di
@@ -19,6 +24,8 @@
    «Consentire connessioni in entrata?»: Consenti.
 6. La build del Personal Team **scade dopo 7 giorni**: poi si reinstalla da Xcode.
 7. La regia su Windows può avere più IP: va bene quello `192.168.x.x` (il `172.x` è una scheda virtuale).
+8. **Spazio su disco**: ogni prova da 2 GB lascia 2 GB nella cartella `--dir` del server, e le prove sono
+   tante (circa 30 GB in tutto). A fine giornata: § 4 «Pulizia».
 
 ## 1. Preparazione
 
@@ -27,8 +34,14 @@
 Il certificato si crea al primo avvio in `spike/server/` (fuori da git) e resta lo stesso: il pin non cambia
 tra un avvio e l'altro. Su un altro computer il pin è diverso. Una cartella `--dir` nuova per ogni prova.
 
+Ogni prova dice su quale computer va il server; se non lo dice, sul **Mac**.
+
 - **Mac**: `cd ~/dev/cutman-ai_mobile && ~/.local/bin/uv run spike/server/spike_server.py --port 8711 --dir ~/dev/spike-out/P1a`
 - **Windows** (nel repo): `uv run spike\server\spike_server.py --port 8711 --dir C:\spike-out\P1a`
+- **Consigliato**: aggiungere `--bind <IP di rete del computer>` (per esempio `--bind 192.168.1.x`, l'IP che
+  il server stampa alla riga `IP`): il server ascolta solo su quella rete e non su tutte le schede (VPN,
+  schede virtuali). Senza `--bind` ascolta ovunque. Nella P3b va lasciato senza `--bind`, perché lì il
+  server deve rispondere su due indirizzi.
 - Opzioni di prova: `--no-keepalive` (ogni pezzo apre una connessione TLS nuova, quindi una sfida nuova
   dell'impronta) e `--throttle-mbps N` (ogni connessione al massimo N MB/s, per far durare l'invio).
 - Il server stampa pin, IP, nome `.local` e la riga `cutmanprova://IP:8711?pin=…`.
@@ -37,17 +50,24 @@ tra un avvio e l'altro. Su un altro computer il pin è diverso. Una cartella `--
 ### 1.2 Installare l'app sull'iPhone (Mac, Xcode 26.3)
 
 1. Terminale sul Mac: `cd ~/dev/cutman-ai_mobile && git pull --ff-only && cd spike/app && ~/tools/xcodegen/xcodegen/bin/xcodegen generate && open CutmanSpike.xcodeproj`
-2. Xcode → target **CutmanSpike** → Signing & Capabilities → Team: **il tuo Personal Team**. Bundle id
+2. **Account Apple in Xcode** (una volta sola): Xcode → Settings (⌘,) → **Accounts** → «+» → Apple Account →
+   il tuo Account Apple. Compare il «Personal Team» con il tuo nome. La password la scrivi tu, nella finestra
+   di Xcode.
+3. Xcode → target **CutmanSpike** → Signing & Capabilities → Team: **il tuo Personal Team**. Bundle id
    `com.artiomivanov.cutmanai.spike` (già impostato).
-3. iPhone collegato **col cavo** (la prima volta serve). Sull'iPhone: «Autorizza questo computer?» →
+   **Attenzione**: `xcodegen generate` ricrea il progetto e **cancella il Team scelto**, e anche
+   `spike/sim-scenarios.sh` (le prove sul simulatore, lanciate da Windows) lo rigenera sul Mac. Se il Team
+   sparisce (Xcode dice «Signing requires a development team»), si sceglie di nuovo qui. Durante le prove
+   sull'iPhone non vanno lanciate le prove sul simulatore.
+4. iPhone collegato **col cavo** (la prima volta serve). Sull'iPhone: «Autorizza questo computer?» →
    **Autorizza** + codice.
-4. **Modalità sviluppatore**: Impostazioni → Privacy e sicurezza → Modalità sviluppatore → attiva → riavvio
+5. **Modalità sviluppatore**: Impostazioni → Privacy e sicurezza → Modalità sviluppatore → attiva → riavvio
    → conferma. Compare solo dopo che l'iPhone è stato visto da Xcode almeno una volta.
-5. Xcode: destinazione = il tuo iPhone, ⌘R. La prima volta «Preparing iPhone for development» può durare
+6. Xcode: destinazione = il tuo iPhone, ⌘R. La prima volta «Preparing iPhone for development» può durare
    alcuni minuti.
-6. Sull'iPhone: Impostazioni → Generali → **VPN e gestione dispositivi** → «Apple Development: …» →
+7. Sull'iPhone: Impostazioni → Generali → **VPN e gestione dispositivi** → «Apple Development: …» →
    **Autorizza**. Poi di nuovo ⌘R.
-7. ⌘. in Xcode, poi apri «CutMan Prova» dall'icona.
+8. ⌘. in Xcode, poi apri «CutMan Prova» dall'icona.
 
 **Se Xcode 26.3 non installa su iOS 27** (per esempio «iOS 27.x is not supported by this version of Xcode»
 o il supporto del dispositivo che non si scarica): fai uno screenshot del messaggio e fermati. Il ripiego è
@@ -77,7 +97,10 @@ Nel registro dell'app contano: `challenge_bg` (sfida TLS arrivata all'app, con l
 momento), `bg_events_launch` (iOS ha svegliato o riavviato l'app per la sessione), `resumed_after_gap` (l'app
 è rimasta ferma, cioè sospesa, per N secondi ed è stata appena risvegliata), un `launch` con un codice nuovo
 (l'app è ripartita), `part_ok` / `part_failed` (con codice d'errore e motivo dell'annullamento),
-`waiting_connectivity`, `resume_plan` («Riprendi»: quanti pezzi mancano e quanti si rimandano).
+`resume_plan` («Riprendi»: quanti pezzi mancano e quanti si rimandano), `enqueued` (pezzi messi in coda, con
+l'indirizzo: `to <host>:<porta>`), `metrics` (per ogni pezzo: `remote=` è l'indirizzo davvero raggiunto).
+`waiting_connectivity` compare solo con l'app **in primo piano**: per la sessione in background iOS non lo
+manda mai (zero in tutte le prove sul simulatore), quindi la sua assenza non vuol dire niente.
 
 Mentre prepara i pezzi (scritta «Preparazione»: circa un minuto per 2 GB) l'app tiene lo schermo acceso:
 finché non compaiono gli `enqueued` / `task_sending` non c'è ancora niente in coda, e bloccare lo schermo
@@ -91,7 +114,7 @@ server; altrimenti «Verifica sul server» sull'invio. **Riuscita** vuol dire se
 
 ### Prova 1 — Certificato autofirmato con l'app sospesa (rischio 1)
 
-Server con `--no-keepalive --throttle-mbps 1`: ogni pezzo apre una connessione nuova, e iOS deve chiedere
+Server sul **Mac** con `--no-keepalive --throttle-mbps 1`: ogni pezzo apre una connessione nuova, e iOS deve chiedere
 all'app di controllare l'impronta anche mentre l'app è sospesa. Pezzi da **16 MB**, file sintetico da **1 GB**
 (64 pezzi, circa 3 minuti).
 
@@ -114,7 +137,7 @@ all'app di controllare l'impronta anche mentre l'app è sospesa. Pezzi da **16 M
 
 ### Prova 2 — File da 2 GB a pezzi (rischio 2)
 
-Server normale (senza opzioni). Servono 2 GB liberi sul telefono. Fai ogni prova con pezzi da **16, 64 e
+Server sul **Mac**, senza opzioni. Servono 2 GB liberi sul telefono. Fai ogni prova con pezzi da **16, 64 e
 128 MB**; per P2d basta 64 MB.
 
 1. **P2a, schermo bloccato**: «Genera e invia» (2 GB). Aspetta la fine della preparazione (nel registro
@@ -132,8 +155,11 @@ Server normale (senza opzioni). Servono 2 GB liberi sul telefono. Fai ogni prova
   `UPLOAD`). In P2c anche l'ora in cui hai spento e riacceso il Wi-Fi.
 - **Riuscita**:
   - P2a e P2b: completo, con il tempo annotato per ogni dimensione di pezzo.
-  - P2c: completo; annotare se è ripartito da solo (nel registro `waiting_connectivity` o `part_failed` con
-    il codice) o se è servito «Riprendi».
+  - P2c: completo; annotare se è ripartito da solo. **Ripartito da solo** = nel terminale del server
+    compaiono di nuovo righe `PART` dopo che il Wi-Fi è tornato (confrontare con l'ora annotata), e nel
+    registro dell'app **nessun** `resume_plan` (cioè non è stato premuto «Riprendi»). Eventuali `part_failed`
+    con il codice dicono quali pezzi sono caduti con il Wi-Fi. `waiting_connectivity` non serve qui: con
+    l'app in background iOS non lo manda (§ 1.4).
   - P2d: nel registro `part_failed` con «user force-quit the app»; `resume_plan` con «resend» uguale ai pezzi
     mancanti; nel server nessun pezzo accettato due volte; completo.
 - **Non riuscita**: un invio che non si completa nemmeno con «Riprendi», o un pezzo rifiutato
@@ -148,16 +174,25 @@ Server sul Mac con `--throttle-mbps 2`, così i pezzi restano in coda a lungo. 1
    annulla i pezzi in coda, chiede al server, al nuovo indirizzo, quelli mancanti e rimette in coda solo
    quelli. Se il nuovo indirizzo non risponde, i pezzi restano annullati e non riparte niente: rifai
    «Cambia indirizzo e rimetti in coda» con l'IP.
-2. **P3b, l'IP della regia cambia davvero**: «Genera e invia», poi sul Mac cambia IP senza toccare l'app (Wi-Fi
-   → Dettagli → TCP/IP → Configura IPv4 manualmente, un indirizzo libero della stessa rete; oppure passa il Mac
-   su un'altra rete). Aspetta 2 minuti e annota cosa succede nel registro. Poi nell'app «Cambia indirizzo e
-   rimetti in coda» con il nuovo IP. Alla fine rimetti il Mac com'era.
+2. **P3b, l'indirizzo vecchio sparisce davvero** (facoltativa): serve un computer con **due collegamenti
+   alla stessa rete**, cavo e Wi-Fi, quindi due IP; il server senza `--bind`. «Genera e invia» verso l'IP del
+   **Wi-Fi** di quel computer; a metà invio spegni il Wi-Fi del computer, senza toccare l'app: l'indirizzo
+   vecchio sparisce, il cavo tiene su tutto il resto. Aspetta 2 minuti e annota cosa succede nel registro. Poi
+   nell'app «Cambia indirizzo e rimetti in coda» con l'IP del **cavo**. Alla fine riaccendi il Wi-Fi.
+   **Non** cambiare a mano l'IP del Mac (Configura IPv4 manualmente): un indirizzo preso a caso può essere
+   già usato da un altro apparecchio (conflitto), e il Mac sparisce dall'indirizzo che usano SSH e i test.
+   Se il computer non ha il cavo, salta P3b: P3a misura già il rimettere in coda verso un indirizzo nuovo.
+   Se l'IP del Mac è stato cambiato comunque: Impostazioni di Sistema → Wi-Fi → Dettagli → TCP/IP →
+   Configura IPv4 → **Usando DHCP**.
 3. **P3c, `.local`**: indirizzo = nome `.local`, «Prova connessione», poi un invio da 100 MB. Una volta con il
-   server sul Mac e una con il server su Windows. Il nome di questo PC (`Artiom_PC_1`) ha un trattino basso:
-   può non risolversi, ed è proprio ciò che va misurato.
+   server sul Mac e una con il server su Windows. Se il nome del PC Windows ha un trattino basso (`_`, si vede
+   nella riga `.local` del server), può non risolversi, ed è proprio ciò che va misurato.
 
-- **Da raccogliere**: registro (`address_changed`, `resume_plan`), `events.csv` (gli IP dei client mostrano da
-  dove arriva ogni pezzo), screenshot dei messaggi della prova di connessione.
+- **Da raccogliere**: registro (`address_changed`, `resume_plan`, `enqueued … to <host>:<porta>`, `metrics`),
+  `events.csv`, screenshot dei messaggi della prova di connessione. **L'indirizzo a cui va ogni pezzo si legge
+  nel registro dell'app**: `enqueued` dice a quale indirizzo sono stati messi in coda i pezzi, `metrics …
+  remote=` quale indirizzo è stato raggiunto davvero. La colonna `client` del server mostra l'IP del
+  **telefono**, che non cambia: non serve a questa prova.
 - **Riuscita**: P3a e P3b complete, con il tempo perso annotato. P3c: per ogni sistema «funziona» o «non
   funziona», con il messaggio.
 - **Se fallisce**: i pezzi si rimettono in coda alla riapertura, e alla serata IP fisso sul router.
@@ -169,9 +204,11 @@ Non c'è codice nuovo: si usa lo stesso server e lo stesso invio da 500 MB. **Fa
 1. **P4a, Windows**: stacca il PC da internet (Wi-Fi di casa scollegato, cavo staccato). Impostazioni → Rete
    e Internet → Hotspot mobile → **attiva**. Si accende? Screenshot. Se sì: iPhone sull'hotspot; server su
    Windows; l'IP del PC sull'hotspot di solito è `192.168.137.1`; «Prova connessione» e invio da 500 MB.
-2. **P4b, Mac**: Impostazioni di Sistema → Generali → Condivisione → Condivisione Internet (condividi da
-   un'interfaccia senza internet, verso Wi-Fi). Si accende? Se sì: iPhone collegato, server sul Mac (IP di
-   solito `192.168.2.1`), stessa prova. Spegnendola il Mac torna sul Wi-Fi di casa.
+2. **P4b, Mac** (il Mac esce dal Wi-Fi di casa, avvertenza 2): Impostazioni di Sistema → Generali →
+   Condivisione → Condivisione Internet (condividi da un'interfaccia senza internet, verso Wi-Fi; prima
+   «Opzioni Wi-Fi…» con WPA2/WPA3 e password). Si accende? Se sì: iPhone collegato, server sul Mac (IP di
+   solito `192.168.2.1`), stessa prova. Spegnendola il Mac torna sul Wi-Fi di casa: verifica che lo abbia
+   fatto (icona Wi-Fi, rete di casa).
 3. **P4c, ripiego, hotspot di un iPhone** (se c'è un secondo iPhone): il computer si collega all'hotspot del
    telefono B, il telefono A manda.
 
@@ -193,9 +230,18 @@ Windows**, senza opzioni, tutti sulla stessa Wi-Fi, quella della serata se possi
    Task Manager (CPU, disco, rete).
 
 - **Da raccogliere**: testo del terminale con il riepilogo per client (`MB/s` per telefono, `TOTAL`,
-  «max N parts at once»), `events.csv`, i tre registri, screenshot del Task Manager.
+  «max N parts at once», `PROBE`), `events.csv` (righe `probe` con il tempo di ogni richiesta), i tre
+  registri, screenshot del Task Manager.
 - **Riuscita**: tre invii completi e sha256 OK; numeri annotati, cioè velocità di ciascuno, totale, confronto
   con il riferimento; la pagina della regia ancora usabile.
+- **Il server di prova è un processo a parte**: in produzione i telefoni e la pagina della regia saranno nello
+  **stesso** processo (uvicorn) di CutManAI. Quindi «la regia resta fluida» misurato qui è un **limite
+  superiore** (il caso reale può solo andare peggio, non meglio); la prova definitiva è **T16.16**, con il
+  server vero. Per avere un numero e non un'impressione, avvia il server di P5 con
+  `--probe http://127.0.0.1:8000/api/queue` (con CutManAI aperto da `run.bat`): ogni secondo chiede la coda
+  alla pagina e ne misura il tempo; nel riepilogo a fine invio (e a Ctrl+C) c'è la riga `PROBE` con mediana,
+  p95, massimo e richieste fallite. Fai partire il server prima degli invii, così ci sono anche i secondi «a
+  riposo» da confrontare.
 - **Da decidere con i numeri**: se il totale crolla, o la regia rallenta, si limita il numero di invii
   contemporanei.
 
@@ -225,3 +271,17 @@ Windows**, senza opzioni, tutti sulla stessa Wi-Fi, quella della serata se possi
 
 Una cartella zip per prova, con registro dell'app, `events.csv`, testo del terminale e screenshot. Più una riga
 per prova: riuscita sì/no e cosa hai visto di strano.
+
+## 4. Pulizia (a fine prove)
+
+1. **Cartelle del server**: cancella le cartelle `--dir` di tutte le prove (Mac: `~/dev/spike-out/`, Windows:
+   `C:\spike-out\`), dopo averle zippate per noi (§ 3). Sono circa 30 GB.
+2. **iPhone**: nell'app, scheda Invio, «Elimina» su ogni invio (cancella i pezzi preparati, fino a 2 GB per
+   invio); poi si può eliminare l'app «CutMan Prova» (tieni premuta l'icona → Rimuovi app → Elimina app), che
+   cancella anche il registro. Se hai attivato il Video HDR per la prova 6, rimettilo com'era.
+3. **Firewall di Windows**: se alla prima prova hai consentito Python (avvertenza 5), togli il permesso:
+   Pannello di controllo → Windows Defender Firewall → «Consenti app o funzionalità…» → Modifica
+   impostazioni → togli le righe `python` aggiunte quel giorno (o «Rimuovi»). Sul Mac: Impostazioni di
+   Sistema → Rete → Firewall → Opzioni → togli `python3`, se c'è.
+4. **Hotspot**: spenti (Windows e Mac), e il Mac di nuovo sul Wi-Fi di casa (prova 4).
+5. **Il server di prova** spento (Ctrl+C) su tutti i computer.
