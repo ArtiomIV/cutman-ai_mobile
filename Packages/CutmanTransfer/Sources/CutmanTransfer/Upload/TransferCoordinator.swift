@@ -65,7 +65,9 @@ public enum UploadRules {
             // A session the client could not renew twice in a row, or a
             // challenge race: the next attempt opens a new one.
             case .tokenInvalid, .sessionExpired, .challengeExpired: return .regiaNotReady
-            case .notImplemented, .internalError: return .regiaNotReady
+            case .notImplemented, .internalError, .serverBusy: return .regiaNotReady
+            // The body stopped flowing for 30 s (PROTOCOL.md § 2): the Wi-Fi.
+            case .requestTimeout: return .regiaUnreachable
             default:
                 return api.statusClass == .serverError ? .regiaNotReady : .refused
             }
@@ -551,6 +553,12 @@ public actor TransferCoordinator: PartEventSink {
                 _ = try? await stop(item.id, .uploadFailed, message: api.message, cleanup: true, ifUploadID: key.uploadID)
             case .checksumMismatch, .partSizeMismatch:
                 await retryPart(item, key: key, exhausted: .uploadFailed)
+            case .requestTimeout, .serverBusy:
+                // Transient (PROTOCOL.md § 1-2): that part again, later and
+                // later; spent, the item waits with a reason that clears by
+                // itself, never a hard stop.
+                await retryPart(
+                    item, key: key, exhausted: api.code == .serverBusy ? .regiaNotReady : .regiaUnreachable)
             default:
                 if api.statusClass == .serverError {
                     await retryPart(item, key: key, exhausted: .regiaNotReady)

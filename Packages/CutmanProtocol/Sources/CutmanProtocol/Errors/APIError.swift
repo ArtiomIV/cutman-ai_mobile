@@ -64,6 +64,10 @@ public struct APIError: Error, Sendable, Equatable {
     }
 
     /// Builds the error of a non-2xx answer from its status and raw body.
+    ///
+    /// The one documented answer without the error shape: a request the
+    /// server's HTTP layer cannot parse gets a `text/plain` `400` before any
+    /// route (PROTOCOL.md § 9), handled like `validation_error`.
     public static func from(httpStatus: Int, body: Data) -> APIError {
         if let parsed = try? ProtocolJSON.makeDecoder().decode(APIErrorBody.self, from: body),
             !parsed.message.isEmpty
@@ -72,7 +76,7 @@ public struct APIError: Error, Sendable, Equatable {
         }
         return APIError(
             httpStatus: httpStatus,
-            code: .unknown(""),
+            code: httpStatus == 400 ? .validationError : .unknown(""),
             message: genericMessage(httpStatus: httpStatus),
             bodyWasErrorShape: false
         )

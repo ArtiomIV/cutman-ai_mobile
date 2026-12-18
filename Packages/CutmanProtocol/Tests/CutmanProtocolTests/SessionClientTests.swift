@@ -12,7 +12,13 @@ private final class SessionRegia: @unchecked Sendable {
     private let lock = NSLock()
     private var issued = 0
     private var meRule: @Sendable (String) -> (Int, String) = { _ in (200, "me_assigned") }
+    /// Replies given first, in order, per path (then the normal ones).
+    private var queued: [String: [Result<StubReply, URLError>]] = [:]
     let paired = SoftwareDeviceKey()
+
+    func queue(_ path: String, _ replies: [Result<StubReply, URLError>]) {
+        lock.withLock { queued["/m/v1" + path, default: []] += replies }
+    }
 
     static func token(_ n: Int) -> String {
         let base = "token-\(n)-"
@@ -26,6 +32,13 @@ private final class SessionRegia: @unchecked Sendable {
     var sessionsIssued: Int { lock.withLock { issued } }
 
     func handle(_ request: RecordedRequest) -> Result<StubReply, URLError> {
+        let early: Result<StubReply, URLError>? = lock.withLock {
+            guard var replies = queued[request.path], !replies.isEmpty else { return nil }
+            let first = replies.removeFirst()
+            queued[request.path] = replies
+            return first
+        }
+        if let early { return early }
         switch request.path {
         case "/m/v1/session/challenge":
             return .fixture("challenge")
@@ -61,7 +74,11 @@ struct SessionClientTests {
     private func make(store: (any SecretStore)? = nil) -> (SessionRegia, StubServer, SessionClient) {
         let regia = SessionRegia()
         let (server, api) = StubServer.make { regia.handle($0) }
-        return (regia, server, SessionClient(api: api, deviceID: Self.deviceID, key: regia.paired, store: store))
+        return (
+            regia, server,
+            SessionClient(
+                api: api, deviceID: Self.deviceID, key: regia.paired, store: store, busyRetryDelay: .milliseconds(5))
+        )
     }
 
     private func paths(_ server: StubServer) -> [String] {
@@ -158,6 +175,66 @@ struct SessionClientTests {
         async let c = client.me()
         _ = try await (a, b, c)
         #expect(regia.sessionsIssued == 2)
+    }
+
+    @Test("503 server_busy: one delayed retry")
+    func busyOnce() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/me", [.fixture("error_server_busy", status: 503)])
+        let me = try await client.me()
+        #expect(me.label == "CAM2")
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+    }
+
+    @Test("503 server_busy twice: the second is returned, never a loop")
+    func busyTwice() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/me", [.fixture("error_server_busy", status: 503), .fixture("error_server_busy", status: 503)])
+        do throws(MobileAPIError) {
+            _ = try await client.me()
+            Issue.record("expected an error")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .serverBusy && api.httpStatus == 503)
+        }
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+        // The session is kept: the next call goes straight to /me.
+        _ = try await client.me()
+        #expect(paths(server).last == "/me" && regia.sessionsIssued == 1)
+    }
+
+    @Test("server_busy while opening the session: the whole opening is retried once")
+    func busyWhileOpening() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/session/challenge", [.fixture("error_server_busy", status: 503)])
+        _ = try await client.me()
+        #expect(paths(server) == ["/session/challenge", "/session/challenge", "/session", "/me"])
+    }
+
+    @Test("a connection the regia closed while idle: retried once at once")
+    func idleConnectionClosed() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/me", [.failure(URLError(.networkConnectionLost))])
+        _ = try await client.me()
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/me"])
+    }
+
+    @Test("challenge_expired: one new challenge, signed at once; a second one is returned")
+    func challengeExpired() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/session", [.fixture("error_challenge_expired", status: 401)])
+        _ = try await client.me()
+        #expect(paths(server) == ["/session/challenge", "/session", "/session/challenge", "/session", "/me"])
+
+        let (other, otherServer, otherClient) = make()
+        other.queue(
+            "/session",
+            [.fixture("error_challenge_expired", status: 401), .fixture("error_challenge_expired", status: 401)])
+        await #expect(throws: MobileAPIError.self) { try await otherClient.me() }
+        #expect(paths(otherServer) == ["/session/challenge", "/session", "/session/challenge", "/session"])
     }
 
     @Test("other errors are returned as they are, the session kept")

@@ -577,6 +577,36 @@ struct TransferCoordinatorTests {
         #expect(await env.regia.assembled(uploadID) == data)
     }
 
+    @Test(
+        "408 request_timeout or 503 server_busy on a part: that part again with growing waits, then a wait that clears",
+        arguments: [APIErrorCode.requestTimeout, .serverBusy])
+    func transientPartRefusals(code: APIErrorCode) async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let ready = try await prepared(env, coordinator, data: data)
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        let refusal = PartFailure.api(ContractFixtures.error(code))
+        await transport.fail(uploadID, 1, with: refusal)
+        await transport.fail(uploadID, 1, with: refusal)
+        #expect(await transport.startCalls == [[0, 1, 2], [1], [1]], "only that part, again")
+        #expect(await env.sleeper.waits == [env.configuration.retryDelay, env.configuration.retryDelay * 2])
+        #expect(try await item(coordinator, ready.id).state == .sending)
+
+        await transport.fail(uploadID, 1, with: refusal)  // attempts spent
+        var now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped)
+        #expect(now.stopReason == (code == .serverBusy ? .regiaNotReady : .regiaUnreachable))
+        #expect(now.stopReason?.clearsByItself == true, "never a hard stop")
+        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2])
+
+        try await coordinator.retryWaiting()
+        await transport.deliverAll()
+        now = try await item(coordinator, ready.id)
+        #expect(now.state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
+
     @Test("a part the regia keeps refusing (checksum): stopped, parts written again on retry")
     func checksumExhausted() async throws {
         let env = TestEnvironment()
@@ -1011,6 +1041,9 @@ struct TransferCoordinatorTests {
         #expect(UploadRules.stopReason(for: .api(APIError(httpStatus: 418, code: .unknown("teapot"), message: "x"))) == .refused)
         #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.eventChanged))) == .eventChanged)
         #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.sessionExpired))) == .regiaNotReady)
+        #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.serverBusy))) == .regiaNotReady)
+        #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.requestTimeout))) == .regiaUnreachable)
+        #expect(UploadRules.stopReason(for: .api(ContractFixtures.error(.requestTooLarge))) == .refused)
         #expect(UploadRules.stopReason(for: .invalidResponse(httpStatus: 200)) == .refused)
         #expect(UploadRules.refusal(originalName: "A.MOV", size: nil) == nil)
         #expect(UploadRules.refusal(originalName: "a.Mp4", size: 1) == nil)

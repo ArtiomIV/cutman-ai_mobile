@@ -21,12 +21,15 @@ public enum APIErrorCode: Sendable, Hashable {
     case notFound
     // 405
     case methodNotAllowed
+    // 408: a request body went 30 s without a byte (connection closed)
+    case requestTimeout
     // 409: the state on the regia does not allow it now
     case noEventOpen
     case eventChanged
     case uploadClosed
     // 413, 415
     case fileTooLarge
+    case requestTooLarge
     case formatNotAllowed
     // 422
     case checksumMismatch
@@ -36,6 +39,7 @@ public enum APIErrorCode: Sendable, Hashable {
     // 5xx
     case internalError
     case notImplemented
+    case serverBusy
     case diskFull
     /// A code this build does not know (the raw string as received).
     case unknown(String)
@@ -56,10 +60,12 @@ public enum APIErrorCode: Sendable, Hashable {
         (.pairingNotFound, "pairing_not_found", 404),
         (.notFound, "not_found", 404),
         (.methodNotAllowed, "method_not_allowed", 405),
+        (.requestTimeout, "request_timeout", 408),
         (.noEventOpen, "no_event_open", 409),
         (.eventChanged, "event_changed", 409),
         (.uploadClosed, "upload_closed", 409),
         (.fileTooLarge, "file_too_large", 413),
+        (.requestTooLarge, "request_too_large", 413),
         (.formatNotAllowed, "format_not_allowed", 415),
         (.checksumMismatch, "checksum_mismatch", 422),
         (.partOutOfRange, "part_out_of_range", 422),
@@ -67,6 +73,7 @@ public enum APIErrorCode: Sendable, Hashable {
         (.validationError, "validation_error", 422),
         (.internalError, "internal_error", 500),
         (.notImplemented, "not_implemented", 501),
+        (.serverBusy, "server_busy", 503),
         (.diskFull, "disk_full", 507),
     ]
 

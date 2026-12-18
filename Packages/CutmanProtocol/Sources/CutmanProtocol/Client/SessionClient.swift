@@ -9,12 +9,17 @@ import Foundation
 ///   call ONCE. A second failure is returned as it is: never a loop;
 /// - `device_revoked` or `device_unknown`: the session is forgotten and the
 ///   error returned; the app must pair again;
-/// - calls that fail together share one new session (no session storm).
+/// - calls that fail together share one new session (no session storm);
+/// - `503 server_busy` (more than 64 connections on the regia, § 1): ONE
+///   retry after `busyRetryDelay`; a second refusal is returned. A
+///   connection the regia closed while idle (§ 1: after 10 s) is retried
+///   once at once. Never a loop;
+/// - `challenge_expired` while opening a session: ONE new challenge (§ 5).
 ///
 /// Every call made here is safe to repeat (PROTOCOL.md § 10): `GET /me`,
 /// `POST /uploads` (idempotent per recording), `GET`/`DELETE /uploads/{id}`.
-/// The challenge is always fresh: a challenge is spent whatever the answer,
-/// and only the latest of at most 4 is worth signing.
+/// The challenge is always fresh, signed and sent at once: a challenge is
+/// spent whatever the answer.
 public actor SessionClient {
     /// Where the session token is kept in the `SecretStore`.
     public static let tokenStorageKey = "session-token"
@@ -26,14 +31,22 @@ public actor SessionClient {
     private var token: Secret?
     private var opening: Task<Result<Secret, MobileAPIError>, Never>?
     private var openedCount = 0
+    private let busyRetryDelay: Duration
 
-    /// - Parameter store: keeps the token across launches (the Keychain in
-    ///   the app); `nil` keeps it in memory only.
-    public init(api: MobileAPIClient, deviceID: String, key: any DeviceKey, store: (any SecretStore)? = nil) {
+    /// - Parameters:
+    ///   - store: keeps the token across launches (the Keychain in the app);
+    ///     `nil` keeps it in memory only.
+    ///   - busyRetryDelay: the wait before the one retry after
+    ///     `503 server_busy` («retry after a few seconds», § 1).
+    public init(
+        api: MobileAPIClient, deviceID: String, key: any DeviceKey, store: (any SecretStore)? = nil,
+        busyRetryDelay: Duration = .seconds(3)
+    ) {
         self.api = api
         self.deviceID = deviceID
         self.key = key
         self.store = store
+        self.busyRetryDelay = busyRetryDelay
     }
 
     /// How many times this client started opening a session, successful or
@@ -82,11 +95,13 @@ public actor SessionClient {
     ) async throws(MobileAPIError) -> T {
         let first = try await currentToken()
         do throws(MobileAPIError) {
-            return try await call(first)
+            return try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> T in try await call(first) }
         } catch where Self.needsNewSession(error) {
             let fresh = try await newToken(replacing: first)
             do throws(MobileAPIError) {
-                return try await call(fresh)
+                return try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> T in
+                    try await call(fresh)
+                }
             } catch {
                 forgetIfDeviceGone(error)
                 throw error
@@ -113,9 +128,17 @@ public actor SessionClient {
         if let opening {
             task = opening
         } else {
-            task = Task { [api, deviceID, key] in
+            task = Task { [api, deviceID, key, busyRetryDelay] in
                 do throws(MobileAPIError) {
-                    return .success(try await api.openSession(deviceID: deviceID, key: key).sessionToken)
+                    let opened = try await Self.once(after: busyRetryDelay) { () throws(MobileAPIError) -> SessionOut in
+                        do throws(MobileAPIError) {
+                            return try await api.openSession(deviceID: deviceID, key: key)
+                        } catch where Self.isChallengeExpired(error) {
+                            // Asked and signed at once, expired anyway: one new challenge.
+                            return try await api.openSession(deviceID: deviceID, key: key)
+                        }
+                    }
+                    return .success(opened.sessionToken)
                 } catch {
                     return .failure(error)
                 }
@@ -137,6 +160,33 @@ public actor SessionClient {
             forgetIfDeviceGone(error)
             throw error
         }
+    }
+
+    /// Runs `call`; when the regia was busy (`503 server_busy`) waits `delay`
+    /// and runs it ONE more time, and when it closed an idle connection runs
+    /// it one more time at once. Whatever the second answer, it is returned.
+    static func once<T: Sendable>(
+        after delay: Duration, isolation: isolated (any Actor)? = #isolation,
+        _ call: () async throws(MobileAPIError) -> T
+    ) async throws(MobileAPIError) -> T {
+        do throws(MobileAPIError) {
+            return try await call()
+        } catch where isServerBusy(error) {
+            try? await Task.sleep(for: delay)
+            return try await call()
+        } catch where error == .transport(.networkConnectionLost) {
+            return try await call()
+        }
+    }
+
+    static func isServerBusy(_ error: MobileAPIError) -> Bool {
+        guard case .api(let api) = error else { return false }
+        return api.code == .serverBusy
+    }
+
+    static func isChallengeExpired(_ error: MobileAPIError) -> Bool {
+        guard case .api(let api) = error else { return false }
+        return api.code == .challengeExpired
     }
 
     static func needsNewSession(_ error: MobileAPIError) -> Bool {

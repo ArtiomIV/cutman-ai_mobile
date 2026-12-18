@@ -1,0 +1,4 @@
+{
+  "code": "server_busy",
+  "message": "La regia ha troppi collegamenti aperti: l'app riprova tra pochi secondi."
+}

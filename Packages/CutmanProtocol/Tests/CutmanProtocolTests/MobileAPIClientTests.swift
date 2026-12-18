@@ -232,7 +232,7 @@ struct MobileAPIClientTests {
         }
     }
 
-    @Test("a non-JSON error body falls back to a generic message", arguments: [500, 502, 404, 400])
+    @Test("a non-JSON error body falls back to a generic message", arguments: [500, 502, 503, 404, 408])
     func nonJSONError(status: Int) async throws {
         let (_, client) = StubServer.make { _ in
             .success(StubReply(status: status, body: Data("<html>oops</html>".utf8), contentType: "text/html"))
@@ -243,6 +243,33 @@ struct MobileAPIClientTests {
                     httpStatus: status, code: .unknown(""), message: APIError.genericMessage(httpStatus: status),
                     bodyWasErrorShape: false))
         ) { try await client.health() }
+    }
+
+    @Test("PROTOCOL.md § 9: the plain-text 400 of an unparseable request is handled like validation_error")
+    func plainText400() async throws {
+        let (_, client) = StubServer.make { _ in
+            .success(StubReply(status: 400, body: Data("Bad Request".utf8), contentType: "text/plain"))
+        }
+        do throws(MobileAPIError) {
+            _ = try await client.health()
+            Issue.record("expected an error")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .validationError)
+            #expect(api.httpStatus == 400 && api.statusClass == .clientError)
+            #expect(!api.bodyWasErrorShape)
+            #expect(api.message == APIError.genericMessage(httpStatus: 400))
+        }
+    }
+
+    @Test("PROTOCOL.md § 7: the label is shown as the regia gave it, never rewritten")
+    func labelKeptAsIs() throws {
+        let json = #"{"device_id":"nZD7qyLolFzSogA0227i5w","device_name":"x","label":"ＣＡＭ１","assigned":true,"event":null}"#
+        let me = try ProtocolJSON.makeDecoder().decode(MeOut.self, from: Data(json.utf8))
+        #expect(me.label == "ＣＡＭ１")
     }
 
     @Test("a 2xx body that is not the model is an invalid response")

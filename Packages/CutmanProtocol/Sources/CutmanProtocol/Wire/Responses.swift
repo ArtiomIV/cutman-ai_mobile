@@ -93,7 +93,9 @@ public struct PairingStatusOut: Codable, Sendable, Equatable {
     public var status: PairingStatus
     /// Set only when `accepted`.
     public var deviceID: String?
-    /// Only when `accepted`, and even then `nil` if the regia gave no label yet.
+    /// Only when `accepted`: the label in the evening open on the regia, or
+    /// `nil` (no evening open, or no label chosen yet). Display only; the
+    /// current label is always the one of `GET /me` (PROTOCOL.md § 4, § 7).
     public var label: String?
 
     public init(status: PairingStatus, deviceID: String?, label: String?) {
@@ -180,7 +182,10 @@ public struct EventRef: Codable, Sendable, Equatable {
 public struct MeOut: Codable, Sendable, Equatable {
     public var deviceID: String
     public var deviceName: String
-    /// `nil` when the phone is not in the evening.
+    /// The phone's label in the open evening (e.g. `CAM2`); `nil` when the
+    /// phone is not in it. Chosen and checked by the regia (PROTOCOL.md § 7):
+    /// the app only shows it, as it is, and never builds a name or a path
+    /// from it.
     public var label: String?
     /// True when the phone is in the open evening.
     public var assigned: Bool

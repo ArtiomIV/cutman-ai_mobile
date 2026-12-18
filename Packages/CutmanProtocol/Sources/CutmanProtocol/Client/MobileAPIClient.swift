@@ -18,7 +18,8 @@ public struct UploadOpenResult: Sendable, Equatable {
 /// - TLS: only the key with the QR's pin is accepted (`PinnedSessionDelegate`).
 /// - Wi-Fi only, no cache, no cookies, no stored credentials, TLS 1.2+.
 /// - No automatic retry: `POST /pairing` is not repeatable (PROTOCOL.md § 10);
-///   retrying is the caller's decision.
+///   retrying is the caller's decision (`SessionClient` retries its own,
+///   repeatable calls once on `503 server_busy`).
 /// - Part uploads are not here: they go through the background session of
 ///   CutmanTransfer.
 public final class MobileAPIClient: Sendable {
@@ -98,10 +99,9 @@ public final class MobileAPIClient: Sendable {
     }
 
     /// Challenge, signature, session: the whole of PROTOCOL.md § 5. Always a
-    /// fresh challenge, signed at once: a device has at most 4 outstanding
-    /// (the latest is the one to sign) and each is spent by `POST /session`
-    /// whatever the answer. No retry here; `SessionClient` decides when to
-    /// open a new session.
+    /// fresh challenge, signed and sent at once (the latest one received);
+    /// each is spent by `POST /session` whatever the answer. No retry here:
+    /// `SessionClient` asks again once on `challenge_expired`.
     public func openSession(deviceID: String, key: any DeviceKey) async throws(MobileAPIError) -> SessionOut {
         let challenge = try await challenge(deviceID: deviceID)
         let signature: String

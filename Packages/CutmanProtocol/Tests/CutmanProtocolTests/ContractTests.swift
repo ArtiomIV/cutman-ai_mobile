@@ -100,7 +100,7 @@ struct APIErrorCodeTests {
     @Test("the known codes are exactly PROTOCOL.md § 9, with their statuses")
     func knownCodesMatchProtocol() throws {
         let documented = try documentedCodes()
-        #expect(documented.count == 25)
+        #expect(documented.count == 28)
         #expect(documented.map(\.code) == APIErrorCode.known.map(\.raw))
         #expect(documented.map(\.status) == APIErrorCode.known.map(\.httpStatus))
     }

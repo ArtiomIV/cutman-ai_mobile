@@ -40,6 +40,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Codes: server_busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -79,6 +89,26 @@
               }
             }
           },
+          "408": {
+            "description": "Codes: request_timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Codes: request_too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Codes: validation_error",
             "content": {
@@ -91,6 +121,16 @@
           },
           "500": {
             "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -160,6 +200,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Codes: server_busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -199,6 +249,26 @@
               }
             }
           },
+          "408": {
+            "description": "Codes: request_timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Codes: request_too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Codes: validation_error",
             "content": {
@@ -211,6 +281,16 @@
           },
           "500": {
             "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -257,6 +337,26 @@
               }
             }
           },
+          "408": {
+            "description": "Codes: request_timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Codes: request_too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Codes: validation_error",
             "content": {
@@ -269,6 +369,16 @@
           },
           "500": {
             "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -307,6 +417,16 @@
           },
           "500": {
             "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -378,6 +498,16 @@
               }
             }
           },
+          "408": {
+            "description": "Codes: request_timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Codes: no_event_open, event_changed",
             "content": {
@@ -389,7 +519,7 @@
             }
           },
           "413": {
-            "description": "Codes: file_too_large",
+            "description": "Codes: file_too_large, request_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -430,6 +560,16 @@
           },
           "501": {
             "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -538,6 +678,16 @@
               }
             }
           },
+          "408": {
+            "description": "Codes: request_timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Codes: upload_closed",
             "content": {
@@ -570,6 +720,16 @@
           },
           "501": {
             "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -689,6 +849,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Codes: server_busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -777,6 +947,16 @@
           },
           "501": {
             "description": "Codes: not_implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
             "content": {
               "application/json": {
                 "schema": {
@@ -1127,7 +1307,7 @@
               }
             ],
             "title": "Label",
-            "description": "Only when `accepted`, and even then null if the regia gave no label yet."
+            "description": "Only when `accepted`: the phone's label in the evening open now, if «Accetta» also put it there; null otherwise (no evening open, or no label chosen). The same answer GET /me gives."
           }
         },
         "additionalProperties": true,
@@ -1291,7 +1471,7 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Recording Id",
-            "description": "The phone's stable id of the recording (e.g. the PHAsset localIdentifier). Same recording, same id: it is what makes a re-send a resume, not a copy."
+            "description": "A stable opaque id of the recording, chosen by the phone (the iOS app sends `pk1-` + base64url(sha256(localIdentifier))). Same recording, same id: it is what makes a re-send a resume, not a copy."
           },
           "original_name": {
             "type": "string",
