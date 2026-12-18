@@ -200,10 +200,13 @@ struct InteropTests {
     }
 }
 
-/// A pinned session delegate that also records every finished exchange:
-/// path, bearer token and HTTP status (tests only).
+/// A pinned session delegate that also records every request of its
+/// session: path, bearer token and, once finished, HTTP status (tests only).
+/// `didCreateTask` is the hook URLSession calls for the async `data(for:)`
+/// tasks too (their completion is not reported to the session delegate);
+/// the status is read from the task afterwards.
 private final class RecordingPinnedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    // @unchecked: `log` is touched only under `lock`.
+    // @unchecked: `tasks` is touched only under `lock`.
     struct Exchange: Sendable {
         let path: String
         let bearer: String?
@@ -214,13 +217,27 @@ private final class RecordingPinnedDelegate: NSObject, URLSessionTaskDelegate, @
 
     private let evaluator: PinnedTrustEvaluator
     private let lock = NSLock()
-    private var log: [Exchange] = []
+    private var tasks: [URLSessionTask] = []
 
     init(pin: String) {
         evaluator = PinnedTrustEvaluator(expectedPin: pin)
     }
 
-    var exchanges: [Exchange] { lock.withLock { log } }
+    /// The requests so far, in creation order (read once they finished).
+    var exchanges: [Exchange] {
+        lock.withLock { tasks }.map { task in
+            let request = task.originalRequest
+            let authorization = request?.value(forHTTPHeaderField: "Authorization")
+            let bearer = authorization.flatMap { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil }
+            return Exchange(
+                path: request?.url?.path ?? "", bearer: bearer,
+                status: (task.response as? HTTPURLResponse)?.statusCode)
+        }
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        lock.withLock { tasks.append(task) }
+    }
 
     func urlSession(
         _ session: URLSession,
@@ -231,14 +248,5 @@ private final class RecordingPinnedDelegate: NSObject, URLSessionTaskDelegate, @
             authenticationMethod: challenge.protectionSpace.authenticationMethod,
             serverTrust: challenge.protectionSpace.serverTrust)
         completionHandler(decision.disposition, decision.credential)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let request = task.originalRequest
-        let authorization = request?.value(forHTTPHeaderField: "Authorization")
-        let bearer = authorization.flatMap { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil }
-        let exchange = Exchange(
-            path: request?.url?.path ?? "", bearer: bearer, status: (task.response as? HTTPURLResponse)?.statusCode)
-        lock.withLock { log.append(exchange) }
     }
 }

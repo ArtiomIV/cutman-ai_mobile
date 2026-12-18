@@ -157,6 +157,7 @@ step_pid=""
     done
 ) </dev/null >/dev/null 2>&1 &
 watcher_pid=$!
+disown "$watcher_pid"  # out of the job table: no «Terminated» line when it is stopped
 on_signal() {
     echo "mac-test: interrupted, stopping the current step"
     if [ -n "$step_pid" ]; then
