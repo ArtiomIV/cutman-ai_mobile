@@ -115,6 +115,26 @@ extension ButtonStyle where Self == CutmanButtonStyle {
     static var small: CutmanButtonStyle { CutmanButtonStyle(kind: .small) }
 }
 
+/// The round-ended buttons over the camera and in «modalità serata»: the
+/// whole capsule is the touch target (at least 44 pt high).
+struct CapsuleButtonStyle: ButtonStyle {
+    var foreground = Palette.text
+    var fill = Palette.background.opacity(0.6)
+    var border = Palette.strongBorder
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 22)
+            .frame(minHeight: 44)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(border))
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 /// A screen of the four tabs: big title, dark background, scrolling content.
 struct Screen<Content: View>: View {
     let tab: AppTab

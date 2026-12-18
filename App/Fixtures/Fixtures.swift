@@ -33,6 +33,8 @@
         case settings
         case confirmUnpair
         case eveningMode
+        case toastRefused
+        case toastWorking
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
@@ -76,9 +78,9 @@
 
         private var tab: AppTab {
             switch self {
-            case .videos, .videosNotice, .videosEmpty: .videos
+            case .videos, .videosNotice, .videosEmpty, .toastRefused: .videos
             case .transfers, .transfersStopped, .transfersLongName: .transfers
-            case .settings, .confirmUnpair, .eveningMode: .settings
+            case .settings, .confirmUnpair, .eveningMode, .toastWorking: .settings
             default: .connection
             }
         }
@@ -131,7 +133,7 @@
             case .scannerRefused:
                 model.openScanner()
                 model.scannerMessage = "Questo non è un QR di CutManAI"
-            case .videosNotice: model.libraryNotice = .needsFullAccess
+            case .videosNotice, .toastRefused: model.libraryNotice = .needsFullAccess
             case .eveningMode: model.isEveningMode = true
             default: break
             }
@@ -139,6 +141,11 @@
             Task { @MainActor in
                 try? await fixture.seed(FixtureSeeder(store: store))
                 await model.reloadItems()
+                // The message of an action, as the action leaves it.
+                if fixture == .toastRefused {
+                    model.toast.show("Invio automatico non acceso: manca l'accesso completo alla galleria.", .refused)
+                }
+                if fixture == .toastWorking { model.toast.show("Scollego il telefono…", .working) }
                 if fixture == .confirmUnpair {
                     // After the screen is laid out: the dialog anchors to its button.
                     try? await Task.sleep(for: .milliseconds(800))
@@ -152,7 +159,7 @@
         /// newest first).
         private func seed(_ seeds: FixtureSeeder) async throws {
             switch self {
-            case .videos, .eveningMode, .videosNotice:
+            case .videos, .eveningMode, .videosNotice, .toastRefused:
                 _ = try await seeds.delivered("IMG_0405.MOV", size: 820_000_000)
                 _ = try await seeds.queued("IMG_0406.MOV", size: 410_000_000)
                 _ = try await seeds.queued("IMG_0407.MOV", size: 1_200_000_000)
@@ -175,7 +182,7 @@
                 _ = try await seeds.stopped(.formatNotAllowed, name: "IMG_0420.HEIC", size: 4_000_000)
                 _ = try await seeds.sending(
                     "Finale_Campionato_Italiano_Superleggeri_Round12_KO.MOV", size: 12_400_000_000, fraction: 0.31)
-            case .settings, .confirmUnpair:
+            case .settings, .confirmUnpair, .toastWorking:
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
                 _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)
             default:

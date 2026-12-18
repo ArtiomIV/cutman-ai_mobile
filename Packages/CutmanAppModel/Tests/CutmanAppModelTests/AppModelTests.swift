@@ -264,6 +264,23 @@ struct AppModelTests {
         #expect(heic.state == .stopped && heic.stopReason == .formatNotAllowed)
     }
 
+    @Test("limited access: a picked video outside the allowed ones says why, and how to fix it")
+    func pickOutsideSelection() async throws {
+        let h = try Harness(access: .limited)
+        h.videos.add("a", name: "IMG_1.MOV")
+        let model = h.model()
+        await model.start(loop: false)
+        #expect(await model.prepareToPick())
+        await model.addPicked(["a", "not-allowed"])
+        #expect(model.toast.current?.text
+            == "1 video in coda: partono dopo il collegamento · 1 non è tra i video consentiti all'app: vedi Video")
+        #expect(model.libraryNotice == .outsideSelection)
+        #expect(LibraryNotice.outsideSelection.message.contains("Accesso completo"))
+        await model.addPicked(["x", "y"])
+        #expect(model.toast.current?.text == "2 non sono tra i video consentiti all'app: vedi Video")
+        #expect(model.toast.current?.kind == .refused)
+    }
+
     @Test("no library access: the picker does not open, the reason is shown")
     func pickDenied() async throws {
         let h = try Harness(access: .notDetermined, afterRequest: .denied)

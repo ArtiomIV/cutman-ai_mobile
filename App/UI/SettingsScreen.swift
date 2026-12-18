@@ -99,11 +99,7 @@ struct EveningModeView: View {
                 .frame(maxWidth: 260)
             Spacer()
             Button("Tocca per uscire") { model.isEveningMode = false }
-                .font(.body)
-                .foregroundStyle(Palette.dim)
-                .padding(.horizontal, 22)
-                .frame(minHeight: 44)
-                .overlay(Capsule().strokeBorder(Palette.border))
+                .buttonStyle(CapsuleButtonStyle(foreground: Palette.dim, fill: .clear, border: Palette.border))
                 .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

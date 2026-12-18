@@ -330,13 +330,25 @@ public final class AppModel {
             }
         }
         await reloadItems()
+        // With limited access the picker lists every video, but the app can
+        // read only those the videomaker allowed: say so, not «unreadable».
+        let outsideSelection = unreadable > 0 && deps.videos.access() == .limited
+        if outsideSelection {
+            libraryNotice = .outsideSelection
+        } else if libraryNotice == .outsideSelection {
+            libraryNotice = nil
+        }
         toast.show(
-            Self.pickSummary(added: added, already: already, refused: refused, unreadable: unreadable, paired: record != nil),
+            Self.pickSummary(
+                added: added, already: already, refused: refused, unreadable: unreadable, paired: record != nil,
+                outsideSelection: outsideSelection),
             added > 0 || already > 0 ? .done : .refused)
     }
 
     /// The toast after picking: `2 video in coda · 1 non si può leggere`.
-    static func pickSummary(added: Int, already: Int, refused: Int, unreadable: Int, paired: Bool) -> String {
+    static func pickSummary(
+        added: Int, already: Int, refused: Int, unreadable: Int, paired: Bool, outsideSelection: Bool = false
+    ) -> String {
         var parts: [String] = []
         if added > 0 {
             let queued = added == 1 ? "1 video in coda" : "\(added) video in coda"
@@ -346,7 +358,12 @@ public final class AppModel {
         if refused > 0 {
             parts.append(refused == 1 ? "1 non accettato: vedi Trasferimenti" : "\(refused) non accettati: vedi Trasferimenti")
         }
-        if unreadable > 0 {
+        if unreadable > 0 && outsideSelection {
+            parts.append(
+                unreadable == 1
+                    ? "1 non è tra i video consentiti all'app: vedi Video"
+                    : "\(unreadable) non sono tra i video consentiti all'app: vedi Video")
+        } else if unreadable > 0 {
             parts.append(unreadable == 1 ? "1 non si può leggere" : "\(unreadable) non si possono leggere")
         }
         return parts.isEmpty ? "Nessun video aggiunto." : parts.joined(separator: " · ")

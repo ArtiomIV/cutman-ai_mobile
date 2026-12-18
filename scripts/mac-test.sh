@@ -26,7 +26,8 @@
 #    photo library (test videos written with AVFoundation, added once with
 #    `simctl addmedia`, photo access granted), `xcodebuild test` on the
 #    simulator (unit + UI tests, PhotoKit tests included and required to
-#    pass, not skip), and a build for a real device with signing disabled;
+#    pass, not skip), a build for a real device with signing disabled, and
+#    a Release build that must not contain the screen fixtures (Debug only);
 # 3. prints one summary line per step and exits non-zero if any step failed.
 #
 # Full logs, the .xcresult bundle and the exported screenshots stay on the Mac
@@ -613,6 +614,38 @@ interop_absent() {
 }
 step "interop code not in the app" "$run_dir/interop-absent.log" interop_absent
 record "interop code not in the app" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/interop-absent.log" | cut -c1-60)"
+
+# --- 7. Release build for a real device: the screen fixtures (App/Fixtures,
+# `#if DEBUG`) must not be in it, while the Debug app has them (control) ---
+step "xcodebuild build (Release)" "$run_dir/xcodebuild-release.log" \
+    xcodebuild build \
+    -project CutmanMobile.xcodeproj \
+    -scheme CutmanMobile \
+    -configuration Release \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "$derived_data" \
+    CODE_SIGNING_ALLOWED=NO
+record "xcodebuild build (Release)" "$step_rc" "$step_seconds" "generic/platform=iOS, CODE_SIGNING_ALLOWED=NO"
+fixtures_absent() {
+    local products="$derived_data/Build/Products" release debug hits
+    release="$products/Release-iphoneos/CutmanMobile.app"
+    debug="$products/Debug-iphonesimulator/CutmanMobile.app"
+    [ -d "$release" ] || { echo "missing: $release"; return 1; }
+    hits="$(find "$release" -type f -print0 | xargs -0 grep -a -l -e cutmanFixture -e FixtureSeeder 2>/dev/null || true)"
+    if [ -n "$hits" ]; then
+        echo "fixtures in the Release app: $hits"
+        return 1
+    fi
+    echo "clean: $release"
+    if find "$debug" -path "$debug/PlugIns" -prune -o -type f -print0 | xargs -0 grep -a -q -e cutmanFixture 2>/dev/null; then
+        echo "control: found in the Debug app"
+    else
+        echo "control failed: not found in $debug"
+        return 1
+    fi
+}
+step "fixtures not in Release" "$run_dir/fixtures-absent.log" fixtures_absent
+record "fixtures not in Release" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/fixtures-absent.log" | cut -c1-60)"
 
 # --- warnings: ours (a path in the repo or one of our targets) vs the rest ---
 all_warnings="$(warnings_in "$run_dir"/*.log)"

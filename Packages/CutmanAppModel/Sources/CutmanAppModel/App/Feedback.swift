@@ -114,11 +114,15 @@ public enum LibraryNotice: Sendable, Hashable {
     case denied
     /// Limited access: picking works, «Invio automatico» does not see new recordings.
     case needsFullAccess
+    /// Limited access: a picked video is not among those the app may read.
+    case outsideSelection
 
     public var message: String {
         switch self {
         case .denied:
             "CutManAI non può vedere la galleria. In Impostazioni › CutManAI › Foto scegli «Accesso completo»."
+        case .outsideSelection:
+            "Con l'accesso limitato CutManAI legge solo i video che le hai consentito. In Impostazioni › CutManAI › Foto scegli «Accesso completo», o aggiungi questi video ai consentiti, poi sceglili di nuovo."
         case .needsFullAccess:
             "Per l'invio automatico serve l'accesso completo alla galleria: con l'accesso limitato i video nuovi non si vedono. In Impostazioni › CutManAI › Foto scegli «Accesso completo»."
         }

@@ -44,12 +44,7 @@ struct ScannerScreen: View {
                 }
                 Spacer()
                 Button("Annulla") { model.closeScanner() }
-                    .font(.body)
-                    .foregroundStyle(Palette.text)
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 44)
-                    .background(Palette.background.opacity(0.6), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.strongBorder))
+                    .buttonStyle(CapsuleButtonStyle())
                     .padding(.bottom, 24)
             }
         }
