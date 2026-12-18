@@ -140,6 +140,12 @@ public final class MobileAPIClient: Sendable {
 
     // MARK: - Transport
 
+    /// The `URLError` codes a refused server trust can end with.
+    static let pinRejectionCodes: Set<URLError.Code> = [
+        .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+        .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+    ]
+
     /// Builds the request of `route`. Internal so tests can inspect it.
     func makeRequest(
         _ route: MobileRoute,
@@ -203,10 +209,15 @@ public final class MobileAPIClient: Sendable {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
-            if let pinDelegate, pinDelegate.rejectionCount > rejectionsBefore {
+            let code = (error as? URLError)?.code ?? .unknown
+            // A refused server trust ends the task as cancelled (or as a TLS
+            // failure); the delegate's counter tells it apart from a cancel.
+            if Self.pinRejectionCodes.contains(code), let pinDelegate,
+                pinDelegate.rejectionCount > rejectionsBefore
+            {
                 throw .serverIdentityMismatch
             }
-            throw .transport((error as? URLError)?.code ?? .unknown)
+            throw .transport(code)
         }
         guard let http = response as? HTTPURLResponse else { throw .invalidResponse(httpStatus: nil) }
         guard (200..<300).contains(http.statusCode) else {
