@@ -411,6 +411,21 @@ struct BackgroundPartTransportTests {
         #expect(fired.value == 2)
     }
 
+    @Test("one wake-up's bound never fires a later wake-up's handler")
+    func trackerBoundPerWake() {
+        let tracker = BackgroundEventsTracker()
+        let first = Counter()
+        let second = Counter()
+        tracker.began()
+        let ticket = tracker.add { first.bump() }
+        tracker.add { second.bump() }
+        tracker.fire(through: ticket)
+        #expect(first.value == 1 && second.value == 0)
+        tracker.eventsFinished()
+        tracker.ended()
+        #expect(second.value == 1, "the later one fires on its own terms")
+    }
+
     @Test("the bound: a handler is never kept past it, even with an event never handled")
     func trackerBound() {
         let tracker = BackgroundEventsTracker()

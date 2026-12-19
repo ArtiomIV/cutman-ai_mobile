@@ -47,13 +47,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         let handler = MainThreadHandler(completionHandler)
         let session = LiveBackgroundSession.shared
-        session.tracker.add { handler.call() }
+        let ticket = session.tracker.add { handler.call() }
         session.activate()
         if application.applicationState == .background {
             AppLaunch.startInBackground()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.eventsBound) {
-            session.tracker.fireNow()
+            session.tracker.fire(through: ticket)
         }
     }
 }

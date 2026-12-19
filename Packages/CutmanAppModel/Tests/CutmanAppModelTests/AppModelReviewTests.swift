@@ -157,6 +157,25 @@ struct AppModelReviewTests {
         await gate.open()
     }
 
+    @Test("a background launch (T16.13): no loop acts until the app comes to the foreground, then they all do")
+    func backgroundLaunchWaitsForTheForeground() async throws {
+        let h = try Harness()
+        try h.savePairing()
+        let model = h.model()
+        model.setActive(false)
+        await model.start(
+            loop: true,
+            timing: LoopTiming(reload: .milliseconds(20), run: .milliseconds(20), check: .seconds(60), retry: .seconds(60)))
+        defer { model.stop() }
+        try await Task.sleep(for: .milliseconds(200))
+        let before = await h.engine.calls
+        #expect(!before.contains("runOnce"), "the queue is not run in the background: \(before)")
+        #expect(before.contains("start"), "the queue itself is open, for the session's events: \(before)")
+        model.setActive(true)
+        try await waitUntil { await h.engine.calls.contains("runOnce") }
+        #expect(await h.engine.calls.contains("foreground"), "coming to the foreground resumes the queue")
+    }
+
     // MARK: 6. Togli on a row being sent
 
     @Test("Togli on a video half sent: asks first, «Tolgo…», then cancelled on the regia")

@@ -43,7 +43,9 @@ struct RootView: View {
             // «Modalità serata»: the screen stays on while it is shown.
             UIApplication.shared.isIdleTimerDisabled = on
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // `initial`: after a background launch (T16.13) the model waits
+            // inactive, and the scene may appear already active.
             guard isLive else { return }
             model.setActive(phase == .active)
         }

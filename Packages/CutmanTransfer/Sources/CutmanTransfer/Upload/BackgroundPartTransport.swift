@@ -131,7 +131,8 @@ public protocol BackgroundUploadSession: Sendable {
 public final class BackgroundEventsTracker: @unchecked Sendable {
     // @unchecked: every field is touched only under `lock`.
     private let lock = NSLock()
-    private var handlers: [@Sendable () -> Void] = []
+    private var handlers: [(ticket: Int, call: @Sendable () -> Void)] = []
+    private var nextTicket = 0
     private var handling = 0
     private var finished = false
 
@@ -141,16 +142,20 @@ public final class BackgroundEventsTracker: @unchecked Sendable {
     /// said it delivered everything and nothing is being handled, it fires
     /// at once (the worst case is a short suspension: the session then
     /// delivers at the next wake, nothing is lost).
-    public func add(_ handler: @escaping @Sendable () -> Void) {
-        let now = lock.withLock { () -> Bool in
+    /// - Returns: its ticket, for `fire(through:)`.
+    @discardableResult
+    public func add(_ handler: @escaping @Sendable () -> Void) -> Int {
+        let (ticket, now) = lock.withLock { () -> (Int, Bool) in
+            nextTicket += 1
             if finished, handling == 0 {
                 finished = false
-                return true
+                return (nextTicket, true)
             }
-            handlers.append(handler)
-            return false
+            handlers.append((nextTicket, handler))
+            return (nextTicket, false)
         }
         if now { handler() }
+        return ticket
     }
 
     /// An event is being handed to the queue.
@@ -176,15 +181,24 @@ public final class BackgroundEventsTracker: @unchecked Sendable {
         ready.forEach { $0() }
     }
 
-    /// The bound: a handler is never kept past it (an event the queue never
-    /// finishes would keep iOS waiting, and iOS then kills the app).
-    public func fireNow() {
+    /// The bound of one wake-up: its handler (and any older one) is never
+    /// kept past it (an event the queue never finishes would keep iOS
+    /// waiting, and iOS then kills the app). A later wake-up's handler
+    /// keeps its own bound.
+    public func fire(through ticket: Int) {
         let ready = lock.withLock { () -> [@Sendable () -> Void] in
-            finished = false
-            defer { handlers = [] }
-            return handlers
+            let due = handlers.filter { $0.ticket <= ticket }
+            guard !due.isEmpty else { return [] }
+            handlers.removeAll { $0.ticket <= ticket }
+            if handlers.isEmpty { finished = false }
+            return due.map(\.call)
         }
         ready.forEach { $0() }
+    }
+
+    /// Every handler, now.
+    public func fireNow() {
+        fire(through: Int.max)
     }
 
     public var waitingHandlers: Int { lock.withLock { handlers.count } }
@@ -193,7 +207,7 @@ public final class BackgroundEventsTracker: @unchecked Sendable {
         guard finished, handling == 0, !handlers.isEmpty else { return [] }
         finished = false
         defer { handlers = [] }
-        return handlers
+        return handlers.map(\.call)
     }
 }
 
