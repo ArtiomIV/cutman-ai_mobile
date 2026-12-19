@@ -15,6 +15,13 @@ public enum HotspotJoinOutcome: Sendable, Equatable {
 /// needs the Hotspot Configuration capability, T16.17); tests: a fake.
 public protocol HotspotJoining: Sendable {
     func join(_ network: HotspotNetwork) async -> HotspotJoinOutcome
+    /// Removes the network iOS keeps for `ssid` («Scollega», the regia
+    /// removed the phone): the phone no longer rejoins it by itself.
+    func forget(ssid: String) async
+}
+
+extension HotspotJoining {
+    public func forget(ssid: String) async {}
 }
 
 /// No automatic join: the user always joins by hand (the default, and the
@@ -63,6 +70,14 @@ public struct HotspotCredentialStore: Sendable {
 
     public func delete(pin: String) {
         try? store.delete(Self.key(pin: pin))
+    }
+
+    /// Every hotspot kept (one per regia; in practice the paired one).
+    public func all() -> [HotspotNetwork] {
+        let keys = (try? store.keys(withPrefix: Self.prefix)) ?? []
+        return keys.compactMap { key in
+            (try? store.data(for: key)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(HotspotNetwork.self, from: $0) }
+        }
     }
 
     /// Every regia's hotspot («Scollega», the regia revoked the phone).

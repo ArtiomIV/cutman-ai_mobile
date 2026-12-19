@@ -93,7 +93,7 @@ private struct PairedPanel: View {
                 Button("Collegati all'hotspot della regia") { Task { await model.joinRegiaHotspot() } }
                     .buttonStyle(.primary)
                     .accessibilityIdentifier("hotspot.join")
-                Button("Copia password") { Task { await model.copyHotspotPassword() } }
+                Button("Copia password") { Task { await model.copyRegiaHotspotPassword() } }
                     .buttonStyle(.ghost)
             }
         }
@@ -245,14 +245,15 @@ private struct JoinByHandPanel: View {
         }
         .font(.subheadline)
         .foregroundStyle(Palette.text)
-        Button("Copia password") { Task { await model.copyHotspotPassword() } }
+        Button("Copia password") { Task { await model.copyJoiningPassword() } }
             .buttonStyle(.primary)
             .accessibilityIdentifier("hotspot.copy")
         if showsPassword, let password = model.pairing.passwordToJoinByHand {
+            // Shown to be read, not selectable: «Copia password» copies it
+            // to this device only, for 2 minutes.
             Text(password.revealed)
                 .font(.body.monospaced())
                 .foregroundStyle(Palette.text)
-                .textSelection(.enabled)
                 .accessibilityLabel("Password")
         }
         Button(showsPassword ? "Nascondi" : "Mostra") { showsPassword.toggle() }

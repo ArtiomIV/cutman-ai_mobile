@@ -299,15 +299,32 @@ public final class AppModel {
         }
     }
 
-    /// «Copia password»: the hotspot being joined by hand, or the paired
-    /// regia's. This device only, gone after `passwordPasteLifetime`.
-    public func copyHotspotPassword() async {
-        guard let password = pairing.passwordToJoinByHand ?? regiaHotspot?.passphrase else {
+    /// «Copia password» while joining by hand: the password of the network
+    /// being joined (the QR just scanned), never another one. This device
+    /// only, gone after `passwordPasteLifetime`.
+    public func copyJoiningPassword() async {
+        await copy(pairing.passwordToJoinByHand)
+    }
+
+    /// «Copia password» on «Connessione»: the paired regia's hotspot.
+    public func copyRegiaHotspotPassword() async {
+        await copy(regiaHotspot?.passphrase)
+    }
+
+    private func copy(_ password: Secret?) async {
+        guard let password else {
             toast.show("Nessuna password da copiare: inquadra di nuovo il QR della regia.", .refused)
             return
         }
         await deps.pasteboard.copy(password, expiresAfter: Self.passwordPasteLifetime)
         toast.show("Password copiata: incollala in Impostazioni › Wi-Fi. Fra 2 minuti si cancella.", .done)
+    }
+
+    /// The networks iOS keeps for the hotspots of every regia known here
+    /// (before their credentials go): it no longer rejoins them by itself.
+    private func forgetHotspotNetworks() async {
+        let ssids = Set(HotspotCredentialStore(store: deps.secrets).all().map(\.ssid) + [regiaHotspot?.ssid].compactMap { $0 })
+        for ssid in ssids { await deps.hotspot.forget(ssid: ssid) }
     }
 
     /// The paired regia does not answer: join its hotspot again.
@@ -612,6 +629,7 @@ public final class AppModel {
     private func forgetRevokedPairing() async {
         let old = record
         await endRuntime()
+        await forgetHotspotNetworks()
         _ = wipePairing(old)
         record = nil
         connection = .pairingLost
@@ -687,6 +705,7 @@ public final class AppModel {
         }
         // 2. Kept apart for the retry, BEFORE the key is wiped.
         let pending = keepForUnpairing(old)
+        await forgetHotspotNetworks()
         // 3. Everything else, local.
         var failed = wipePairing(old)
         var videosLeft = 0

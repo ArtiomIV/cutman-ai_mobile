@@ -237,9 +237,12 @@ public final class PairingFlow {
             case .failure(let error): failure = error
             }
             guard isCurrent(mine) else { return nil }
-            // No address answered and nothing was sent: the QR names the
-            // regia's hotspot, so join it and look again (§ 3).
-            if failure == .noAnswer, let network = invite.network {
+            // No address answered as the QR's regia and nothing was sent
+            // (silence, another key, another server: every Windows hotspot
+            // is 192.168.137.1, so a phone still on ANOTHER PC's hotspot
+            // reaches the wrong server there): the QR names the regia's
+            // hotspot, so join it and look again (§ 3).
+            if Self.noneAnswered(failure), let network = invite.network {
                 viaHotspot = true
                 if !askedToJoin {
                     askedToJoin = true
@@ -263,7 +266,7 @@ public final class PairingFlow {
                 let started = byHandSince ?? uptime()
                 byHandSince = started
                 guard uptime() - started < byHandLimit else {
-                    phase = .failed(PairingFailure.noAnswer.message)
+                    phase = .failed(failure.message)
                     return nil
                 }
                 phase = .joinNetworkByHand(ssid: network.ssid)
@@ -286,6 +289,16 @@ public final class PairingFlow {
                 phase = .failed(failure.message)
             }
             return nil
+        }
+    }
+
+    /// The probe found no address that is the QR's regia, and nothing was
+    /// sent: no answer, another key (a pin mismatch, a TLS failure), or a
+    /// server that is not a regia. With the QR's hotspot: join it.
+    static func noneAnswered(_ failure: PairingFailure) -> Bool {
+        switch failure {
+        case .noAnswer, .identityMismatch, .notARegia: true
+        default: false
         }
     }
 

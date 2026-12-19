@@ -43,7 +43,13 @@ final class FakeHotspot: HotspotJoining, @unchecked Sendable {
         self.onJoin = onJoin
     }
 
+    private var forgot: [String] = []
     var joins: [HotspotNetwork] { lock.withLock { asked } }
+    var forgotten: [String] { lock.withLock { forgot } }
+
+    func forget(ssid: String) async {
+        lock.withLock { forgot.append(ssid) }
+    }
 
     func join(_ network: HotspotNetwork) async -> HotspotJoinOutcome {
         lock.withLock { asked.append(network) }
@@ -202,6 +208,29 @@ struct HotspotFlowTests {
         #expect(flow.phase == .idle)
     }
 
+    @Test("another key or another server at the QR's addresses (another PC's hotspot at 192.168.137.1): join the QR's network",
+          arguments: [PairingFailure.identityMismatch, .notARegia])
+    func wrongServerMeansJoin(_ failure: PairingFailure) async throws {
+        let service = SequencedPairing([.failure(failure), .success(try sent())], status: accepted)
+        let hotspot = FakeHotspot(.joined)
+        let flow = flow(service, hotspot: hotspot)
+        flow.begin(try PairingInvite(uri: hotspotInviteURI()))
+        await flow.settle()
+        #expect(hotspot.joins.map(\.ssid) == ["Regia CutManAI"], "never «inquadra un QR nuovo»")
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+    }
+
+    @Test("another key without Wi-Fi keys in the QR: the usual failure, nothing joined")
+    func wrongServerWithoutHotspot() async throws {
+        let service = SequencedPairing([.failure(.identityMismatch)], status: accepted)
+        let hotspot = FakeHotspot(.joined)
+        let flow = flow(service, hotspot: hotspot)
+        flow.begin(try PairingInvite(uri: inviteURI()))
+        await flow.settle()
+        #expect(hotspot.joins.isEmpty)
+        #expect(flow.phase == .failed(PairingFailure.identityMismatch.message))
+    }
+
     @Test("the same 403 without the hotspot is the usual failure")
     func codeExpiredOnLAN() async throws {
         let service = SequencedPairing([.failure(.windowClosed)], status: accepted)
@@ -320,6 +349,53 @@ struct HotspotModelTests {
         #expect(model.regiaHotspot == nil)
     }
 
+    @Test("«Scollega» and a regia that removed the phone: iOS forgets the hotspot too, the credentials go")
+    func forgetsTheNetwork() async throws {
+        for revoked in [false, true] {
+            let h = try Harness()
+            try h.savePairing()
+            try HotspotCredentialStore(store: h.secrets).save(
+                HotspotNetwork(ssid: "Regia CutManAI", passphrase: Secret("esempio-password")),
+                pin: String(repeating: "A", count: 43))
+            let hotspot = FakeHotspot(.joined)
+            var deps = h.dependencies(
+                me: revoked ? .failure(.api(APIError(httpStatus: 401, code: .deviceRevoked, message: "x"))) : .success(Harness.me))
+            deps.hotspot = hotspot
+            let model = AppModel(dependencies: deps)
+            await model.start(loop: false)
+            if !revoked { await model.unpair() }
+            #expect(model.record == nil)
+            #expect(hotspot.forgotten == ["Regia CutManAI"], "revoked \(revoked)")
+            #expect(try h.secrets.keys(withPrefix: HotspotCredentialStore.prefix).isEmpty)
+            #expect(model.regiaHotspot == nil)
+        }
+    }
+
+    @Test("joining by hand while a paired regia's hotspot is kept: each «Copia password» copies its own")
+    func copyActionsSeparate() async throws {
+        let h = try Harness()
+        try h.savePairing()
+        try HotspotCredentialStore(store: h.secrets).save(
+            HotspotNetwork(ssid: "Vecchia regia", passphrase: Secret("password-della-regia")),
+            pin: String(repeating: "A", count: 43))
+        let pasteboard = FakePasteboard()
+        let service = SequencedPairing(
+            [.failure(.noAnswer)], status: PairingStatusOut(status: .pending, deviceID: nil, label: nil))
+        let model = model(h, service: service, hotspot: FakeHotspot(.failed), pasteboard: pasteboard)
+        model.scanned(hotspotInviteURI(pass: "password-del-qr"))
+        for _ in 0..<2000 {
+            if case .joinNetworkByHand = model.pairing.phase { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        await model.copyJoiningPassword()
+        await model.copyRegiaHotspotPassword()
+        #expect(pasteboard.all.map(\.0) == ["password-del-qr", "password-della-regia"])
+        model.cancelPairing()
+        await model.copyJoiningPassword()
+        #expect(model.toast.current?.kind == .refused, "nothing being joined: nothing copied")
+        #expect(pasteboard.all.count == 2)
+    }
+
     @Test("a new QR without the hotspot forgets the old one")
     func newQRWithoutHotspot() async throws {
         let h = try Harness()
@@ -360,7 +436,7 @@ struct HotspotModelTests {
             h, service: SequencedPairing([.failure(.noAnswer)], status: PairingStatusOut(status: .pending, deviceID: nil, label: nil)),
             hotspot: FakeHotspot(.failed), pasteboard: pasteboard)
         #expect(model.regiaHotspot?.ssid == "Regia CutManAI")
-        await model.copyHotspotPassword()
+        await model.copyRegiaHotspotPassword()
         #expect(pasteboard.all.map(\.0) == ["esempio-password"])
         #expect(pasteboard.all.first?.1 == 120)
         #expect(model.toast.current?.kind == .done)
