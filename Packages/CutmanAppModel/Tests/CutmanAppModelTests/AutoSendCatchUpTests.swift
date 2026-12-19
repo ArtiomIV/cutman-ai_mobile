@@ -79,8 +79,9 @@ struct AutoSendCatchUpTests {
         let calls = await h.engine.calls
         let start = try #require(calls.firstIndex(of: "start"), "\(calls)")
         let enqueue = try #require(calls.firstIndex(of: "enqueue"), "\(calls)")
+        let retry = try #require(calls.firstIndex(of: "retryWaiting"), "\(calls)")
         let run = try #require(calls.firstIndex(of: "runOnce"), "\(calls)")
-        #expect(start < enqueue && enqueue < run, "\(calls)")
+        #expect(start < enqueue && enqueue < retry && retry < run, "\(calls)")
         #expect(model.items.map(\.recordingID) == ["pk1-night"])
         try await Task.sleep(for: .milliseconds(1300))
         #expect(await h.engine.calls.filter { $0 == "runOnce" }.count == 1, "the loops stay off in the background")

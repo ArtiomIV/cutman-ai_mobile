@@ -70,6 +70,26 @@ struct PhotoLibraryTests {
         #expect(library.video(localIdentifier: "no-such-asset/L0/001") == nil)
     }
 
+    /// T16.13: the look at the whole library done at every wake.
+    @Test("the catch-up's look: a video from its own creation moment on, never after it; undated never; all automatic")
+    func recordingsSince() throws {
+        let source = PhotoVideoSource(library: library)
+        let all = source.recordings(since: .distantPast)
+        #expect(all.allSatisfy { $0.automatic })
+        for fixture in PhotoFixtures.all {
+            let video = try video(named: fixture.name)
+            guard let created = video.creationDate else {
+                #expect(!all.contains { $0.assetID == video.localIdentifier }, "\(fixture.name): no date, never automatic")
+                continue
+            }
+            #expect(source.recordings(since: created).contains { $0.recordingID == video.recordingID }, "\(fixture.name)")
+            #expect(
+                !source.recordings(since: created.addingTimeInterval(1)).contains { $0.recordingID == video.recordingID },
+                "\(fixture.name): recorded before the switch-on")
+        }
+        #expect(source.recordings(since: Date().addingTimeInterval(60)).isEmpty)
+    }
+
     @Test("the originals are on the phone (no iCloud download needed)")
     func availability() async throws {
         for fixture in PhotoFixtures.all {

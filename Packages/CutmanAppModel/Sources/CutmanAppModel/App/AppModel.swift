@@ -197,13 +197,16 @@ public final class AppModel {
     /// iOS gave the app time while it is not on screen (T16.13): a wake of
     /// the background session, a background refresh, the seconds after the
     /// user left. The queue opens if it is not yet, the recordings made
-    /// meanwhile are queued, then ONE pass prepares and opens what it can
+    /// meanwhile are queued, the waits that may have cleared are retried,
+    /// then ONE pass prepares and opens what it can
     /// and hands the parts to the background session (which sends them on
     /// while the app sleeps). The loops stay off until the foreground.
     public func backgroundWake() async {
         await start(loop: true)
         await catchUpRecordings()
         if let runtime {
+            // The waits that may have cleared (evening opened…), then the pass.
+            await runtime.engine.retryWaiting()
             await runtime.engine.runOnce(source: deps.videos)
         }
         await reloadItems()
