@@ -76,7 +76,8 @@ struct PartNetworkErrorTests {
     @Test("a garbled answer counts as a network error too")
     func invalidResponse() async throws {
         let env = TestEnvironment()
-        let (_, transport, _, uploadID) = try await sending(env)
+        let (coordinator, transport, _, uploadID) = try await sending(env)
+        defer { withExtendedLifetime(coordinator) {} }  // the transport holds it weakly
         let status = await env.regia.statusCalls
         await transport.deliverLosingAnswer(uploadID, 1, with: .invalidResponse)
         await env.settle()
@@ -89,7 +90,8 @@ struct PartNetworkErrorTests {
     @Test("an answer that came (408) is not a lost one: no status asked, the part again")
     func answeredRefusal() async throws {
         let env = TestEnvironment()
-        let (_, transport, _, uploadID) = try await sending(env)
+        let (coordinator, transport, _, uploadID) = try await sending(env)
+        defer { withExtendedLifetime(coordinator) {} }  // the transport holds it weakly
         let (status, me) = (await env.regia.statusCalls, await env.regia.meCalls)
         await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.requestTimeout)))
         await env.settle()
@@ -153,7 +155,8 @@ struct PartNetworkErrorTests {
     @Test("the status says upload_not_found: the upload is opened again (§ 8), the old part not resent")
     func uploadLost() async throws {
         let env = TestEnvironment()
-        let (_, transport, _, uploadID) = try await sending(env)
+        let (coordinator, transport, _, uploadID) = try await sending(env)
+        defer { withExtendedLifetime(coordinator) {} }  // the transport holds it weakly
         await env.regia.set(statusErrors: [.api(ContractFixtures.error(.uploadNotFound))])
         await transport.fail(uploadID, 1, with: Self.lost)
         await env.settle()
