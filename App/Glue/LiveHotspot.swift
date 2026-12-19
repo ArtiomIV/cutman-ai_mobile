@@ -19,10 +19,10 @@ struct LiveHotspotJoining: HotspotJoining {
     /// Set once `apply` said the app cannot join by itself (the missing
     /// entitlement): for the rest of the process every join goes straight
     /// to «by hand».
-    private static let unavailable = Flag()
+    private static let memory = Locked(UnavailableMemory())
 
     func join(_ network: HotspotNetwork) async -> HotspotJoinOutcome {
-        guard !Self.unavailable.isSet else { return .failed }
+        guard !Self.memory.read(\.unavailable) else { return .failed }
         let once = Once()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -36,7 +36,7 @@ struct LiveHotspotJoining: HotspotJoining {
                 // Kept: the phone rejoins it by itself the next evening.
                 configuration.joinOnce = false
                 NEHotspotConfigurationManager.shared.apply(configuration) { error in
-                    if Self.meansUnavailable(error) { Self.unavailable.set() }
+                    Self.memory.change { $0.note(error) }
                     once.resume(Self.outcome(error))
                 }
             }
@@ -63,23 +63,45 @@ struct LiveHotspotJoining: HotspotJoining {
         return .failed
     }
 
-    /// Only the error that comes again at every try: the missing
-    /// entitlement, which the configuration daemon refuses outside the
-    /// framework's own domain. An internal or system-configuration error,
-    /// a refusal by the user, a wrong password, a network out of range:
-    /// those may change, the next pairing asks iOS again.
-    static func meansUnavailable(_ error: (any Error)?) -> Bool {
-        guard let error else { return false }
-        return (error as NSError).domain != NEHotspotConfigurationErrorDomain
+    /// Whether iOS will never let this build join by itself. The missing
+    /// entitlement comes as an error outside the framework's own domain,
+    /// or (on some devices) as its `internal` error: so one error of
+    /// another domain, or `internal` twice in a row, means «never» for the
+    /// process. A refusal by the user, a wrong password, a network out of
+    /// range, a single internal error: those may change, the next pairing
+    /// asks iOS again.
+    struct UnavailableMemory {
+        private(set) var unavailable = false
+        private var internalInARow = 0
+
+        mutating func note(_ error: (any Error)?) {
+            guard !unavailable else { return }
+            guard let error else {
+                internalInARow = 0
+                return
+            }
+            let ns = error as NSError
+            guard ns.domain == NEHotspotConfigurationErrorDomain else {
+                unavailable = true
+                return
+            }
+            if ns.code == NEHotspotConfigurationError.internal.rawValue {
+                internalInARow += 1
+                unavailable = internalInARow >= 2
+            } else {
+                internalInARow = 0
+            }
+        }
     }
 
-    /// A flag for the whole process.
-    private final class Flag: @unchecked Sendable {
+    /// A value for the whole process, behind a lock.
+    private final class Locked<Value>: @unchecked Sendable {
         // @unchecked: `value` is touched only under `lock`.
         private let lock = NSLock()
-        private var value = false
-        var isSet: Bool { lock.withLock { value } }
-        func set() { lock.withLock { value = true } }
+        private var value: Value
+        init(_ value: Value) { self.value = value }
+        func read<T>(_ path: KeyPath<Value, T>) -> T { lock.withLock { value[keyPath: path] } }
+        func change(_ body: (inout Value) -> Void) { lock.withLock { body(&value) } }
     }
 
     /// Resumes the continuation once: the first of the callback and the
