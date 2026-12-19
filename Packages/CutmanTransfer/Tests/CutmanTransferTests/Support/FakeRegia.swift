@@ -57,6 +57,9 @@ actor FakeRegia: UploadServer {
     var openErrors: [MobileAPIError] = []
     /// Errors `GET /uploads/{id}` throws, in order.
     var statusErrors: [MobileAPIError] = []
+    /// How long `GET /uploads/{id}` takes to answer: a request given a
+    /// shorter timeout times out (`transport(.timedOut)`).
+    var statusAnswerTakes: Duration?
     /// `GET /uploads/{id}` answers `verifying` this many times before checking.
     var verifyingPolls = 0
     /// The whole-file check fails (as if the file on the regia were damaged).
@@ -103,6 +106,7 @@ actor FakeRegia: UploadServer {
     func set(me: MeOut) { meAnswer = me }
     func set(openErrors: [MobileAPIError]) { self.openErrors = openErrors }
     func set(statusErrors: [MobileAPIError]) { self.statusErrors = statusErrors }
+    func set(statusAnswerTakes: Duration?) { self.statusAnswerTakes = statusAnswerTakes }
     func set(verifyingPolls: Int) { self.verifyingPolls = verifyingPolls }
     func set(failVerification: Bool) { self.failVerification = failVerification }
     func set(verificationFailure: APIErrorCode) { self.verificationFailure = verificationFailure }
@@ -228,6 +232,7 @@ actor FakeRegia: UploadServer {
         maxStatusInFlight = max(maxStatusInFlight, statusInFlight)
         defer { statusInFlight -= 1 }
         if !statusErrors.isEmpty { throw statusErrors.removeFirst() }
+        if let takes = statusAnswerTakes, let timeout, timeout < takes { throw .transport(.timedOut) }
         guard var upload = openUpload(uploadID) else { throw .api(ContractFixtures.error(.uploadNotFound)) }
         if upload.status == .verifying {
             if upload.pollsWhileVerifying < verifyingPolls {

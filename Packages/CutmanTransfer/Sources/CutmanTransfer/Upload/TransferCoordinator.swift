@@ -647,17 +647,21 @@ public actor TransferCoordinator: PartEventSink {
                 await pause(wait)
                 continue
             }
-            // The request itself ends by the deadline too.
+            // The request itself ends by the deadline too, and needs time
+            // for its answer: with less than `catchUpAskFloor` left it is
+            // not sent (the next wake or the foreground asks).
             let left = deadline - scheduler.uptime
-            guard left > .zero else { return }
+            guard left >= Self.catchUpAskFloor else { return }
             nextAsk = scheduler.uptime + configuration.statusPollInterval
             if (pollBudget[id] ?? 0) < 1 { pollBudget[id] = 1 }
-            await pollStep(id, timeout: min(left, Self.statusRequestTimeout))
+            await pollStep(id, timeout: min(left, Self.statusRequestTimeout), cutShort: left < Self.statusRequestTimeout)
         }
     }
 
     /// The longest a status request waits for its answer (the client's own).
     static let statusRequestTimeout: Duration = .seconds(15)
+    /// The least time left for a status request of a wake's catch-up.
+    static let catchUpAskFloor: Duration = .seconds(3)
 
     /// The foreground's safety net (called on the app's timer while it is
     /// active): every item «in invio» with nothing of its upload travelling,
@@ -1297,7 +1301,10 @@ public actor TransferCoordinator: PartEventSink {
     /// final (delivered, failed, cancelled), parts missing (started again),
     /// or still verifying (another check after `statusPollInterval`, within
     /// the budget).
-    private func pollStep(_ id: UUID, timeout: Duration? = nil) async {
+    /// `cutShort`: `timeout` is the catch-up's own bound, shorter than the
+    /// client's: a timeout then says only «no answer yet», never that the
+    /// regia is unreachable (the item stays as it is for the next wake).
+    private func pollStep(_ id: UUID, timeout: Duration? = nil, cutShort: Bool = false) async {
         guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
@@ -1318,8 +1325,10 @@ public actor TransferCoordinator: PartEventSink {
         } catch {
             pollBudget[id] = nil
             // A catch-up cut short (iOS ended the wake): the request was
-            // cancelled, it says nothing about the upload.
+            // cancelled, it says nothing about the upload. Nor does a
+            // timeout of the catch-up's own, shorter bound.
             guard !Task.isCancelled else { return }
+            if cutShort, error == .transport(.timedOut) { return }
             await statusFailed(item, uploadID: uploadID, error: error)
             return
         }

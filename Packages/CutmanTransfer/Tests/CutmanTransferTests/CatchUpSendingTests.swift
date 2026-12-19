@@ -124,6 +124,65 @@ struct CatchUpSendingTests {
         let asked = Array(await env.regia.statusTimeouts.dropFirst(before))
         #expect(asked == [.seconds(10)], "the first ask gets what is left of the 10 s: \(asked)")
     }
+
+    @Test("the last moments of the wake: no ask with too little time, never a false «non raggiungibile»")
+    func lastAskNotCutShort() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, _) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await env.regia.set(verifyingPolls: 10_000)
+        await env.regia.set(statusAnswerTakes: .seconds(2))
+        await transport.deliverAll()
+        await env.settle()  // the status check the last part scheduled runs out of budget
+        let before = await env.regia.statusTimeouts.count
+        // Asks at 0, 2, 4, 6 s (9, 7, 5, 3 s left); at 8 s only 1 s is left.
+        await wake(env, coordinator, within: .seconds(9))
+        let asked = Array(await env.regia.statusTimeouts.dropFirst(before)).compactMap { $0 }
+        #expect(!asked.isEmpty && asked.allSatisfy { $0 >= TransferCoordinator.catchUpAskFloor }, "\(asked)")
+        let item = try #require(try await coordinator.store.item(ready.id))
+        #expect(item.state == .sending && item.stopReason == nil)
+    }
+
+    @Test("a timeout of the wake's own short bound is «no answer yet»: the item stays as it is")
+    func ownBoundTimeoutIsNoAnswer() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await transport.deliver(uploadID, 0)
+        await env.settle()
+        await transport.dropEverything()
+        await env.regia.set(statusAnswerTakes: .seconds(6))
+        let before = await env.regia.statusTimeouts.count
+        await wake(env, coordinator, within: .seconds(5))
+        #expect(Array(await env.regia.statusTimeouts.dropFirst(before)) == [.seconds(5), .seconds(3)])
+        let item = try #require(try await coordinator.store.item(ready.id))
+        #expect(item.state == .sending && item.stopReason == nil, "left for the next wake")
+    }
+
+    @Test("the first item takes the wake's time: the second is not asked with what is left, nor stopped")
+    func secondItemNotCutShort() async throws {
+        let env = TestEnvironment()
+        let data = testBytes(count: catchUpFileSize)
+        let (coordinator, transport) = try await env.launch()
+        var items: [TransferItem] = []
+        for name in ["a", "b"] {
+            let item = try await coordinator.enqueue(env.video(recording: "pk1-recording-\(name)", size: Int64(data.count)))
+            let ready = try await coordinator.prepare(item.id, from: MemoryChunkSource(data: data, chunkSize: 700_001))
+            try await coordinator.send(ready.id)
+            items.append(ready)
+        }
+        await env.regia.set(verifyingPolls: 10_000)
+        await env.regia.set(statusAnswerTakes: .seconds(2))
+        await transport.deliverAll()
+        await env.settle()  // the status checks the last parts scheduled run out of budget
+        let before = await env.regia.statusTimeouts.count
+        // The first: asked at 0, 2, 4 s; at 6 s 1 s is left, for it and the second.
+        await wake(env, coordinator, within: .seconds(7))
+        let asked = Array(await env.regia.statusTimeouts.dropFirst(before)).compactMap { $0 }
+        #expect(asked.allSatisfy { $0 >= TransferCoordinator.catchUpAskFloor }, "\(asked)")
+        for item in items {
+            let now = try #require(try await coordinator.store.item(item.id))
+            #expect(now.state == .sending && now.stopReason == nil)
+        }
+    }
 }
 
 /// The foreground's safety net: an item «in invio» that nothing follows any
