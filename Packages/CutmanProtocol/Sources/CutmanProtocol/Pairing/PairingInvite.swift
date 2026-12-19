@@ -182,10 +182,11 @@ extension HotspotNetwork: CustomStringConvertible, CustomDebugStringConvertible,
 }
 
 /// Characters the protocol refuses in visible text (PROTOCOL.md § 2): control
-/// characters and bidirectional overrides.
+/// characters and bidirectional overrides (with U+061C, the Arabic letter
+/// mark, as the server's list since contract v1.2).
 enum TextRules {
     static let bidiControls: Set<UInt32> = [
-        0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069,
+        0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069,
     ]
 
     static func isForbidden(_ scalar: Unicode.Scalar) -> Bool {

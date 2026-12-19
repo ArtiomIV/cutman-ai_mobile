@@ -196,6 +196,7 @@ struct PairingInviteTests {
             "IMG%E2%80%AEVOM",  // U+202E right-to-left override
             "a%E2%81%A6b",  // U+2066
             "a%E2%80%8Fb",  // U+200F
+            "a%D8%9Cb",  // U+061C Arabic letter mark (the server's list too)
             "Regia%C2%85", "Regia%C2%9B",  // C1 controls (same cases as the server's test_mobile_qr.py)
         ])
     func invalidName(name: String) {

@@ -93,6 +93,7 @@ struct HotspotInviteTests {
         arguments: [
             "", String(repeating: "x", count: 33), String(repeating: "%C3%A8", count: 16) + "x",  // 33 bytes
             "Regia%0A", "Regia%00", "%7F", "Regia%E2%80%AE",  // newline, NUL, DEL, bidi override
+            "Regia%D8%9C",  // U+061C Arabic letter mark
         ])
     func invalidSSID(ssid: String) throws {
         let invite = try PairingInvite(uri: Self.hotspotURI(ssid: ssid))
