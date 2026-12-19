@@ -95,6 +95,8 @@ public final class AppModel {
     @ObservationIgnored private var unpairRun: Task<Void, Never>?
     /// The background wake running now (`backgroundWake`).
     @ObservationIgnored private var wakeRun: Task<Void, Never>?
+    /// Which wake `wakeRun` is (a finished run clears only its own).
+    @ObservationIgnored private var wakeGeneration = 0
 
     static let failoverAfter = 3
     static let cancelFlushInterval: TimeInterval = 60
@@ -210,22 +212,48 @@ public final class AppModel {
     /// then ONE pass prepares and opens what it can
     /// and hands the parts to the background session (which sends them on
     /// while the app sleeps). The loops stay off until the foreground.
+    ///
+    /// Cancelling the caller (iOS ends the time it gave) cancels the run:
+    /// the preparation stops at once keeping its parts, the catch-up ends,
+    /// and the next wake goes on from there. A joiner's cancel cancels the
+    /// shared run too (iOS ends both grants at once in practice; the work
+    /// resumes at the next wake).
     public func backgroundWake() async {
         // Single flight: a wake that comes while one runs joins it (iOS may
-        // wake the app for its session and for a refresh at once).
-        if let running = wakeRun {
+        // wake the app for its session and for a refresh at once). A run
+        // already cancelled is let end, then a new one starts.
+        while let running = wakeRun {
+            if !running.isCancelled {
+                await withTaskCancellationHandler {
+                    await running.value
+                } onCancel: {
+                    running.cancel()
+                }
+                return
+            }
             await running.value
-            return
         }
-        let run = Task { await self.oneBackgroundWake() }
+        wakeGeneration += 1
+        let mine = wakeGeneration
+        // Cleared by the run itself, in the same step as its end: a wake
+        // that comes after never joins a run that is over.
+        let run = Task {
+            await self.oneBackgroundWake()
+            if self.wakeGeneration == mine { self.wakeRun = nil }
+        }
         wakeRun = run
-        await run.value
-        wakeRun = nil
+        await withTaskCancellationHandler {
+            await run.value
+        } onCancel: {
+            run.cancel()
+        }
     }
 
     /// How long one background wake may take: iOS gives about 30 s (a
     /// refresh, `beginBackgroundTask`, a wake of the background session).
     public static let wakeBudget: Duration = .seconds(25)
+    /// The least time the catch-up of a wake gets.
+    public static let wakeCatchUpFloor: Duration = .seconds(5)
 
     private func oneBackgroundWake() async {
         let started = ContinuousClock.now
@@ -236,9 +264,11 @@ public final class AppModel {
             await runtime.engine.retryWaiting()
             await runtime.engine.runOnce(source: deps.videos)
             // The uploads iOS left with nothing travelling: asked, resent,
-            // followed to «consegnato», in the time left.
-            let left = Self.wakeBudget - (ContinuousClock.now - started)
-            if left > .zero {
+            // followed to «consegnato», in the time left; at least
+            // `wakeCatchUpFloor` (a long pass must not skip it: iOS ending
+            // the wake cancels it anyway).
+            if !Task.isCancelled {
+                let left = max(Self.wakeBudget - (ContinuousClock.now - started), Self.wakeCatchUpFloor)
                 await runtime.engine.catchUpSending(within: left)
             }
         }

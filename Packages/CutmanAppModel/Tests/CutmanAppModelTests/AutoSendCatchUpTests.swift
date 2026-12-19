@@ -190,4 +190,45 @@ struct AutoSendCatchUpTests {
         defer { model.stop() }
         #expect(await h.engine.calls.filter { $0 == "runOnce" }.count == 1)
     }
+
+    @Test("iOS ends the wake: the cancel reaches the pass (the preparation stops, keeping its parts), and the next wake runs anew")
+    func expiryCancelsTheRun() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        await h.engine.set(runUntilCancelled: true)
+        let model = h.model()
+        model.setActive(false)
+        defer { model.stop() }
+        let wake = Task { await model.backgroundWake() }
+        try await waitUntil { await h.engine.calls.contains("runOnce") }
+        wake.cancel()  // the refresh task's expiration handler
+        await wake.value
+        var calls = await h.engine.calls
+        #expect(calls.contains("runOnce cancelled"), "\(calls)")
+        #expect(!calls.contains("catchUpSending"), "a cancelled wake does not go on")
+
+        await h.engine.set(runUntilCancelled: false)
+        await model.backgroundWake()
+        calls = await h.engine.calls
+        #expect(calls.filter { $0 == "runOnce" }.count == 2, "a new run, never the cancelled one: \(calls)")
+        #expect(calls.last == "catchUpSending")
+    }
+
+    @Test("a joiner cancelled cancels the shared run")
+    func joinerCancelForwarded() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        await h.engine.set(runUntilCancelled: true)
+        let model = h.model()
+        model.setActive(false)
+        defer { model.stop() }
+        let first = Task { await model.backgroundWake() }
+        try await waitUntil { await h.engine.calls.contains("runOnce") }
+        let second = Task { await model.backgroundWake() }
+        try await Task.sleep(for: .milliseconds(30))
+        second.cancel()
+        await second.value
+        await first.value
+        #expect(await h.engine.calls.contains("runOnce cancelled"))
+    }
 }
