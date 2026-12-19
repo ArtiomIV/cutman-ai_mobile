@@ -43,6 +43,7 @@ enum FixtureTable {
             "request_session_challenge.json": kind(ChallengeRequest.self),
             "request_upload.json": kind(UploadCreate.self),
             "session.json": kind(SessionOut.self),
+            "unpaired.json": kind(Unpaired.self),
             "upload_already_delivered.json": kind(UploadOpened.self),
             "upload_cancelled.json": kind(UploadCancelled.self),
             "upload_created.json": kind(UploadOpened.self),
@@ -130,6 +131,9 @@ struct FixtureDecodingTests {
         #expect(failed.status == .failed && failed.status.isFinal)
         #expect(failed.reason == .checksumMismatch)
 
+        let unpaired = try decoder.decode(Unpaired.self, from: TestResources.fixture("unpaired"))
+        #expect(unpaired.deviceID == "nZD7qyLolFzSogA0227i5w" && unpaired.status == .revoked)
+
         let upload = try decoder.decode(UploadCreate.self, from: TestResources.fixture("request_upload"))
         #expect(upload.size == 1_873_412_096)
         #expect(Int64(upload.partCount) == (upload.size + upload.partSize - 1) / upload.partSize)
@@ -170,6 +174,12 @@ struct FixtureDecodingTests {
 
     @Test("an unknown status value is refused")
     func unknownStatusIsRefused() throws {
+        var unpaired = try TestResources.fixtureObject("unpaired")
+        unpaired["status"] = "pending"
+        #expect(throws: DecodingError.self) {
+            try ProtocolJSON.makeDecoder().decode(Unpaired.self, from: JSONSerialization.data(withJSONObject: unpaired))
+        }
+
         var object = try TestResources.fixtureObject("upload_status_receiving")
         object["status"] = "paused"
         #expect(throws: DecodingError.self) {
@@ -194,6 +204,7 @@ struct FixtureDecodingTests {
         #expect(try values("UploadOpened", "status").isSubset(of: Set(UploadStatus.allCases.map(\.rawValue))))
         #expect(try values("PairingStarted", "status") == ["pending"])
         #expect(try values("UploadCancelled", "status") == ["cancelled"])
+        #expect(try values("Unpaired", "status") == Set(UnpairStatus.allCases.map(\.rawValue)))
         #expect(try values("HealthOut", "service") == ["cutman"])
     }
 
@@ -246,7 +257,7 @@ struct FixtureDecodingTests {
         let modelled: Set<String> = [
             "ChallengeOut", "ChallengeRequest", "ErrorBody", "EventRef", "HealthOut", "MeOut", "PairingRequest",
             "PairingStarted", "PairingStatusOut", "PartReceived", "SessionOut", "SessionRequest", "UploadCancelled",
-            "UploadCreate", "UploadOpened", "UploadStatusOut",
+            "Unpaired", "UploadCreate", "UploadOpened", "UploadStatusOut",
         ]
         #expect(Set(schemas.keys) == modelled)
     }

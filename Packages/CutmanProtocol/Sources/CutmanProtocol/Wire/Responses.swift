@@ -359,6 +359,28 @@ public struct UploadStatusOut: Codable, Sendable, Equatable {
     }
 }
 
+/// `status` of `DELETE /me`: the one value the contract defines (`const`).
+public enum UnpairStatus: String, Codable, Sendable, Equatable, CaseIterable {
+    case revoked
+}
+
+/// `DELETE /me` (contract v1.1, PROTOCOL.md § 11): the phone unpaired itself;
+/// the regia revoked it, as its own «Scollega» does.
+public struct Unpaired: Codable, Sendable, Equatable {
+    public var deviceID: String
+    public var status: UnpairStatus
+
+    public init(deviceID: String, status: UnpairStatus) {
+        self.deviceID = deviceID
+        self.status = status
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+        case status
+    }
+}
+
 /// `DELETE /uploads/{upload_id}`.
 public struct UploadCancelled: Codable, Sendable, Equatable {
     public var uploadID: String

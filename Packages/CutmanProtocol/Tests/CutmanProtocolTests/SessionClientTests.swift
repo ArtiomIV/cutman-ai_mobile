@@ -126,6 +126,35 @@ struct SessionClientTests {
         #expect(regia.sessionsIssued == 2)
     }
 
+    @Test("DELETE /me: opens a session first; token_invalid gets one new session and the call again (§ 11)")
+    func unpairOpensSession() async throws {
+        let (regia, server, client) = make()
+        regia.queue("/me", [.fixture("error_token_invalid", status: 401), .fixture("unpaired")])
+        let unpaired = try await client.unpair()
+        #expect(unpaired.status == .revoked)
+        #expect(paths(server) == ["/session/challenge", "/session", "/me", "/session/challenge", "/session", "/me"])
+        #expect(server.recorded[2].method == "DELETE" && server.recorded[5].method == "DELETE")
+        #expect(server.recorded[5].header("Authorization") == "Bearer \(SessionRegia.token(2))")
+    }
+
+    @Test("DELETE /me answered device_revoked: returned, and the session forgotten")
+    func unpairRevoked() async throws {
+        let store = InMemorySecretStore()
+        let (regia, _, client) = make(store: store)
+        regia.queue("/me", [.fixture("error_device_revoked", status: 401)])
+        do {
+            _ = try await client.unpair()
+            Issue.record("expected device_revoked")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .deviceRevoked)
+        }
+        #expect(try store.string(for: SessionClient.tokenStorageKey) == nil)
+    }
+
     @Test("a stored token is used first, and replaced when refused")
     func storedToken() async throws {
         let store = InMemorySecretStore()

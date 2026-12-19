@@ -7,6 +7,8 @@ public enum MobileRoute: String, CaseIterable, Sendable {
     case challenge
     case openSession
     case me
+    /// `DELETE /me` (contract v1.1, PROTOCOL.md § 11): the phone unpairs itself.
+    case unpair
     case openUpload
     case putPart
     case uploadStatus
@@ -26,7 +28,7 @@ public enum MobileRoute: String, CaseIterable, Sendable {
         case .health, .pairingStatus, .me, .uploadStatus: "GET"
         case .startPairing, .challenge, .openSession, .openUpload: "POST"
         case .putPart: "PUT"
-        case .cancelUpload: "DELETE"
+        case .unpair, .cancelUpload: "DELETE"
         }
     }
 
@@ -39,7 +41,7 @@ public enum MobileRoute: String, CaseIterable, Sendable {
         case .pairingStatus: "/pairing/{pairing_id}"
         case .challenge: "/session/challenge"
         case .openSession: "/session"
-        case .me: "/me"
+        case .me, .unpair: "/me"
         case .openUpload: "/uploads"
         case .putPart: "/uploads/{upload_id}/parts/{n}"
         case .uploadStatus, .cancelUpload: "/uploads/{upload_id}"
@@ -49,7 +51,7 @@ public enum MobileRoute: String, CaseIterable, Sendable {
     public var auth: Auth {
         switch self {
         case .health, .startPairing, .pairingStatus, .challenge, .openSession: .none
-        case .me, .openUpload, .cancelUpload: .session
+        case .me, .unpair, .openUpload, .cancelUpload: .session
         case .putPart, .uploadStatus: .uploadOrSession
         }
     }

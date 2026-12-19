@@ -441,6 +441,57 @@
             "SessionToken": []
           }
         ]
+      },
+      "delete": {
+        "summary": "Unpair: the phone forgets itself, the regia revokes it (contract v1.1)",
+        "operationId": "unpair_m_v1_me_delete",
+        "responses": {
+          "200": {
+            "description": "Revoked now: sessions, upload tokens and label are gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unpaired"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Codes: token_invalid, session_expired, device_revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Codes: internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Codes: server_busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ]
       }
     },
     "/m/v1/uploads": {
@@ -1400,6 +1451,31 @@
         ],
         "title": "SessionRequest",
         "description": "POST /session: the signed challenge."
+      },
+      "Unpaired": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "title": "Device Id",
+            "description": "128 random bits, base64url without padding (22 characters)."
+          },
+          "status": {
+            "type": "string",
+            "const": "revoked",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "device_id",
+          "status"
+        ],
+        "title": "Unpaired",
+        "description": "DELETE /me (contract v1.1): the phone forgot itself; the regia\nrevoked it, as its own «Scollega» does."
       },
       "UploadCancelled": {
         "properties": {

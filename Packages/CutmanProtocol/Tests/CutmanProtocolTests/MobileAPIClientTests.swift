@@ -158,6 +158,33 @@ struct MobileAPIClientTests {
         #expect(request.header("Authorization") == "Bearer \(Self.sessionToken.revealed)")
     }
 
+    @Test("DELETE /me sends the session token and no body (contract v1.1)")
+    func unpair() async throws {
+        let (server, client) = StubServer.make { _ in .fixture("unpaired") }
+        let unpaired = try await client.unpair(sessionToken: Self.sessionToken)
+        #expect(unpaired == Unpaired(deviceID: Self.deviceID, status: .revoked))
+        let request = try #require(server.recorded.first)
+        #expect(request.method == "DELETE" && request.path == "/m/v1/me")
+        #expect(request.header("Authorization") == "Bearer \(Self.sessionToken.revealed)")
+        #expect(request.body == nil || request.body?.isEmpty == true)
+        #expect(request.header("Content-Type") == nil)
+    }
+
+    @Test("DELETE /me answered device_revoked: the error, as for every route (the caller says «done»)")
+    func unpairRevoked() async throws {
+        let (_, client) = StubServer.make { _ in .fixture("error_device_revoked", status: 401) }
+        do {
+            _ = try await client.unpair(sessionToken: Self.sessionToken)
+            Issue.record("expected device_revoked")
+        } catch {
+            guard case .api(let api) = error else {
+                Issue.record("not an API error: \(error)")
+                return
+            }
+            #expect(api.code == .deviceRevoked && api.httpStatus == 401)
+        }
+    }
+
     @Test("POST /uploads: 201 is a new upload, 200 a resume")
     func openUpload() async throws {
         let (server, client) = StubServer.make { _ in .fixture("upload_created", status: 201) }

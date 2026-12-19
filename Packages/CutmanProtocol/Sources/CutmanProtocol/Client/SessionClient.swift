@@ -81,6 +81,15 @@ public actor SessionClient {
         try await withSession { [api] token throws(MobileAPIError) in try await api.me(sessionToken: token) }
     }
 
+    /// `DELETE /me` (PROTOCOL.md § 11), with the session handled as for every
+    /// route: no session yet, or `token_invalid` / `session_expired`, opens
+    /// one (and retries the call once). `device_revoked` and `device_unknown`
+    /// come back as errors (and forget the session): for unpairing they mean
+    /// «already done»; the caller decides.
+    public func unpair() async throws(MobileAPIError) -> Unpaired {
+        try await withSession { [api] token throws(MobileAPIError) in try await api.unpair(sessionToken: token) }
+    }
+
     /// `POST /uploads`.
     public func openUpload(_ request: UploadCreate) async throws(MobileAPIError) -> UploadOpenResult {
         try await withSession { [api] token throws(MobileAPIError) in

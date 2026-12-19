@@ -132,6 +132,13 @@ public final class MobileAPIClient: Sendable {
         try await send(.me, bearer: sessionToken, as: MeOut.self).value
     }
 
+    /// `DELETE /me` (contract v1.1, PROTOCOL.md § 11): «Scollega questo
+    /// telefono». No body. Safe to repeat: once done, the same token answers
+    /// `401 device_revoked`, which also means done.
+    public func unpair(sessionToken: Secret) async throws(MobileAPIError) -> Unpaired {
+        try await send(.unpair, bearer: sessionToken, as: Unpaired.self).value
+    }
+
     /// `POST /uploads`: opens, or resumes, the upload of one recording.
     public func openUpload(_ request: UploadCreate, sessionToken: Secret) async throws(MobileAPIError)
         -> UploadOpenResult

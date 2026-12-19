@@ -165,6 +165,38 @@ struct InteropTests {
         #expect(try await regia.eveningLabels()[phone.deviceID] == nil, "out of the evening")
     }
 
+    @Test("DELETE /me (contract v1.1): revoked at once, the label free, a repeat answers device_revoked")
+    func unpairItself() async throws {
+        let key = SoftwareDeviceKey()
+        let label = RegiaHarness.uniqueLabel("MAC")
+        let phone = try await regia.pair(key: key, deviceName: "Interop unpair", label: label)
+        let session = SessionClient(api: phone.client, deviceID: phone.deviceID, key: key)
+        #expect(try await session.me().label == label)
+        let token = try await phone.client.openSession(deviceID: phone.deviceID, key: key).sessionToken
+
+        let unpaired = try await phone.client.unpair(sessionToken: token)
+        #expect(unpaired == Unpaired(deviceID: phone.deviceID, status: .revoked))
+        #expect(try await regia.eveningLabels()[phone.deviceID] == nil, "the label is free at once")
+
+        // § 11: a repeat (a lost answer) says device_revoked, which also means done.
+        do {
+            _ = try await phone.client.unpair(sessionToken: token)
+            Issue.record("a repeated DELETE /me answered 2xx")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.httpStatus == 401 && api.code == .deviceRevoked)
+        }
+        // The other session of the phone ended too, and so did the challenge.
+        await #expect(throws: MobileAPIError.self) { try await session.me() }
+        do {
+            _ = try await phone.client.openSession(deviceID: phone.deviceID, key: key)
+            Issue.record("an unpaired phone opened a session")
+        } catch {
+            guard case .api(let api) = error else { throw error }
+            #expect(api.code == .deviceRevoked)
+        }
+    }
+
     @Test("upload routes on the real regia: 201, resume 200 with a new token, GET with either token, DELETE, refusals")
     func uploadRoutes() async throws {
         let key = SoftwareDeviceKey()
