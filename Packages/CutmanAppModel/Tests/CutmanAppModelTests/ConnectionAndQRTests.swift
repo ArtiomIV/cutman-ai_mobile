@@ -176,6 +176,7 @@ struct PairingRecordTests {
     func safeName() {
         #expect(LivePairingService.safeName("iPhone di Marco") == "iPhone di Marco")
         #expect(LivePairingService.safeName("a\u{202E}b\nc") == "abc")
+        #expect(LivePairingService.safeName("a\u{061C}b") == "ab", "U+061C, contract v1.2 § 2")
         #expect(LivePairingService.safeName("\u{0007}") == "iPhone")
         #expect(LivePairingService.safeName(String(repeating: "é", count: 100)).unicodeScalars.count == 64)
     }

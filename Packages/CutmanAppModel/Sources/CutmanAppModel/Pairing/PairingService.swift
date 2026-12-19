@@ -258,7 +258,9 @@ public actor LivePairingService: PairingService {
     /// The phone's name without what the regia refuses (control characters,
     /// bidirectional overrides; PROTOCOL.md § 2), at most 64 characters.
     static func safeName(_ name: String) -> String {
-        let bidi: Set<UInt32> = [0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+        let bidi: Set<UInt32> = [
+            0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069,
+        ]
         let kept = name.unicodeScalars.filter {
             $0.properties.generalCategory != .control && !bidi.contains($0.value)
         }
