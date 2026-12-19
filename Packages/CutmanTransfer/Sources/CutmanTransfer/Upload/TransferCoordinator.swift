@@ -933,6 +933,10 @@ public actor TransferCoordinator: PartEventSink {
         eventID = nil
         switch await currentEvent() {
         case .failure(let error):
+            // Cancelled while `GET /me` travelled (iOS ended the wake): its
+            // failure says nothing about the regia. The item stays as it is
+            // («in invio»): the next wake asks its status again.
+            if Task.isCancelled { return }
             _ = try? await stopForError(item.id, error, ifUploadID: uploadID)
         case .success(let open) where item.eventID != nil && item.eventID != open:
             _ = try? await stop(item.id, .eventChanged, ifUploadID: uploadID)
