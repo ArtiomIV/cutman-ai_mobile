@@ -217,7 +217,7 @@ private struct UnreachableServer: UploadServer {
     func openUpload(_ request: UploadCreate) async throws(MobileAPIError) -> UploadOpenResult {
         throw .transport(.notConnectedToInternet)
     }
-    func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
+    func uploadStatus(uploadID: String, timeout: Duration?) async throws(MobileAPIError) -> UploadStatusOut {
         throw .transport(.notConnectedToInternet)
     }
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
