@@ -23,7 +23,9 @@ public enum ConnectionStatus: Sendable, Hashable {
     /// The regia does not know this phone any more (revoked, forgotten, or
     /// its key does not match): pair again.
     case pairingLost
-    /// The server's TLS key is not the paired one: scan the new QR.
+    /// The server's TLS key is not the paired one: another computer at the
+    /// regia's address (often for a while). The phone tries again by
+    /// itself; a new QR only if the regia really changed.
     case identityChanged
 
     /// The status `GET /me` gives (an error included).
@@ -66,7 +68,7 @@ public enum ConnectionStatus: Sendable, Hashable {
         case .unreachable: "Non raggiungibile"
         case .regiaProblem: "La regia ha un problema"
         case .pairingLost: "Non più collegato"
-        case .identityChanged: "QR da rifare"
+        case .identityChanged: "Risponde un altro computer"
         }
     }
 
@@ -101,13 +103,15 @@ public enum ConnectionStatus: Sendable, Hashable {
         case .pairingLost:
             "La regia non riconosce più questo telefono. Inquadra un QR nuovo della regia."
         case .identityChanged:
-            "All'indirizzo della regia risponde un'altra chiave: un'altra regia sulla stessa rete, o la regia reinstallata. Riprovo da solo; se non torna, inquadra il QR nuovo della regia."
+            "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata (reinstallata, o un altro PC), inquadra il suo QR."
         }
     }
 
-    /// The paired phone must scan a QR again.
+    /// The paired phone must scan a QR again (the scan is the primary
+    /// action). Another computer at the address is not that: the phone
+    /// tries again by itself, the scan stays a secondary action.
     public var needsNewQR: Bool {
-        self == .pairingLost || self == .identityChanged
+        self == .pairingLost
     }
 
     public var label: String? {

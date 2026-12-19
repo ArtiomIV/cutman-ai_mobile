@@ -1,4 +1,5 @@
 import CutmanProtocol
+import CutmanTransfer
 import Foundation
 import Testing
 
@@ -66,8 +67,18 @@ struct ConnectionStatusTests {
     func notInEvening() {
         let text = ConnectionStatus.notInEvening(eventName: "Mestre").explanation ?? ""
         #expect(text.hasPrefix("Non sei nella serata: in regia devono premere «Aggiungi»"))
-        #expect(ConnectionStatus.pairingLost.needsNewQR && ConnectionStatus.identityChanged.needsNewQR)
+        #expect(ConnectionStatus.pairingLost.needsNewQR)
         #expect(!ConnectionStatus.unreachable.needsNewQR)
+    }
+
+    @Test("another computer at the regia's address: «riprovo da solo», the scan only a secondary action")
+    func identityChangedIsHonest() {
+        let status = ConnectionStatus.identityChanged
+        #expect(!status.needsNewQR, "never «Inquadra il QR nuovo» as the main action while it retries")
+        #expect(status.pillText == "Risponde un altro computer")
+        #expect(status.explanation?.contains("riprovo da solo") == true)
+        #expect(StopReason.serverIdentityChanged.label.contains("riprovo da solo"))
+        #expect(!StopReason.serverIdentityChanged.label.hasPrefix("La regia ha cambiato identità"))
     }
 
     @Test("the evening's name is known only when the regia said it")

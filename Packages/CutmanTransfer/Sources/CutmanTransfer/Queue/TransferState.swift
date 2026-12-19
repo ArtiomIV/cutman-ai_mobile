@@ -189,7 +189,8 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
         case .uploadFailed: "La regia ha rifiutato il file: va rimandato."
         case .cancelledByRegia: "La regia ha annullato l'invio."
         case .pairingLost: "Il telefono non è più collegato: inquadra di nuovo il QR."
-        case .serverIdentityChanged: "La regia ha cambiato identità: inquadra di nuovo il QR."
+        case .serverIdentityChanged:
+            "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata, inquadra il suo QR."
         case .refused: "La regia ha rifiutato l'invio."
         }
     }
