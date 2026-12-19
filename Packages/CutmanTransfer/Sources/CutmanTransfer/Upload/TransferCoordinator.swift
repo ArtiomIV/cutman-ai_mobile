@@ -1653,7 +1653,6 @@ public actor TransferCoordinator: PartEventSink {
         return api.code == .deviceRevoked || api.code == .deviceUnknown
     }
 
-    /// The evening to upload into: cached, or read from `GET /me`.
     /// The caller was cancelled (iOS ended the wake) while a request of the
     /// opening travelled: its failure says nothing about the regia, so the
     /// item stays as it is (still «in coda») for the next pass. nil: not
@@ -1663,6 +1662,7 @@ public actor TransferCoordinator: PartEventSink {
         return try await store.item(id)
     }
 
+    /// The evening to upload into: cached, or read from `GET /me`.
     private func currentEvent() async -> Result<String, MobileAPIError> {
         if let eventID { return .success(eventID) }
         do {
