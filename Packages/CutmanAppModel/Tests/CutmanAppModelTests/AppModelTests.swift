@@ -118,6 +118,9 @@ actor FakeEngine: QueueEngine {
 
     func set(cancelRegia: RegiaCancel?) { self.cancelRegia = cancelRegia }
     func set(runGate: TestGate?) { self.runGate = runGate }
+    /// `cancel` waits for this gate AFTER cancelling (a removal half done).
+    var cancelGate: TestGate?
+    func set(cancelGate: TestGate?) { self.cancelGate = cancelGate }
 
     private func note(_ call: String) {
         calls.append(call)
@@ -155,6 +158,7 @@ actor FakeEngine: QueueEngine {
             return CancelOutcome(item: item, regia: .alreadyDelivered)
         }
         let outcome = try await offline.cancel(id)
+        if let cancelGate { await cancelGate.wait() }
         return CancelOutcome(item: outcome.item, regia: cancelRegia ?? outcome.regia)
     }
 }

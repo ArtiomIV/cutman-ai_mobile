@@ -118,4 +118,75 @@ struct AutoSendCatchUpTests {
         model.setActive(true)
         try await waitUntil { model.items.map(\.recordingID) == ["pk1-camera"] }
     }
+
+    @Test("«Togli» while a catch-up runs: the video is never queued again (taken out is written first)")
+    func removalRace() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        h.prefs.autoSendSince = since
+        h.videos.save(video("race", at: 5))
+        let model = h.model()
+        await model.start(loop: false)
+        #expect(await model.catchUpRecordings() == 1)
+        let id = try #require(model.items.first).id
+        let gate = TestGate()
+        await h.engine.set(cancelGate: gate)
+        let removal = Task { await model.perform(.remove, on: id) }
+        try await waitUntil { await gate.reached }
+        // The row is cancelled, not yet removed: a wake looks at the library now.
+        #expect(await model.catchUpRecordings() == 0)
+        await gate.open()
+        await removal.value
+        #expect(await model.catchUpRecordings() == 0)
+        #expect(try await h.seeds.store.items().filter { $0.state != .cancelled }.isEmpty)
+        #expect(h.prefs.dismissedRecordings.contains("pk1-race"))
+    }
+
+    @Test("a cancelled row left in the store counts as present for the catch-up")
+    func cancelledRowCounts() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        h.prefs.autoSendSince = since
+        let new = video("left", at: 5)
+        let row = try await h.seeds.store.enqueue(new)
+        _ = try await OfflineEngine(store: h.seeds.store, staging: h.staging).cancel(row.id)
+        h.videos.save(new)
+        let model = h.model()
+        await model.start(loop: false)
+        #expect(await model.catchUpRecordings() == 0)
+    }
+
+    @Test("«Scollega»: every video of the list is taken out for good, the catch-up brings none back")
+    func unpairDismisses() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        h.prefs.autoSendSince = since
+        h.videos.save(video("one", at: 5))
+        h.videos.save(video("two", at: 6))
+        let model = h.model()
+        await model.start(loop: false)
+        #expect(await model.catchUpRecordings() == 2)
+        await model.unpair()
+        #expect(Set(h.prefs.dismissedRecordings).isSuperset(of: ["pk1-one", "pk1-two"]))
+        #expect(await model.catchUpRecordings() == 0)
+    }
+
+    @Test("two wakes at once (the session and a refresh): one runs, the other joins it")
+    func wakesCoalesce() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        let gate = TestGate()
+        await h.engine.set(runGate: gate)
+        let model = h.model()
+        model.setActive(false)
+        let first = Task { await model.backgroundWake() }
+        try await waitUntil { await gate.reached }
+        let second = Task { await model.backgroundWake() }
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.open()
+        await first.value
+        await second.value
+        defer { model.stop() }
+        #expect(await h.engine.calls.filter { $0 == "runOnce" }.count == 1)
+    }
 }

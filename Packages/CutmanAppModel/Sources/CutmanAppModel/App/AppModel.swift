@@ -93,6 +93,8 @@ public final class AppModel {
 
     /// The unpairings being told to the regia, one run at a time.
     @ObservationIgnored private var unpairRun: Task<Void, Never>?
+    /// The background wake running now (`backgroundWake`).
+    @ObservationIgnored private var wakeRun: Task<Void, Never>?
 
     static let failoverAfter = 3
     static let cancelFlushInterval: TimeInterval = 60
@@ -202,6 +204,19 @@ public final class AppModel {
     /// and hands the parts to the background session (which sends them on
     /// while the app sleeps). The loops stay off until the foreground.
     public func backgroundWake() async {
+        // Single flight: a wake that comes while one runs joins it (iOS may
+        // wake the app for its session and for a refresh at once).
+        if let running = wakeRun {
+            await running.value
+            return
+        }
+        let run = Task { await self.oneBackgroundWake() }
+        wakeRun = run
+        await run.value
+        wakeRun = nil
+    }
+
+    private func oneBackgroundWake() async {
         await start(loop: true)
         await catchUpRecordings()
         if let runtime {
@@ -224,12 +239,18 @@ public final class AppModel {
     @discardableResult
     public func catchUpRecordings() async -> Int {
         guard let since = autoSendSince, deps.videos.access() == .full else { return 0 }
+        // The store read ONCE per catch-up (not once per recording).
+        var present = await recordingsInTheStore()
         var queued = 0
         for new in deps.videos.recordings(since: since) {
             // The rule itself, not only the source's fetch: never older.
             guard let created = new.creationDate, created >= since else { continue }
-            if await autoEnqueue(new) { queued += 1 }
+            if await autoEnqueue(new, present: present) {
+                queued += 1
+                present.insert(new.recordingID)
+            }
         }
+        if queued > 0 { await reloadItems() }
         return queued
     }
 
@@ -646,13 +667,16 @@ public final class AppModel {
         let pending = keepForUnpairing(old)
         // 3. Everything else, local.
         var failed = wipePairing(old)
-        var removedRecordings: [String] = []
         var videosLeft = 0
         for item in live {
+            // «Invio automatico» must not bring it back by itself: written
+            // BEFORE the removal (a catch-up may run during the awaits).
+            var dismissed = deps.preferences.dismissedRecordings
+            dismissed.insert(item.recordingID)
+            deps.preferences.dismissedRecordings = dismissed
             do {
                 _ = try await offline.cancel(item.id)
                 try await deps.store.remove(item.id)
-                removedRecordings.append(item.recordingID)
             } catch {
                 videosLeft += 1
             }
@@ -660,10 +684,6 @@ public final class AppModel {
         if videosLeft > 0 {
             failed.append(videosLeft == 1 ? "1 video della lista" : "\(videosLeft) video della lista")
         }
-        // «Invio automatico» must not bring them back by itself.
-        var dismissed = deps.preferences.dismissedRecordings
-        dismissed.formUnion(removedRecordings)
-        deps.preferences.dismissedRecordings = dismissed
         record = nil
         connection = .notPaired
         pairing.cancel()
@@ -957,26 +977,48 @@ public final class AppModel {
         }
     }
 
-    /// - Returns: whether the video was queued now.
-    @discardableResult
-    private func autoEnqueue(_ new: NewTransfer) async -> Bool {
-        guard !deps.preferences.dismissedRecordings.contains(new.recordingID) else { return false }
+    /// One new recording from the watcher.
+    private func autoEnqueue(_ new: NewTransfer) async {
         // Asked of the store itself, not of `items` (read a second ago):
         // a video already in the queue is never announced again.
-        let queued = (try? await deps.store.items()) ?? []
-        guard !queued.contains(where: { $0.recordingID == new.recordingID && $0.state != .cancelled }) else {
-            return false
-        }
-        var done = false
+        let present = await recordingsInTheStore()
+        guard await autoEnqueue(new, present: present) else { return }
+        await reloadItems()
+    }
+
+    /// Every recording the store has a row for, in ANY state: a cancelled
+    /// row (taken out, its removal not finished) counts too, so «Invio
+    /// automatico» never brings it back by itself.
+    private func recordingsInTheStore() async -> Set<String> {
+        Set(((try? await deps.store.items()) ?? []).map(\.recordingID))
+    }
+
+    /// Queues `new` unless it is in `present` or taken out by the user.
+    /// The «taken out» list is read again right before queueing (a removal
+    /// may have happened during the awaits before).
+    /// - Returns: whether the video was queued now.
+    private func autoEnqueue(_ new: NewTransfer, present: Set<String>) async -> Bool {
+        guard !present.contains(new.recordingID),
+            !deps.preferences.dismissedRecordings.contains(new.recordingID)
+        else { return false }
         do {
             _ = try await engine.enqueue(new)
-            toast.show("Nuovo video in coda: \(new.originalName)", .done)
-            done = true
         } catch {
             toast.show("Nuovo video non messo in coda: \(new.originalName)", .refused)
+            return false
         }
-        await reloadItems()
-        return done
+        if deps.preferences.dismissedRecordings.contains(new.recordingID) {
+            // Taken out while it was being queued: it goes again.
+            if let row = try? await deps.store.items().first(where: {
+                $0.recordingID == new.recordingID && $0.state != .cancelled
+            }) {
+                _ = try? await engine.cancel(row.id)
+                try? await deps.store.remove(row.id)
+            }
+            return false
+        }
+        toast.show("Nuovo video in coda: \(new.originalName)", .done)
+        return true
     }
 
     // MARK: - Trasferimenti
@@ -1029,6 +1071,11 @@ public final class AppModel {
             }
         case .remove:
             toast.show("Tolgo…", .working)
+            // FIRST: «Invio automatico» must never bring it back, even if the
+            // removal below fails half-way or a catch-up runs during it.
+            var dismissed = deps.preferences.dismissedRecordings
+            dismissed.insert(item.recordingID)
+            deps.preferences.dismissedRecordings = dismissed
             do {
                 var regia: RegiaCancel = .nothingOpen
                 if !item.state.isFinal {
@@ -1039,9 +1086,6 @@ public final class AppModel {
                         PendingCancel(uploadID: uploadID, registration: record.sessionTokenKey, since: deps.now()))
                 }
                 try await deps.store.remove(id)
-                var dismissed = deps.preferences.dismissedRecordings
-                dismissed.insert(item.recordingID)
-                deps.preferences.dismissedRecordings = dismissed
                 switch regia {
                 case .alreadyDelivered:
                     toast.show("Era già arrivato in regia: tolto solo dalla lista.", .done)
