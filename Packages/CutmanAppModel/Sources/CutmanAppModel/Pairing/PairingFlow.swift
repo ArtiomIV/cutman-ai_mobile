@@ -140,14 +140,14 @@ public final class PairingFlow {
         self.byHandLimit = byHandLimit
     }
 
-    /// The real wait. Not `{ try? await Task.sleep(for: $0) }` as the
-    /// default argument: that closure, awaited in `run` after a nested
-    /// await, aborted the Swift 6.2 task allocator ("freed pointer was not
-    /// the last allocation"); this one does not.
+    /// The real wait, on `ContinuousClock` (it counts while the phone
+    /// sleeps), the clock of the deadlines (`monotonicSeconds`). A static
+    /// closure, not a closure literal as the default argument: that one,
+    /// awaited in `run` after a nested await, aborted the Swift 6.2 task
+    /// allocator ("freed pointer was not the last allocation").
     nonisolated public static let realSleep: @Sendable (Duration) async -> Void = { duration in
-        let (seconds, attoseconds) = duration.components
-        guard seconds >= 0, attoseconds >= 0 else { return }
-        try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000))
+        guard duration > .zero else { return }
+        try? await Task.sleep(for: duration, tolerance: nil, clock: ContinuousClock())
     }
 
     nonisolated private static let origin = ContinuousClock.now

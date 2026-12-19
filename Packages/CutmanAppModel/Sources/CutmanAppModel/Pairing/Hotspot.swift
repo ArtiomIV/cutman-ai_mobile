@@ -94,6 +94,9 @@ final class Wakeup {
     private var continuation: CheckedContinuation<Void, Never>?
     private var pending = false
     private var ticket = 0
+    /// The sleep of the wait in progress: cancelled when the wait ends
+    /// another way (a wake, a cancellation), so no sleep outlives its wait.
+    private var sleeper: Task<Void, Never>?
 
     func wait(upTo delay: Duration, sleep: @escaping @Sendable (Duration) async -> Void) async {
         if pending {
@@ -105,13 +108,13 @@ final class Wakeup {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 self.continuation = continuation
-                Task { @MainActor [weak self] in
+                sleeper = Task { @MainActor [weak self] in
                     await sleep(delay)
-                    self?.fire(ticket: mine)
+                    self?.fire(ticket: mine, slept: true)
                 }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.fire(ticket: mine) }
+            Task { @MainActor [weak self] in self?.fire(ticket: mine, slept: false) }
         }
     }
 
@@ -119,15 +122,22 @@ final class Wakeup {
     func wake() {
         if let continuation {
             self.continuation = nil
+            endSleep()
             continuation.resume()
         } else {
             pending = true
         }
     }
 
-    private func fire(ticket mine: Int) {
+    private func fire(ticket mine: Int, slept: Bool) {
         guard mine == ticket, let continuation else { return }
         self.continuation = nil
+        if slept { sleeper = nil } else { endSleep() }
         continuation.resume()
+    }
+
+    private func endSleep() {
+        sleeper?.cancel()
+        sleeper = nil
     }
 }
