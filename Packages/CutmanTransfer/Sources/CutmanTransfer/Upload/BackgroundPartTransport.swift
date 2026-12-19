@@ -231,8 +231,13 @@ public actor BackgroundPartTransport: PartTransport {
     private let session: any BackgroundUploadSession
     private weak var sink: (any PartEventSink)?
     private var live: [Key: Live] = [:]
-    /// Tasks this transport cancelled: their end is not an event.
-    private var cancelledByUs: Set<Int> = []
+    /// Tasks this transport cancelled, and when: their end is not an event.
+    /// Kept `cancelledMemory` at most (an end that never comes, because the
+    /// session dropped it, must not keep its entry for ever; one later than
+    /// that is an old opening's, which the queue ignores by its epoch).
+    private var cancelledByUs: [Int: Date] = [:]
+    static let cancelledMemory: TimeInterval = 600
+    private let now: @Sendable () -> Date
     private var invalidated = false
     /// The first `getAllTasks`: nothing is decided before it (a relaunch
     /// would queue again what iOS still holds).
@@ -246,13 +251,27 @@ public actor BackgroundPartTransport: PartTransport {
         route = BackgroundTaskTag.route(endpoint: endpoint, pin: pin)
         baseURL = endpoint.baseURL
         self.session = session
+        now = Date.init
     }
 
-    /// For the tests: any base URL.
-    init(baseURL: URL, route: String, session: any BackgroundUploadSession) {
+    /// For the tests: any base URL, any clock.
+    init(
+        baseURL: URL, route: String, session: any BackgroundUploadSession,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
         self.route = route
         self.baseURL = baseURL
         self.session = session
+        self.now = now
+    }
+
+    /// Tasks cancelled and not ended yet (tests).
+    var cancelledCount: Int { cancelledByUs.count }
+
+    private func rememberCancelled(_ ids: some Sequence<Int>) {
+        let at = now()
+        cancelledByUs = cancelledByUs.filter { at.timeIntervalSince($0.value) < Self.cancelledMemory }
+        for id in ids { cancelledByUs[id] = at }
     }
 
     public func attach(_ sink: any PartEventSink) {
@@ -295,7 +314,7 @@ public actor BackgroundPartTransport: PartTransport {
         }
         loaded = true
         if !foreign.isEmpty {
-            cancelledByUs.formUnion(foreign)
+            rememberCancelled(foreign)
             await session.cancel(foreign)
         }
     }
@@ -310,7 +329,7 @@ public actor BackgroundPartTransport: PartTransport {
                 // opening's is replaced (its end sends no event).
                 guard current.epoch < part.epoch else { continue }
                 if let old = current.taskID {
-                    cancelledByUs.insert(old)
+                    rememberCancelled([old])
                     await session.cancel([old])
                 }
             }
@@ -329,7 +348,7 @@ public actor BackgroundPartTransport: PartTransport {
             guard live[key]?.epoch == part.epoch, live[key]?.taskID == nil else {
                 // Cancelled or replaced while the task was being made.
                 if let taskID {
-                    cancelledByUs.insert(taskID)
+                    rememberCancelled([taskID])
                     await session.cancel([taskID])
                 }
                 continue
@@ -356,7 +375,7 @@ public actor BackgroundPartTransport: PartTransport {
             if let taskID = current.taskID { ids.append(taskID) }
         }
         guard !ids.isEmpty else { return }
-        cancelledByUs.formUnion(ids)
+        rememberCancelled(ids)
         await session.cancel(ids)
     }
 
@@ -368,7 +387,7 @@ public actor BackgroundPartTransport: PartTransport {
         await ensureLoaded()
         let ids = live.values.compactMap(\.taskID)
         live = [:]
-        cancelledByUs.formUnion(ids)
+        rememberCancelled(ids)
         if !ids.isEmpty { await session.cancel(ids) }
     }
 
@@ -383,7 +402,7 @@ public actor BackgroundPartTransport: PartTransport {
         // After the first listing: a task listed as running and then ended
         // must not stay in `live` (the queue would wait for it forever).
         await ensureLoaded()
-        if cancelledByUs.remove(completion.taskID) != nil { return }
+        if cancelledByUs.removeValue(forKey: completion.taskID) != nil { return }
         guard !invalidated else { return }
         let key = Key(uploadID: tag.uploadID, index: tag.index)
         if let current = live[key] {

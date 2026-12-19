@@ -43,8 +43,19 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
     private let lock = NSLock()
     private var session: URLSession?
     private var routes = BackgroundRoutes()
-    /// Tasks cancelled through this session: their end is no event.
-    private var cancelledIDs: Set<Int> = []
+    /// Tasks cancelled through this session, and when: their end is no
+    /// event. Kept `BackgroundPartTransport.cancelledMemory` at most (a task
+    /// already ended when it was cancelled never ends again).
+    private var cancelledIDs: [Int: Date] = [:]
+
+    /// Lock held.
+    private func rememberCancelled(_ ids: some Sequence<Int>) {
+        let now = Date()
+        cancelledIDs = cancelledIDs.filter {
+            now.timeIntervalSince($0.value) < BackgroundPartTransport.cancelledMemory
+        }
+        for id in ids { cancelledIDs[id] = now }
+    }
     private var rejectedAt: [String: Date] = [:]
     private var bodies: [Int: Data] = [:]
     private var transports: [WeakTransport] = []
@@ -132,7 +143,7 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
                     guard let tag = BackgroundTaskTag(task.taskDescription) else { return false }
                     return !self.routes.isOurs(route: tag.route)
                 }
-                self.cancelledIDs.formUnion(found.map(\.taskIdentifier))
+                self.rememberCancelled(found.map(\.taskIdentifier))
                 return found
             }
             foreign.forEach { $0.cancel() }
@@ -175,7 +186,7 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
 
     public func cancel(_ taskIDs: [Int]) async {
         let ids = Set(taskIDs)
-        lock.withLock { cancelledIDs.formUnion(ids) }
+        lock.withLock { rememberCancelled(ids) }
         for task in await activate().allTasks where ids.contains(task.taskIdentifier) {
             task.cancel()
         }
@@ -245,7 +256,7 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
         let (target, kept) = lock.withLock { () -> (BackgroundPartTransport?, Bool) in
             // Cancelled through this session (an earlier regia, a
             // cancelled upload): its end says nothing.
-            if cancelledIDs.remove(completion.taskID) != nil { return (nil, false) }
+            if cancelledIDs.removeValue(forKey: completion.taskID) != nil { return (nil, false) }
             transports.removeAll { $0.value == nil }
             let live = transports.map { (route: $0.route, pin: $0.pin) }
             switch routes.decide(route: BackgroundTaskTag(completion.tag)?.route, transports: live) {

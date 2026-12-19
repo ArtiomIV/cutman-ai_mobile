@@ -258,6 +258,23 @@ struct BackgroundPartTransportTests {
         #expect(await sink.events.isEmpty)
     }
 
+    @Test("cancelled tasks whose end never comes are not remembered for ever")
+    func cancelledMemoryBounded() async throws {
+        let session = FakeBackgroundSession()
+        let clock = MovableClock()
+        let transport = BackgroundPartTransport(
+            baseURL: baseURL, route: Self.route, session: session, now: { clock.now })
+        await transport.start([try part(index: 0), try part(index: 1)], token: token)
+        await transport.cancel(uploadID: uploadID)
+        #expect(await transport.cancelledCount == 2)
+        // The session dropped their ends (another route took them): never
+        // reported here. Later cancels forget them once they are old.
+        clock.advance(BackgroundPartTransport.cancelledMemory + 1)
+        await transport.start([try part(index: 2)], token: token)
+        await transport.cancel(uploadID: uploadID)
+        #expect(await transport.cancelledCount == 1, "only the recent one")
+    }
+
     @Test("start twice for one opening: one task; a newer opening replaces it, the old end is silent")
     func epochs() async throws {
         let session = FakeBackgroundSession()
@@ -512,4 +529,14 @@ final class Counter: @unchecked Sendable {
 
     func bump() { lock.withLock { count += 1 } }
     var value: Int { lock.withLock { count } }
+}
+
+/// A wall clock the test moves.
+final class MovableClock: @unchecked Sendable {
+    // @unchecked: `current` is touched only under `lock`.
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_800_000_000)
+
+    var now: Date { lock.withLock { current } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { current += seconds } }
 }
