@@ -23,6 +23,9 @@ public enum ChunkSourceError: Error, Sendable, Equatable {
     /// The original is gone or cannot be read (deleted from the library,
     /// no original resource, PhotoKit failure).
     case unreadable
+    /// The read was stopped from outside (the end of a background wake, a
+    /// cancelled task): nothing is wrong with the video, it goes on later.
+    case cancelled
 }
 
 /// A source over a file on disk, read in chunks of `chunkSize` bytes (the

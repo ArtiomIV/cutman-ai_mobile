@@ -676,6 +676,48 @@ struct TransferCoordinatorTests {
         #expect(env.staging.itemIDsOnDisk().isEmpty)
     }
 
+    /// A source that stops with `CancellationError` once `after` bytes went.
+    struct CancelledSource: ChunkSource {
+        let data: Data
+        let after: Int
+
+        func read(_ onChunk: @escaping @Sendable (Data) throws -> Void) async throws {
+            var offset = 0
+            while offset < data.count {
+                if offset >= after { throw CancellationError() }
+                let end = min(offset + Int(mib), data.count)
+                try onChunk(data.subdata(in: offset..<end))
+                offset = end
+            }
+        }
+    }
+
+    @Test("a preparation cut short from outside (the end of a background wake): parts and journal kept, back to «da preparare», then resumed",
+          arguments: [true, false])
+    func preparationInterrupted(byCancellationError: Bool) async throws {
+        let env = TestEnvironment()
+        let (coordinator, _) = try await env.launch()
+        let queued = try await coordinator.enqueue(env.video())
+        let data = testBytes(count: fileSize)
+        let cut = Int(9 * mib)
+        let source: any ChunkSource = byCancellationError
+            ? CancelledSource(data: data, after: cut)
+            : MemoryChunkSource(data: data, chunkSize: Int(mib), failAfter: (cut, .cancelled))
+        let back = try await coordinator.prepare(queued.id, from: source)
+        #expect(back.state == .toPrepare, "never «originale non disponibile»")
+        #expect(back.stopReason == nil)
+        #expect(env.staging.existingParts(for: queued.id).contains(0), "the full part stays")
+        let journal = env.staging.directory(for: queued.id).appendingPathComponent("parts.json")
+        #expect(FileManager.default.fileExists(atPath: journal.path), "the journal stays")
+        let part0 = env.staging.partURL(for: queued.id, index: 0)
+        let written = try FileManager.default.attributesOfItem(atPath: part0.path)[.modificationDate] as? Date
+        let ready = try await coordinator.prepare(queued.id, from: MemoryChunkSource(data: data))
+        #expect(ready.state == .queued && ready.sha256 == sha256Hex(data))
+        #expect(
+            try FileManager.default.attributesOfItem(atPath: part0.path)[.modificationDate] as? Date == written,
+            "the kept part was not written again")
+    }
+
     // MARK: - Part failures
 
     @Test("a part that fails is sent again alone; the others are untouched")

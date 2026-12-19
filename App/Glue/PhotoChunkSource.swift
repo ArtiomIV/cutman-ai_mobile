@@ -21,7 +21,9 @@ struct PhotoChunkSource: ChunkSource {
             // passes through unchanged.
             switch error {
             case .notOnDevice: throw ChunkSourceError.notOnDevice
-            case .notFound, .failed, .cancelled: throw ChunkSourceError.unreadable
+            // Stopped from outside (the end of a wake): not the video's fault.
+            case .cancelled: throw ChunkSourceError.cancelled
+            case .notFound, .failed: throw ChunkSourceError.unreadable
             }
         }
     }

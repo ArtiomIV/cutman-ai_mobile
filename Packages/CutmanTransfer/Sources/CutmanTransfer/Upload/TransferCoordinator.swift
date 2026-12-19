@@ -329,6 +329,19 @@ public actor TransferCoordinator: PartEventSink {
                 try await source.read { chunk in try writer.append(chunk) }
                 file = try writer.finish()
             } catch {
+                if Self.isInterruption(error) || Task.isCancelled {
+                    // Stopped from outside (the end of a background wake,
+                    // T16.13): the full parts and their journal stay, the
+                    // item goes back to «da preparare»; never «originale
+                    // non disponibile», never a «Riprova» needed. A cancel
+                    // meanwhile wins: then the parts go.
+                    do {
+                        return try await store.update(id, event: .reprepare)
+                    } catch {
+                        writer.discard()
+                        throw error
+                    }
+                }
                 writer.discard()
                 throw error
             }
@@ -1395,6 +1408,14 @@ public actor TransferCoordinator: PartEventSink {
             return .success(event.eventID)
         } catch {
             return .failure(error)
+        }
+    }
+
+    /// A preparation stopped from outside, not by the video or the disk.
+    static func isInterruption(_ error: any Error) -> Bool {
+        switch error {
+        case ChunkSourceError.cancelled, PreparationError.source(.cancelled), is CancellationError: true
+        default: false
         }
     }
 
