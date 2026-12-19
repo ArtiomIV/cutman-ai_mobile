@@ -4,7 +4,8 @@ import Testing
 @testable import CutmanProtocol
 
 /// The QR of «Hotspot regia» (PROTOCOL.md § 3, contract v1.2): `wifi_ssid`
-/// and `wifi_pass`, both or neither, each at most once.
+/// and `wifi_pass`, each at most once; unusable ones are ignored, never a
+/// reason to refuse the QR (the LAN path must always work).
 @Suite("Pairing QR with the regia's hotspot")
 struct HotspotInviteTests {
     typealias T = PairingInviteTests
@@ -49,14 +50,12 @@ struct HotspotInviteTests {
         #expect(String(describing: network).contains("Regia CutManAI"), "the network's name may show")
     }
 
-    @Test("both or neither")
-    func bothOrNeither() {
-        #expect(throws: PairingInviteError.incompleteNetwork) {
-            try PairingInvite(uri: T.uri(["wifi_ssid": "Regia"]))
-        }
-        #expect(throws: PairingInviteError.incompleteNetwork) {
-            try PairingInvite(uri: T.uri(["wifi_pass": "esempio-password"]))
-        }
+    @Test("one key without the other: the QR pairs, with no hotspot")
+    func bothOrNeither() throws {
+        let alone = try PairingInvite(uri: T.uri(["wifi_ssid": "Regia"]))
+        #expect(alone.network == nil)
+        #expect(alone.hosts == (try PairingInvite(uri: T.uri([:]))).hosts, "the LAN part is untouched")
+        #expect(try PairingInvite(uri: T.uri(["wifi_pass": "esempio-password"])).network == nil)
     }
 
     @Test("each at most once")
@@ -90,15 +89,15 @@ struct HotspotInviteTests {
     }
 
     @Test(
-        "network names that are refused",
+        "network names the phone cannot use: the QR pairs, the hotspot is ignored",
         arguments: [
             "", String(repeating: "x", count: 33), String(repeating: "%C3%A8", count: 16) + "x",  // 33 bytes
             "Regia%0A", "Regia%00", "%7F", "Regia%E2%80%AE",  // newline, NUL, DEL, bidi override
         ])
-    func invalidSSID(ssid: String) {
-        #expect(throws: PairingInviteError.invalidNetworkName) {
-            try PairingInvite(uri: Self.hotspotURI(ssid: ssid))
-        }
+    func invalidSSID(ssid: String) throws {
+        let invite = try PairingInvite(uri: Self.hotspotURI(ssid: ssid))
+        #expect(invite.network == nil)
+        #expect(invite.hosts == ["192.168.137.1"] && invite.name == "Regia CutManAI")
     }
 
     @Test(
@@ -112,15 +111,13 @@ struct HotspotInviteTests {
     }
 
     @Test(
-        "passwords that are refused",
+        "passwords the phone cannot use: the QR pairs, the hotspot is ignored",
         arguments: [
             "", "1234567", String(repeating: "g", count: 64),  // 64 but not hex
             String(repeating: "0", count: 65), "password%0A", "password%C3%A8", "tab%09tab12",
         ])
-    func invalidPassphrase(pass: String) {
-        #expect(throws: PairingInviteError.invalidNetworkPassword) {
-            try PairingInvite(uri: Self.hotspotURI(pass: pass))
-        }
+    func invalidPassphrase(pass: String) throws {
+        #expect(try PairingInvite(uri: Self.hotspotURI(pass: pass)).network == nil)
     }
 
     @Test("exactly 64 hex digits is a raw key, 63 printable characters a passphrase")

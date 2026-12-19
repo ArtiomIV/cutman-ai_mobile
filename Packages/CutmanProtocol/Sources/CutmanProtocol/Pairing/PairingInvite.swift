@@ -5,7 +5,11 @@ import Foundation
 ///     cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=<pin>&code=<code>&name=Regia%20CutManAI
 ///
 /// With «Hotspot regia» on (contract v1.2), also `wifi_ssid` and `wifi_pass`:
-/// the network to join first. Both or neither, each at most once.
+/// the network to join if no address answers. Each at most once (a
+/// duplicate refuses the QR), but they are an extra, never a condition: one
+/// without the other, or a value the phone cannot use (a bidi mark in the
+/// name, a password iOS refuses), makes `network` nil and the QR still
+/// pairs over the LAN.
 ///
 /// The parser is strict: the QR is untrusted input (anyone can print one).
 /// Every key but `host` appears exactly once, no unknown key, no userinfo,
@@ -83,15 +87,14 @@ public struct PairingInvite: Sendable, Equatable {
         guard Self.isValidName(name) else { throw .invalidName }
         self.name = name
 
-        switch (single["wifi_ssid"], single["wifi_pass"]) {
-        case (nil, nil):
-            network = nil
-        case (let ssid?, let pass?):
-            guard HotspotNetwork.isValidSSID(ssid) else { throw .invalidNetworkName }
-            guard HotspotNetwork.isValidPassphrase(pass) else { throw .invalidNetworkPassword }
+        // Both usable, or the hotspot is ignored (both keys): the LAN path
+        // never depends on them.
+        if let ssid = single["wifi_ssid"], let pass = single["wifi_pass"], HotspotNetwork.isValidSSID(ssid),
+            HotspotNetwork.isValidPassphrase(pass)
+        {
             network = HotspotNetwork(ssid: ssid, passphrase: Secret(pass))
-        default:
-            throw .incompleteNetwork
+        } else {
+            network = nil
         }
     }
 
@@ -142,12 +145,6 @@ public enum PairingInviteError: Error, Sendable, Equatable {
     case invalidPin
     case invalidCode
     case invalidName
-    /// `wifi_ssid` without `wifi_pass`, or the other way round.
-    case incompleteNetwork
-    /// `wifi_ssid` is not 1 to 32 bytes of UTF-8 without control characters.
-    case invalidNetworkName
-    /// `wifi_pass` is neither 8 to 63 printable ASCII nor 64 hex digits.
-    case invalidNetworkPassword
 }
 
 /// A Wi-Fi network to join: the regia PC's hotspot (PROTOCOL.md § 3,
