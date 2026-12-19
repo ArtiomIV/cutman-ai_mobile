@@ -386,10 +386,11 @@ public final class AppModel {
     }
 
     /// Removes these networks from iOS. `keepingCurrent`: not one the
-    /// pairing of now uses (a regia paired again on the same hotspot
-    /// before its old unpairing was told).
+    /// pairing of now uses, nor the one of a pairing in progress (a regia
+    /// paired again on the same hotspot before its old unpairing was told:
+    /// the told unpairing must not throw the phone off it).
     private func forgetNetworks(_ ssids: [String], keepingCurrent: Bool) async {
-        let inUse = keepingCurrent ? Set(knownHotspotSSIDs()) : []
+        let inUse = keepingCurrent ? Set(knownHotspotSSIDs() + [pairing.networkInUse].compactMap { $0 }) : []
         for ssid in Set(ssids).subtracting(inUse).sorted() { await deps.hotspot.forget(ssid: ssid) }
     }
 

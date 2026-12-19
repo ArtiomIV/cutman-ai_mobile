@@ -411,6 +411,35 @@ struct UnpairTests {
         #expect(model.pairing.phase == .accepted(regiaName: "PC di regia", label: "CAM1"))
     }
 
+    @Test("paired again on the same hotspot: the old unpairing, told first, never makes iOS forget it")
+    func repairOnTheSameHotspot() async throws {
+        let h = try Harness()
+        try PendingUnpairStore(store: h.secrets).save(
+            PendingUnpair(
+                record: Harness.record(deviceID: "OLD1"), keyBlob: Data([2, 1]), since: t0,
+                hotspotSSIDs: ["Regia CutManAI"]))
+        let unpairing = ScriptedUnpairing([.success(revoked)])
+        let sent = PairingRequestSent(
+            started: PairingStarted(
+                pairingID: Secret("P" + String(repeating: "a", count: 21)), matchCode: "4821", status: .pending,
+                expiresAt: t0.addingTimeInterval(120)),
+            endpoint: try #require(MobileEndpoint(host: "192.168.137.1", port: 8711)))
+        let service = SequencedPairing([.success(sent)], status: PairingStatusOut(status: .accepted, deviceID: "DEV2", label: "CAM1"))
+        let hotspot = FakeHotspot(.joined)
+        var deps = h.dependencies()
+        deps.now = { TestClock(self.t0).now }
+        deps.unpairAtRegia = { pending, extra in unpairing.call(pending, extra) }
+        deps.makePairingService = { service }
+        deps.hotspot = hotspot
+        let model = AppModel(dependencies: deps)
+        model.scanned(hotspotInviteURI())
+        await model.pairing.settle()
+        #expect(unpairing.calls.count == 1, "told before the request")
+        #expect(model.pendingUnpairings.isEmpty)
+        #expect(hotspot.forgotten.isEmpty, "the phone is on that network: \(hotspot.forgotten)")
+        #expect(model.pairing.phase == .accepted(regiaName: "PC di regia", label: "CAM1"))
+    }
+
     @Test("§ 11.6 only for the same regia (pin); another regia's QR pairs at once")
     func otherRegiaPairsAtOnce() async throws {
         let h = try Harness()

@@ -203,6 +203,13 @@ public final class PairingFlow {
         wakeup.wake()
     }
 
+    /// The hotspot of the attempt in progress (its QR's `wifi_ssid`): the
+    /// phone may be on it, so iOS must not forget it meanwhile.
+    public var networkInUse: String? {
+        guard phase.isActive || isFinishing else { return nil }
+        return current?.network?.ssid
+    }
+
     /// The hotspot's password, only while the user is asked to join by hand
     /// (the screen's «Mostra»).
     public var passwordToJoinByHand: Secret? {
