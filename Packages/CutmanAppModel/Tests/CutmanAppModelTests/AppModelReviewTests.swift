@@ -344,7 +344,48 @@ struct AppModelReviewTests {
         await model.unpair()
         #expect(model.toast.current?.kind == .refused)
         #expect(model.toast.current?.text.contains("la chiave del telefono") == true)
+        #expect(model.toast.current?.text.contains("«Scollega»") == false, "no «Scollega» left to press")
+        #expect(model.toast.current?.text.contains("non verrà riusata") == true)
         #expect(model.record == nil)
+        #expect(h.prefs.retiredDeviceKey != nil)
+    }
+
+    @Test("a key Scollega could not delete is never paired again: deleted first, or the pairing refused")
+    func retiredKeyNeverReused() async throws {
+        let flaky = FlakySecrets()
+        let h = try Harness(secrets: flaky)
+        try h.savePairing()
+        _ = try storedSoftwareKey(in: flaky)
+        flaky.failDeletes([DeviceKeyStore.storageKey])
+        let model = h.model(pairing: try Harness.accepting(deviceID: "NEW"))
+        await model.start(loop: false)
+        await model.unpair()
+        // The Keychain still refuses: the pairing stops, the old key unused.
+        model.openScanner()
+        model.scanned(inviteURI())
+        await model.pairing.settle()
+        guard case .failed(let message) = model.pairing.phase else {
+            Issue.record("phase \(model.pairing.phase)")
+            return
+        }
+        #expect(message == PairingFailure.oldKeyKept.message)
+        #expect(model.record == nil)
+        // It deletes now: the old key goes before the new pairing.
+        flaky.failDeletes([])
+        model.openScanner()
+        model.scanned(inviteURI())
+        await model.pairing.settle()
+        #expect(model.record?.deviceID == "NEW")
+        #expect(try flaky.data(for: DeviceKeyStore.storageKey) == nil, "the retired key is gone")
+        #expect(h.prefs.retiredDeviceKey == nil)
+    }
+
+    @Test("the toast when the saved pairing stayed: restart, it comes back, Scollega again")
+    func wipeLeftRecordMessage() {
+        let text = AppModel.wipeLeftMessage([AppModel.recordLeft], videosLeft: 0)
+        #expect(text.contains("Riavvia l'app") && text.contains("«Scollega»"))
+        let videos = AppModel.wipeLeftMessage(["2 video della lista"], videosLeft: 2)
+        #expect(videos.contains("«Togli»") && !videos.contains("«Scollega»"))
     }
 
     // MARK: 9. Pairing feedback

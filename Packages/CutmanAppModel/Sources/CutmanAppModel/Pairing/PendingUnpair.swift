@@ -19,8 +19,10 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
     /// Failed attempts so far (picks the next pause).
     public var attempts: Int
     /// No automatic attempt before this (launch, foreground and a Wi-Fi
-    /// change try anyway).
+    /// change try anyway, at most once per `eventSpacing`).
     public var nextAttemptAt: Date
+    /// When it was last tried (any way); `nil` before the first try.
+    public var lastAttemptAt: Date?
     /// The old key, `DeviceKeyStore.storedBlob` format.
     var keyBlob: Data
 
@@ -52,6 +54,11 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
     /// The regia forgets a phone unused for 180 days (PROTOCOL.md § 9,
     /// `device_unknown`): the record may go then.
     public static let lifetime: TimeInterval = 180 * 24 * 3600
+
+    /// The least time between two attempts set off by events (launch,
+    /// foreground, every Wi-Fi change, the hotspot's join loop): they
+    /// ignore the pause, but never come in a burst.
+    public static let eventSpacing: TimeInterval = 60
 
     /// The pause after the n-th failed attempt (1-based): growing, then
     /// every half hour.

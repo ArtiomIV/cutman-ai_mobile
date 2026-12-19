@@ -161,13 +161,46 @@ struct UnpairTests {
         #expect(second.attempts == 2)
         #expect(second.nextAttemptAt == t0.addingTimeInterval(35 + 60), "a longer pause")
 
-        // A forced try (launch, foreground, Wi-Fi change) does not wait.
+        // A forced try (launch, foreground, Wi-Fi change) right after
+        // another try waits for `eventSpacing` (no burst)...
         clock.advance(1)
+        await model.retryUnpairings(force: true)
+        #expect(unpairing.calls.count == 1)
+        // ...then goes, whatever the pause says.
+        clock.advance(PendingUnpair.eventSpacing - 1)
         await model.retryUnpairings(force: true)
         #expect(unpairing.calls.count == 2)
         #expect(unpairing.calls.last?.deviceID == "DEV1")
         #expect(model.pendingUnpairings.isEmpty, "device_revoked means done (§ 11.3)")
         #expect(!h.memorySecrets.keys.contains { $0.hasPrefix(PendingUnpair.storagePrefix) }, "the old key is gone too")
+    }
+
+    @Test("forced tries (launch, foreground, each Wi-Fi change) never lengthen the pause and never come in a burst")
+    func eventTriesRateLimited() async throws {
+        let h = try Harness()
+        _ = try paired(h)
+        let clock = TestClock(t0)
+        let unpairing = ScriptedUnpairing([.failure(.transport(.timedOut))])
+        let model = model(h, clock: clock, unpairing: unpairing)
+        await model.start(loop: false)
+        let launches = unpairing.calls.count
+        h.regia.set(unpair: .failure(.transport(.timedOut)))
+        await model.unpair()
+        #expect(model.pendingUnpairings.first?.attempts == 1)
+        // A burst of network changes within the spacing: one try at most.
+        clock.advance(5)
+        for _ in 0..<5 {
+            await model.retryUnpairings(force: true)
+            clock.advance(1)
+        }
+        #expect(unpairing.calls.count - launches <= 1, "\(unpairing.calls.count - launches) tries")
+        #expect(model.pendingUnpairings.first?.attempts == 1, "forced tries do not lengthen the pause")
+        // Past the spacing: one more forced try, still not counted.
+        clock.advance(PendingUnpair.eventSpacing)
+        let before = unpairing.calls.count
+        await model.retryUnpairings(force: true)
+        #expect(unpairing.calls.count == before + 1)
+        #expect(model.pendingUnpairings.first?.attempts == 1)
     }
 
     @Test("ANOTHER regia answers at the same address (its own key): the record stays, tried again later")

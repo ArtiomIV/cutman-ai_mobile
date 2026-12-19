@@ -125,8 +125,15 @@ public final class AppModel {
         autoSendSince = dependencies.preferences.autoSendSince
         toast = ToastCenter()
         self.cameraState = cameraState
+        let makeService = dependencies.makePairingService
+        let secrets = dependencies.secrets
+        let keyPreferences = dependencies.preferences
         pairing = PairingFlow(
-            service: LazyPairingService(make: dependencies.makePairingService), phase: pairingPhase,
+            service: LazyPairingService(make: {
+                // A key «Scollega» could not delete is never paired again.
+                try RetiredDeviceKey.deleteIfStill(in: secrets, preferences: keyPreferences)
+                return try makeService()
+            }), phase: pairingPhase,
             hotspot: dependencies.hotspot, now: dependencies.now)
         regiaHotspot = saved.flatMap { HotspotCredentialStore(store: dependencies.secrets).network(pin: $0.spkiPin) }
         let preferences = dependencies.preferences
@@ -575,15 +582,19 @@ public final class AppModel {
         let vault = UploadTokenVault(store: deps.secrets)
         for uploadID in vault.storedUploadIDs() { vault.remove(for: uploadID) }
         deleteSessionTokens()
+        let blob = try? DeviceKeyStore.storedBlob(in: deps.secrets)
         do {
             try DeviceKeyStore.delete(from: deps.secrets)
         } catch {
-            failed.append("la chiave del telefono")
+            // Never reused for a new pairing (§ 11.2): deleted before it, or
+            // that pairing refused.
+            if let blob { deps.preferences.retiredDeviceKey = RetiredDeviceKey.fingerprint(blob) }
+            failed.append(Self.keyLeft)
         }
         do {
             try records.delete()
         } catch {
-            failed.append("il collegamento salvato")
+            failed.append(Self.recordLeft)
         }
         HotspotCredentialStore(store: deps.secrets).deleteAll()
         regiaHotspot = nil
@@ -703,14 +714,33 @@ public final class AppModel {
         if autoSendSince != nil { startWatching() }
         isUnpairing = false
         guard failed.isEmpty else {
-            toast.show(
-                "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). Riavvia l'app e riprova «Scollega».",
-                .refused)
+            toast.show(Self.wipeLeftMessage(failed, videosLeft: videosLeft), .refused)
             await tellRegia(pending, session: session, announce: false)
             return
         }
         toast.show("Telefono scollegato. Lo dico alla regia…", .working)
         await tellRegia(pending, session: session, announce: true)
+    }
+
+    static let keyLeft = "la chiave del telefono"
+    static let recordLeft = "il collegamento salvato"
+
+    /// What «Scollega» says when something stayed on the phone, and what to
+    /// do about each: the saved pairing comes back at the next launch (so
+    /// «Scollega» is there again), the key is deleted before the next
+    /// pairing (never reused), videos are taken off by hand.
+    static func wipeLeftMessage(_ failed: [String], videosLeft: Int) -> String {
+        var advice: [String] = []
+        if failed.contains(recordLeft) {
+            advice.append("Riavvia l'app: il collegamento ricompare, premi di nuovo «Scollega».")
+        } else if failed.contains(keyLeft) {
+            advice.append("La chiave non verrà riusata: la cancello prima del prossimo collegamento.")
+        }
+        if videosLeft > 0 {
+            advice.append("I video rimasti li togli dalla lista con «Togli».")
+        }
+        return "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). "
+            + advice.joined(separator: " ")
     }
 
     /// The first `DELETE /me` of «Scollega», with the session it still holds
@@ -757,11 +787,25 @@ public final class AppModel {
         return pending
     }
 
+    /// What set off an attempt to tell the regia.
+    enum UnpairTrigger {
+        /// «Scollega» itself, or the timer once the pause is over: counts
+        /// toward the growing pause.
+        case scheduled
+        /// Launch, foreground, a Wi-Fi change, the hotspot's join loop:
+        /// does not wait for the pause, at most once per
+        /// `PendingUnpair.eventSpacing`, and does not lengthen the pause.
+        case event
+        /// A QR of that regia scanned (§ 11.6): now, whatever came before.
+        case user
+    }
+
     /// One `DELETE /me` attempt, and its record updated: deleted (with its
     /// key) when done or given up, otherwise the next pause set.
     @discardableResult
     private func attemptUnpairing(
-        _ pending: PendingUnpair, held: (any RegiaStatusSource)?, extra: [MobileEndpoint]
+        _ pending: PendingUnpair, held: (any RegiaStatusSource)?, extra: [MobileEndpoint],
+        trigger: UnpairTrigger = .scheduled
     ) async -> UnpairOutcome {
         let result: Result<Unpaired, MobileAPIError>
         if let held {
@@ -779,9 +823,17 @@ public final class AppModel {
         case .done, .giveUp:
             store.delete(pending)
         case .retryLater:
+            let now = deps.now()
             var next = pending
-            next.attempts += 1
-            next.nextAttemptAt = deps.now().addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts))
+            next.lastAttemptAt = now
+            if trigger == .scheduled || next.attempts == 0 {
+                next.attempts += 1
+                next.nextAttemptAt = now.addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts))
+            } else {
+                // Not a step of the pause: the timer's next try is not sooner.
+                next.nextAttemptAt = max(
+                    pending.nextAttemptAt, now.addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts)))
+            }
             try? store.save(next)
         }
         return outcome
@@ -792,7 +844,7 @@ public final class AppModel {
     /// every one). Records older than `PendingUnpair.lifetime` go.
     func retryUnpairings(force: Bool) async {
         _ = await serialUnpairing { model in
-            await model.runPendingUnpairings(force: force, pin: nil, extra: [])
+            await model.runPendingUnpairings(trigger: force ? .event : .scheduled, pin: nil, extra: [])
         }
     }
 
@@ -809,11 +861,11 @@ public final class AppModel {
         let endpoints = invite.endpoints
         let pin = invite.spkiPin
         _ = await serialUnpairing { model in
-            await model.runPendingUnpairings(force: true, pin: pin, extra: endpoints)
+            await model.runPendingUnpairings(trigger: .user, pin: pin, extra: endpoints)
         }
     }
 
-    private func runPendingUnpairings(force: Bool, pin: String?, extra: [MobileEndpoint]) async {
+    private func runPendingUnpairings(trigger: UnpairTrigger, pin: String?, extra: [MobileEndpoint]) async {
         let store = PendingUnpairStore(store: deps.secrets)
         let now = deps.now()
         for pending in store.all() {
@@ -822,8 +874,19 @@ public final class AppModel {
                 store.delete(pending)
                 continue
             }
-            if !force && now < pending.nextAttemptAt { continue }
-            await attemptUnpairing(pending, held: nil, extra: extra)
+            switch trigger {
+            case .scheduled:
+                if now < pending.nextAttemptAt { continue }
+            case .event:
+                if now < pending.nextAttemptAt, let last = pending.lastAttemptAt,
+                    now.timeIntervalSince(last) < PendingUnpair.eventSpacing
+                {
+                    continue
+                }
+            case .user:
+                break
+            }
+            await attemptUnpairing(pending, held: nil, extra: extra, trigger: trigger)
         }
     }
 

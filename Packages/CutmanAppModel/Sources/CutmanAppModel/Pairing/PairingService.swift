@@ -30,6 +30,9 @@ public enum PairingFailure: Error, Sendable, Equatable {
     case windowClosed
     /// The phone's key could not be created.
     case keyUnavailable
+    /// The key of an earlier pairing is still in the Keychain and could not
+    /// be deleted: it is never used again (PROTOCOL.md § 11.2).
+    case oldKeyKept
     /// Anything else, with the regia's sentence when it gave one.
     case other(String)
 
@@ -47,6 +50,8 @@ public enum PairingFailure: Error, Sendable, Equatable {
             "In regia il QR non è più valido (dura 2 minuti). Fanne comparire uno nuovo."
         case .keyUnavailable:
             "Il telefono non ha potuto creare la sua chiave di sicurezza. Riavvia l'app e riprova."
+        case .oldKeyKept:
+            "La chiave del collegamento di prima non si è potuta cancellare e non la riuso. Riavvia il telefono e riprova."
         case .other(let message): message
         }
     }

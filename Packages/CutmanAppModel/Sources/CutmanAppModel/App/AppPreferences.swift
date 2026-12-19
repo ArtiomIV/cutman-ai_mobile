@@ -83,6 +83,14 @@ public struct AppPreferences: Sendable {
 
     public static let maxEventNames = 30
 
+    /// The SHA-256 (hex) of a device key «Scollega» could not delete from
+    /// the Keychain: never used for a new pairing (PROTOCOL.md § 11.2); the
+    /// next pairing deletes it first, or refuses. Not a secret.
+    public var retiredDeviceKey: String? {
+        get { read("retiredDeviceKey", as: String.self) }
+        nonmutating set { write(newValue, "retiredDeviceKey") }
+    }
+
     /// A regia answered this phone at least once (pairing or `/me`): before
     /// that, «no answer» most often means the «Rete locale» permission.
     public var regiaReached: Bool {

@@ -1,3 +1,4 @@
+import CryptoKit
 import CutmanProtocol
 import CutmanTransfer
 import Foundation
@@ -143,6 +144,29 @@ public struct AppDependencies: Sendable {
 /// A class with a lock, not an actor: an actor method with typed throws that
 /// awaits another typed-throws call through an existential crashed the
 /// Swift 6.2 runtime («freed pointer was not the last allocation»).
+/// A device key «Scollega» could not delete (PROTOCOL.md § 11.2): deleted
+/// before the next pairing makes its key, or that pairing is refused.
+enum RetiredDeviceKey: Error {
+    case stillStored
+
+    static func fingerprint(_ blob: Data) -> String {
+        SHA256.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Deletes the retired key if it is still the stored one.
+    static func deleteIfStill(in secrets: any SecretStore, preferences: AppPreferences) throws {
+        guard let retired = preferences.retiredDeviceKey else { return }
+        if let blob = try DeviceKeyStore.storedBlob(in: secrets), fingerprint(blob) == retired {
+            do {
+                try DeviceKeyStore.delete(from: secrets)
+            } catch {
+                throw RetiredDeviceKey.stillStored
+            }
+        }
+        preferences.retiredDeviceKey = nil
+    }
+}
+
 final class LazyPairingService: PairingService, @unchecked Sendable {
     // @unchecked: `current` is touched only under `lock`.
     private let lock = NSLock()
@@ -155,12 +179,23 @@ final class LazyPairingService: PairingService, @unchecked Sendable {
     }
 
     func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure> {
-        let service: (any PairingService)? = lock.withLock {
-            current = try? make()
-            return current
+        let made: Result<any PairingService, PairingFailure> = lock.withLock {
+            do {
+                let service = try make()
+                current = service
+                return .success(service)
+            } catch RetiredDeviceKey.stillStored {
+                current = nil
+                return .failure(.oldKeyKept)
+            } catch {
+                current = nil
+                return .failure(.keyUnavailable)
+            }
         }
-        guard let service else { return .failure(.keyUnavailable) }
-        return await service.start(invite)
+        switch made {
+        case .success(let service): return await service.start(invite)
+        case .failure(let failure): return .failure(failure)
+        }
     }
 
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut {
