@@ -1,0 +1,1 @@
+cutman://pair?v=1&host=192.168.137.1&port=8711&spki=example-spki-pin-00000000000000000000000000&code=MvTGRHnB3KENZUU3IDGY9w&name=Regia%20CutManAI&wifi_ssid=Regia%20CutManAI&wifi_pass=esempio-password

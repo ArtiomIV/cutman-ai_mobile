@@ -1,9 +1,16 @@
 # CutManAI Mobile protocol, version 1
 
-Contratto v1.1, 2026-12-19.
+Contratto v1.2, 2026-12-19.
 
 v1.1 adds one route, `DELETE /me` (§ 11): additive, an app written for
 v1 of 2026-12-18 keeps working unchanged.
+
+v1.2 adds two keys to the pairing QR, `wifi_ssid` and `wifi_pass` (§ 3),
+present only when the regia turned «Hotspot regia» on: the PC's own
+hotspot, which the phone joins when the QR's hosts do not answer on the
+network it is on. The QR without the hotspot is unchanged, byte for
+byte. An app older than v1.2 refuses a hotspot QR as an unknown key
+(§ 2): no app is distributed yet, so this stays protocol version 1.
 
 The rules `openapi.json` cannot express. The schemas, routes and status codes
 are in [`openapi.json`](openapi.json); realistic messages are in
@@ -33,8 +40,13 @@ phone can also unpair itself (`DELETE /me`, § 11).
   (no padding) and compares it with the `spki` value from the QR. If they
   differ, it refuses the connection.
 - The pin survives address changes and certificate renewals: the server
-  renews its certificate with the same key. A different pin means that the
-  regia regenerated its identity: the phone must scan a new QR.
+  renews its certificate with the same key. A different pin at the
+  regia's stored address means either that the regia regenerated its
+  identity, or that ANOTHER regia answers at that address (every Windows
+  hotspot is `192.168.137.1`). The phone cannot tell which: it keeps its
+  pairing, treats that address as unreachable for this regia, and keeps
+  retrying it like any unreachable host; it offers a new QR scan, never
+  forces it.
 - Wi-Fi only, never cellular.
 - **Connections.** HTTP/1.1, keep-alive welcome. The server closes a
   connection whose TLS handshake is not done within **10 seconds** of
@@ -113,14 +125,19 @@ phone can also unpair itself (`DELETE /me`, § 11).
   every response schema in `openapi.json` says `additionalProperties: true`,
   and every request schema says `additionalProperties: false`.
 - **Closed sets stay closed.** Within protocol version 1 the server adds
-  **no new value** to an enumerated field (every `status`, `platform`) and
-  **no new key** to the pairing QR (§ 3). Either change needs protocol
-  version 2, so the app may refuse a value or a QR key it does not know.
-  Error `code`s are not an enumeration: new ones may appear (§ 9).
+  **no new value** to an enumerated field (every `status`, `platform`) and,
+  beyond the keys listed in § 3 (`wifi_ssid` and `wifi_pass` included,
+  from contract v1.2), **no new key** to the pairing QR. Either change
+  needs protocol version 2, so the app may refuse a value or a QR key it
+  does not know. Error `code`s are not an enumeration: new ones may
+  appear (§ 9). The one exception so far, contract v1.2 (2026-12-19):
+  the QR gained exactly `wifi_ssid` and `wifi_pass`. No app was
+  distributed before it, so no protocol version 2 was needed; an app
+  older than v1.2 refuses such a QR as an unknown key.
 - Phone-provided text (`device_name`, `os_version`, `app_version`,
   `recording_id`, `original_name`) may not contain control characters
   (including newlines) or bidirectional overrides (U+202A to U+202E,
-  U+2066 to U+2069, U+200E, U+200F). Emoji are fine.
+  U+2066 to U+2069, U+200E, U+200F, U+061C). Emoji are fine.
 
 ## 3. The pairing QR
 
@@ -129,6 +146,9 @@ cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=<pin>&code=<co
 ```
 
 - `v`: the protocol version (`1`).
+- The keys are a **closed set**: `v`, `host`, `port`, `spki`, `code`,
+  `name`, and from contract v1.2 `wifi_ssid` and `wifi_pass` (below);
+  nothing else (§ 2).
 - `host`: an IP address of the regia. The key **repeats**, once per address,
   and the app tries them in order. The server puts **IPv4 addresses**
   first and never an IPv6 link-local one (`fe80::/10`, with or without a
@@ -140,9 +160,68 @@ cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=<pin>&code=<co
 - `name`: the regia's display name: 1 to 64 characters, at least one
   visible, no control characters (C0, DEL, C1, newlines included) and no
   bidirectional overrides (U+202A to U+202E, U+2066 to U+2069, U+200E,
-  U+200F): the same rule as the phone's `device_name` (§ 2).
+  U+200F, U+061C): the same rule as the phone's `device_name` (§ 2).
 - Values are percent-encoded per RFC 3986: a space is `%20`, never `+`.
   Swift's `URLComponents` keeps `+` as a literal plus.
+
+Examples: [`fixtures/pairing_qr.txt`](fixtures/pairing_qr.txt) and, with
+the hotspot, [`fixtures/pairing_qr_hotspot.txt`](fixtures/pairing_qr_hotspot.txt)
+(fake pin, fake network).
+
+### The hotspot's network (contract v1.2)
+
+When the regia turns «Hotspot regia» on, the PC becomes the Wi-Fi network
+(Windows «Hotspot mobile»), and the QR says which network to join:
+
+```
+cutman://pair?v=1&host=192.168.137.1&port=8711&spki=<pin>&code=<code>&name=Regia%20CutManAI&wifi_ssid=Regia%20CutManAI&wifi_pass=esempio-password
+```
+
+- `host`: then **only** the hotspot's address (usually `192.168.137.1`):
+  from that network nothing else of the regia is reachable.
+- `wifi_ssid`: the network's name, 1 to 32 bytes of UTF-8, no control
+  characters and no bidirectional overrides (the same list as for `name`:
+  U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C). A network
+  name that does not fit stays out of the QR (below). `wifi_pass`: its WPA2/WPA3 passphrase, 8 to 63 printable
+  ASCII characters (0x20 to 0x7E), or exactly 64 hex digits. Same
+  percent-encoding as the other values.
+- **Both or neither**, each **at most once**; the server puts them after
+  `name`, and never emits a QR that breaks these rules. An app that reads
+  one anyway (only one of the two keys, one twice, or a value outside the
+  limits above) SHOULD ignore both Wi-Fi keys and pair over the QR's
+  hosts as usual: the rest of the QR stays valid.
+- They may be absent even with the hotspot on: Windows did not give the
+  name or password, or they do not fit the rules above. The regia then
+  says so on its screen and the videomaker joins the network by hand.
+  The app must never require them.
+- The app first tries the QR's `host` values on **whatever network the
+  phone is on**, as for any QR (§ 1, `GET /health` first). A host
+  **answers** only when its TLS handshake presents the key pinned in
+  `spki` and `GET /health` replies: a pin mismatch, or any other TLS
+  failure, counts as not answering. Every Windows hotspot is
+  `192.168.137.1`, so a phone still on ANOTHER PC's hotspot reaches a
+  different server at that address. Only if none answers does it join
+  `wifi_ssid` (by itself where iOS lets it, with the
+  hotspot-configuration entitlement of a paid developer account;
+  otherwise the user joins by hand in iOS Settings › Wi-Fi) and try the
+  hosts again.
+- The password is a credential: never logged, shown only to the user
+  joining by hand. The app **may keep** `wifi_ssid` and `wifi_pass` in
+  the iOS Keychain, per regia, to join that network again later (another
+  evening, the phone left the Wi-Fi). It forgets them with the rest of
+  that regia: on «Scollega» (§ 11), and when the regia answers
+  `device_revoked` or `device_unknown` (§ 5, § 9). A new pairing with that
+  regia (a new `spki`, or the same) replaces them, or removes them if
+  its QR has none.
+
+**Joining takes time, the code does not wait.** The code is valid for
+2 minutes and once (§ 4), and joining a Wi-Fi by hand can take longer.
+While its pairing window is open the regia draws a **new QR** by itself
+when the old one expires (a new code; the network is the same). So after
+joining the network by hand the user may have to **scan again**: an app
+that gets `403 pairing_closed` or `403 pairing_invalid` says «inquadra di
+nuovo il QR» and scans the new one. The phone is already on the right
+network, so the second scan is quick.
 
 ## 4. Pairing
 
@@ -488,7 +567,8 @@ What the app does on «Scollega questo telefono»:
 
 1. **Wipe locally at once**, whatever the regia answers or whether it
    answers at all: session and upload tokens, the label, the pending
-   uploads to that regia. The screen never waits for the network.
+   uploads to that regia, and the hotspot's `wifi_ssid` / `wifi_pass`
+   kept for it (§ 3). The screen never waits for the network.
 2. Keep **only for the retry**, apart from everything else: the regia's
    hosts, port and pin (from the QR), the old `device_id` and the old
    Secure Enclave key (it only signs the retry's challenge; it is never
@@ -503,8 +583,11 @@ What the app does on «Scollega questo telefono»:
 4. **Give up** (delete the kept record: the operator can still press
    «Scollega» on the regia) on `401 signature_invalid` (the regia knows
    another key under this id), on `404 not_found` or `405
-   method_not_allowed` (a regia older than v1.1), and when the regia's
-   key no longer matches the pin (it regenerated its identity, § 1).
+   method_not_allowed` (a regia older than v1.1).
+   A key that no longer matches the pin is NOT a reason to give up: it may
+   be another regia at the same address (§ 1). That address counts as
+   unreachable and the call is retried later (step 5), within the kept
+   record's lifetime.
 5. On a network error, `408`, `500`, `503`, or when the regia cannot be
    reached (another Wi-Fi, the regia closed): **retry later**, e.g. at
    every launch, when the app comes to the foreground and when the Wi-Fi
