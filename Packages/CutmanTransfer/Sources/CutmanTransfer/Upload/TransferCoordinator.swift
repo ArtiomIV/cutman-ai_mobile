@@ -859,7 +859,10 @@ public actor TransferCoordinator: PartEventSink {
                 }
             }
         case .transport, .invalidResponse:
-            await retryPart(item, key: key, exhausted: .regiaUnreachable)
+            // The answer may have been lost on the way (PROTOCOL.md § 1):
+            // the part may be in already, or refused for a reason that
+            // holds for every part. Ask the regia before sending it again.
+            await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
         case .serverIdentityMismatch:
             await transport.cancel(uploadID: key.uploadID)
             _ = try? await stop(item.id, .serverIdentityChanged, ifUploadID: key.uploadID)
@@ -871,7 +874,9 @@ public actor TransferCoordinator: PartEventSink {
 
     /// Schedules one failed part again (only that one), after
     /// `retryDelay * failures`; stops the item at `maxPartAttempts` failures.
-    private func retryPart(_ item: TransferItem, key: PartKey, exhausted: StopReason) async {
+    /// `askFirst`: after a network error, the resend first asks the regia
+    /// what it has (`resendStep`).
+    private func retryPart(_ item: TransferItem, key: PartKey, exhausted: StopReason, askFirst: Bool = false) async {
         let count = (failures[key] ?? 0) + 1
         guard count < configuration.maxPartAttempts else {
             await transport.cancel(uploadID: key.uploadID)
@@ -881,19 +886,20 @@ public actor TransferCoordinator: PartEventSink {
         failures[key] = count
         let epoch = item.uploadEpoch
         scheduler.schedule(after: configuration.retryDelay * count) { [self] in
-            await resendStep(key, epoch: epoch)
+            await resendStep(key, epoch: epoch, askFirst: askFirst)
         }
     }
 
-    private func resendStep(_ key: PartKey, epoch: Int) async {
+    private func resendStep(_ key: PartKey, epoch: Int, askFirst: Bool) async {
         guard !isShutDown else { return }
         let id = key.itemID
         await enterLane(id)
         defer { leaveLane(id) }
-        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == key.uploadID,
-            item.uploadEpoch == epoch, !item.confirmedParts.contains(key.index)
-        else { return }
-        guard !(await transport.inFlight(uploadID: key.uploadID)).contains(key.index) else { return }
+        guard var item = await resendable(key, epoch: epoch) else { return }
+        if askFirst {
+            guard let checked = await askBeforeResending(item, key: key) else { return }
+            item = checked
+        }
         guard let part = partUpload(item, index: key.index) else {
             // A part file is gone (storage cleaned up): write them again.
             await transport.cancel(uploadID: key.uploadID)
@@ -905,6 +911,95 @@ public actor TransferCoordinator: PartEventSink {
             return
         }
         await transport.start([part], token: token)
+    }
+
+    /// The item, if the part is still one to send: same upload and opening,
+    /// not confirmed, not already with the transport.
+    private func resendable(_ key: PartKey, epoch: Int) async -> TransferItem? {
+        guard let item = try? await store.item(key.itemID), item.state == .sending, item.uploadID == key.uploadID,
+            item.uploadEpoch == epoch, !item.confirmedParts.contains(key.index)
+        else { return nil }
+        guard !(await transport.inFlight(uploadID: key.uploadID)).contains(key.index) else { return nil }
+        return item
+    }
+
+    /// After a network error on a part (PROTOCOL.md § 1): `GET /uploads/{id}`
+    /// first, then `GET /me` if the upload is still receiving. Returns the
+    /// item when the part is to be sent again, nil when the answers settled
+    /// it (the part was in, the upload ended or was lost, the phone was taken
+    /// out of the evening, or the regia is still out of reach: another try
+    /// is scheduled, within the same attempt count). Lane held.
+    private func askBeforeResending(_ item: TransferItem, key: PartKey) async -> TransferItem? {
+        let id = item.id
+        let uploadID = key.uploadID
+        let status: UploadStatusOut
+        do {
+            status = try await server.uploadStatus(uploadID: uploadID)
+        } catch {
+            guard !isShutDown else { return nil }
+            if Self.isTransient(error) {
+                await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
+            } else {
+                await statusFailed(item, uploadID: uploadID, error: error)
+            }
+            return nil
+        }
+        guard !isShutDown, status.status == .receiving else {
+            // Verifying (every part is in) or final: the status check reads
+            // it again and acts on it, as after the last part.
+            if !isShutDown { requestPoll(id) }
+            return nil
+        }
+        var patch = TransferPatch()
+        patch.confirm = status.receivedParts
+        guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else { return nil }
+        for index in status.receivedParts {
+            staging.removePart(for: id, index: index)
+        }
+        if updated.confirmedParts.contains(key.index) {
+            // The part was in: only its answer was lost.
+            failures[key] = nil
+            return nil
+        }
+        do {
+            let me = try await server.me()
+            guard !isShutDown else { return nil }
+            guard me.event != nil, me.assigned else {
+                // Taken out of the evening (or no evening open): every part
+                // would be refused. The item waits; the queue resumes it.
+                let code: APIErrorCode = me.event == nil ? .noEventOpen : .notAssigned
+                let reason: StopReason = code == .noEventOpen ? .noEventOpen : .notAssigned
+                eventID = nil
+                await transport.cancel(uploadID: uploadID)
+                _ = try? await stopForError(
+                    id, .api(APIError(httpStatus: code.documentedHTTPStatus ?? 403, code: code, message: reason.label)),
+                    ifUploadID: uploadID)
+                return nil
+            }
+        } catch {
+            guard !isShutDown else { return nil }
+            if Self.isTransient(error) {
+                await retryPart(updated, key: key, exhausted: .regiaUnreachable, askFirst: true)
+            } else {
+                await transport.cancel(uploadID: uploadID)
+                _ = try? await stopForError(id, error, ifUploadID: uploadID)
+            }
+            return nil
+        }
+        // The answers took time: the part may have been started or confirmed
+        // meanwhile (an event, a status check), or the upload reopened.
+        return await resendable(key, epoch: updated.uploadEpoch)
+    }
+
+    /// A failure that says nothing about the upload: the regia was out of
+    /// reach or busy. Worth another try later.
+    static func isTransient(_ error: MobileAPIError) -> Bool {
+        switch error {
+        case .transport, .invalidResponse: return true
+        case .api(let api):
+            return api.code == .requestTimeout || api.code == .serverBusy || api.statusClass == .serverError
+        default: return false
+        }
     }
 
     // MARK: - Status

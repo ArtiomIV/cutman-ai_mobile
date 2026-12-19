@@ -95,6 +95,17 @@ actor FakePartTransport: PartTransport {
         await sink?.handle(partEvent(entry.part, .failure(failure)))
     }
 
+    /// Sends one queued part to the regia, but the answer is lost on the way
+    /// (PROTOCOL.md § 1): the queue sees `failure` though the part is in.
+    func deliverLosingAnswer(_ uploadID: String, _ index: Int, with failure: PartFailure) async {
+        guard let entry = queued[uploadID]?.removeValue(forKey: index),
+            let body = try? Data(contentsOf: entry.part.fileURL)
+        else { return }
+        _ = await regia.receivePart(
+            uploadID: uploadID, index: index, token: entry.token, body: body, sha256: entry.part.sha256)
+        await sink?.handle(partEvent(entry.part, .failure(failure)))
+    }
+
     /// Hands the queue an event of the transport's past (a late completion).
     func inject(_ event: PartEvent) async {
         await sink?.handle(event)
