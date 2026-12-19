@@ -398,6 +398,70 @@ struct BackgroundPartTransportTests {
         #expect(fired.value == 1)
     }
 
+    @Test("a completion the session says is the same regia (another of its addresses) is an event")
+    func sameRegiaOtherAddress() async throws {
+        let session = FakeBackgroundSession()
+        let transport = transport(session)
+        let sink = EventCollector()
+        await transport.attach(sink)
+        let completion = BackgroundCompletion(
+            taskID: 9, tag: tag(index: 0, route: Self.otherRoute), httpStatus: 200,
+            body: ContractFixtures.data("part_received"), error: nil, pinRejected: false)
+        await transport.completed(completion)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await sink.events.isEmpty, "another route alone: not ours")
+        await transport.completed(completion, sameRegia: true)
+        let event = try #require(await sink.waitForEvents(1).first)
+        #expect(event.index == 0)
+    }
+
+    // MARK: - The session's routes (BackgroundRoutes)
+
+    private static let pinA = "sha256/" + String(repeating: "A", count: 43) + "="
+    private static let pinB = "sha256/" + String(repeating: "B", count: 43) + "="
+
+    private static func route(_ host: String, _ pin: String) -> String {
+        BackgroundTaskTag.route(endpoint: MobileEndpoint(host: host, port: 8711)!, pin: pin)
+    }
+
+    @Test("the pin is the trusted regia's at its addresses only; another regia replaces it")
+    func routesPinReplaced() {
+        var routes = BackgroundRoutes()
+        #expect(routes.pin(host: "192.168.1.10", port: 8711) == nil, "nothing trusted: refused")
+        routes.trust(hosts: ["192.168.1.10", "10.0.0.5"], port: 8711, pin: Self.pinA)
+        #expect(routes.pin(host: "192.168.1.10", port: 8711) == Self.pinA)
+        #expect(routes.pin(host: "10.0.0.5", port: 8711) == Self.pinA)
+        #expect(routes.pin(host: "192.168.1.10", port: 8712) == nil)
+        #expect(routes.isOurs(route: Self.route("10.0.0.5", Self.pinA)))
+        // The same regia at one more address: added.
+        routes.trust(hosts: ["172.20.10.1"], port: 8711, pin: Self.pinA)
+        #expect(routes.pin(host: "192.168.1.10", port: 8711) == Self.pinA)
+        // Another regia at the same address: the earlier one is forgotten.
+        routes.trust(hosts: ["192.168.1.10"], port: 8711, pin: Self.pinB)
+        #expect(routes.pin(host: "192.168.1.10", port: 8711) == Self.pinB)
+        #expect(routes.pin(host: "10.0.0.5", port: 8711) == nil)
+        #expect(!routes.isOurs(route: Self.route("192.168.1.10", Self.pinA)), "its restored tasks are cancelled")
+        #expect(routes.isOurs(route: Self.route("192.168.1.10", Self.pinB)))
+    }
+
+    @Test("completions: own transport, the same regia's after a failover, wait for it, or dropped at once")
+    func routesDecide() {
+        var routes = BackgroundRoutes()
+        routes.trust(hosts: ["192.168.1.10", "10.0.0.5"], port: 8711, pin: Self.pinA)
+        let first = Self.route("192.168.1.10", Self.pinA)
+        let second = Self.route("10.0.0.5", Self.pinA)
+        let foreign = Self.route("192.168.1.10", Self.pinB)
+        #expect(routes.decide(route: first, transports: []) == .wait, "a background launch: wait for the transport")
+        #expect(routes.decide(route: foreign, transports: []) == .drop, "another regia's: never buffered")
+        #expect(routes.decide(route: nil, transports: []) == .drop)
+        let afterFailover = [(route: second, pin: Self.pinA)]
+        #expect(routes.decide(route: second, transports: afterFailover) == .deliver(0))
+        #expect(routes.decide(route: first, transports: afterFailover) == .deliver(0), "the same regia's transport")
+        #expect(routes.decide(route: foreign, transports: afterFailover) == .drop)
+        let both = [(route: first, pin: Self.pinA), (route: second, pin: Self.pinA)]
+        #expect(routes.decide(route: first, transports: both) == .deliver(0), "its own route first")
+    }
+
     @Test("iOS said it finished before the handler came: the handler fires at once")
     func trackerLateHandler() {
         let tracker = BackgroundEventsTracker()

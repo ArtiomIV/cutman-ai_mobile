@@ -375,9 +375,11 @@ public actor BackgroundPartTransport: PartTransport {
     public var isInvalidated: Bool { invalidated }
 
     /// A task of the session ended (the app's session delegate calls it,
-    /// for every task: the others' are ignored here).
-    public func completed(_ completion: BackgroundCompletion) async {
-        guard let tag = BackgroundTaskTag(completion.tag), tag.route == route else { return }
+    /// for every task: the others' are ignored here). `sameRegia`: the
+    /// session checked that the task's route is this regia's, maybe at
+    /// another of its addresses (an address failover).
+    public func completed(_ completion: BackgroundCompletion, sameRegia: Bool = false) async {
+        guard let tag = BackgroundTaskTag(completion.tag), tag.route == route || sameRegia else { return }
         // After the first listing: a task listed as running and then ended
         // must not stay in `live` (the queue would wait for it forever).
         await ensureLoaded()

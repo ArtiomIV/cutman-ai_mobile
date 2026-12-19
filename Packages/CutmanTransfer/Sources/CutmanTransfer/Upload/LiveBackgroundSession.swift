@@ -8,12 +8,17 @@ import Foundation
 /// same identifier at every launch, which reattaches the tasks iOS kept.
 ///
 /// - The pin: a background session's TLS challenge is session-level (proven
-///   in M0): the pin is looked up by the challenge's host and port, from
-///   the regias trusted with `trust` / `transport`. An address with no pin
-///   is refused, never trusted by the system's rules.
-/// - The completions go, in order, to the transport of their route; those
-///   that come before any transport (a background launch, before the model
-///   opened its session) wait for one.
+///   in M0): the pin is looked up by the challenge's host and port, among
+///   the addresses of the ONE regia trusted with `trust` / `transport`
+///   (`BackgroundRoutes`). An address with no pin is refused, never trusted
+///   by the system's rules. Trusting another regia forgets the earlier
+///   one, and its tasks still in the session are cancelled: they would
+///   otherwise pass the new pin at the same address.
+/// - The completions go, in order, to the transport of their route (or of
+///   the same regia at another address, after a failover); those of the
+///   trusted regia that come before any transport (a background launch,
+///   before the model opened its session) wait for one; any other is
+///   acknowledged and dropped at once.
 /// - `tracker` holds the app delegate's completion handlers until every
 ///   event is handled.
 ///
@@ -37,7 +42,9 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
     private let identifier: String
     private let lock = NSLock()
     private var session: URLSession?
-    private var pins: [String: String] = [:]
+    private var routes = BackgroundRoutes()
+    /// Tasks cancelled through this session: their end is no event.
+    private var cancelledIDs: Set<Int> = []
     private var rejectedAt: [String: Date] = [:]
     private var bodies: [Int: Data] = [:]
     private var transports: [WeakTransport] = []
@@ -48,10 +55,12 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
         // @unchecked: written once, read under the owner's lock.
         weak var value: BackgroundPartTransport?
         let route: String
+        let pin: String
 
-        init(_ value: BackgroundPartTransport) {
+        init(_ value: BackgroundPartTransport, pin: String) {
             self.value = value
             route = value.route
+            self.pin = pin
         }
     }
 
@@ -76,8 +85,8 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
     /// it). Call `trust` for the saved regia first.
     @discardableResult
     public func activate() -> URLSession {
-        lock.withLock {
-            if let session { return session }
+        let (made, fresh) = lock.withLock { () -> (URLSession, Bool) in
+            if let session { return (session, false) }
             let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
             #if os(iOS)
                 configuration.sessionSendsLaunchEvents = true
@@ -95,14 +104,38 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
             queue.name = "com.artiomivanov.cutmanai.parts-delegate"
             let made = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
             session = made
-            return made
+            return (made, true)
         }
+        // The tasks iOS restored that belong to no trusted regia.
+        if fresh { cancelForeignTasks() }
+        return made
     }
 
     /// The regia's pin for these addresses (the saved pairing, at launch).
+    /// Another pin than the trusted one replaces that regia.
     public func trust(hosts: [String], port: Int, pin: String) {
-        lock.withLock {
-            for host in hosts { pins[Self.key(host: host, port: port)] = pin }
+        let replaced = lock.withLock { () -> Bool in
+            let before = routes.pin
+            routes.trust(hosts: hosts, port: port, pin: pin)
+            return before != nil && before != pin
+        }
+        if replaced { cancelForeignTasks() }
+    }
+
+    /// Cancels the session's part tasks aimed at no trusted address.
+    private func cancelForeignTasks() {
+        guard let session = lock.withLock({ session }) else { return }
+        session.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            let foreign = self.lock.withLock { () -> [URLSessionTask] in
+                let found = tasks.filter { task in
+                    guard let tag = BackgroundTaskTag(task.taskDescription) else { return false }
+                    return !self.routes.isOurs(route: tag.route)
+                }
+                self.cancelledIDs.formUnion(found.map(\.taskIdentifier))
+                return found
+            }
+            foreign.forEach { $0.cancel() }
         }
     }
 
@@ -112,16 +145,15 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
         trust(hosts: [endpoint.host], port: endpoint.port, pin: pin)
         activate()
         let made = BackgroundPartTransport(endpoint: endpoint, pin: pin, session: self)
-        let (handOver, dropped) = lock.withLock { () -> ([BackgroundCompletion], Int) in
+        let handOver = lock.withLock { () -> [BackgroundCompletion] in
             transports.removeAll { $0.value == nil }
-            transports.append(WeakTransport(made))
-            let mine = waiting.filter { BackgroundTaskTag($0.tag)?.route == made.route }
-            // Another route's completions (an earlier regia) are dropped.
-            let dropped = waiting.count - mine.count
+            transports.append(WeakTransport(made, pin: pin))
+            let held = waiting
             waiting = []
-            return (mine, dropped)
+            return held
         }
-        for _ in 0..<dropped { tracker.ended() }
+        // Routed again, in order: to this transport, or dropped. Each was
+        // counted once (`began`); `route` ends it.
         for completion in handOver { events.yield(completion) }
         return made
     }
@@ -143,6 +175,7 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
 
     public func cancel(_ taskIDs: [Int]) async {
         let ids = Set(taskIDs)
+        lock.withLock { cancelledIDs.formUnion(ids) }
         for task in await activate().allTasks where ids.contains(task.taskIdentifier) {
             task.cancel()
         }
@@ -155,8 +188,8 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         let space = challenge.protectionSpace
-        let key = Self.key(host: space.host, port: space.port)
-        guard let pin = lock.withLock({ pins[key] }) else {
+        let key = BackgroundRoutes.key(host: space.host, port: space.port)
+        guard let pin = lock.withLock({ routes.pin(host: space.host, port: space.port) }) else {
             // No regia known at this address: refused, and not called a
             // changed identity (the queue asks the regia, PROTOCOL.md § 1).
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -190,7 +223,7 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
             let body = bodies.removeValue(forKey: id) ?? Data()
             var pinRejected = false
             if code == .cancelled, let url = task.originalRequest?.url, let host = url.host, let port = url.port,
-                let when = rejectedAt[Self.key(host: host, port: port)]
+                let when = rejectedAt[BackgroundRoutes.key(host: host, port: port)]
             {
                 pinRejected = Date().timeIntervalSince(when) < Self.rejectionWindow
             }
@@ -209,28 +242,28 @@ public final class LiveBackgroundSession: NSObject, BackgroundUploadSession, URL
     // MARK: - Routing
 
     private func route(_ completion: BackgroundCompletion) async {
-        guard let route = BackgroundTaskTag(completion.tag)?.route else {
-            tracker.ended()  // not a part of ours
-            return
-        }
         let (target, kept) = lock.withLock { () -> (BackgroundPartTransport?, Bool) in
+            // Cancelled through this session (an earlier regia, a
+            // cancelled upload): its end says nothing.
+            if cancelledIDs.remove(completion.taskID) != nil { return (nil, false) }
             transports.removeAll { $0.value == nil }
-            if let found = transports.last(where: { $0.route == route })?.value { return (found, false) }
-            guard waiting.count < Self.bufferLimit else { return (nil, false) }
-            waiting.append(completion)
-            return (nil, true)
+            let live = transports.map { (route: $0.route, pin: $0.pin) }
+            switch routes.decide(route: BackgroundTaskTag(completion.tag)?.route, transports: live) {
+            case .deliver(let index):
+                return (transports[index].value, false)
+            case .wait:
+                guard waiting.count < Self.bufferLimit else { return (nil, false) }
+                waiting.append(completion)
+                return (nil, true)
+            case .drop:
+                return (nil, false)
+            }
         }
         if let target {
-            await target.completed(completion)
+            await target.completed(completion, sameRegia: true)
             tracker.ended()
         } else if !kept {
             tracker.ended()
         }
-    }
-
-    static func key(host: String, port: Int) -> String {
-        var bare = host.lowercased()
-        if bare.hasPrefix("["), bare.hasSuffix("]") { bare = String(bare.dropFirst().dropLast()) }
-        return "\(bare)|\(port)"
     }
 }
