@@ -5,7 +5,8 @@
 #   scripts/sync-contract.sh            # copy, then commit the result
 #   scripts/sync-contract.sh --check    # exit 1 if the copies are stale
 #
-# Source: ../cutman-ai/mobile/{openapi.json,PROTOCOL.md,fixtures/*.json}
+# Source: ../cutman-ai/mobile/{openapi.json,PROTOCOL.md,fixtures/*.json,fixtures/*.txt}
+# (the .txt fixtures: the QR texts exactly as the server writes them)
 # (override with CUTMAN_SERVER_REPO). Destinations, both mirrored exactly
 # (a fixture the server no longer has is removed):
 #   Contract/                                                      (for people)
@@ -55,6 +56,9 @@ trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging/fixtures"
 cp "$source_dir/openapi.json" "$source_dir/PROTOCOL.md" "$staging/"
 cp "$source_dir"/fixtures/*.json "$staging/fixtures/"
+for text in "$source_dir"/fixtures/*.txt; do
+    [ -f "$text" ] && cp "$text" "$staging/fixtures/"
+done
 
 if [ "$mode" = "check" ]; then
     stale=0
@@ -83,5 +87,5 @@ for dest in "$contract_dir" "$resources_dir"; do
     cp -R "$staging"/. "$dest"/
 done
 printf '%s\n' "$server_sha" >"$contract_dir/SOURCE"
-count="$(find "$staging/fixtures" -name '*.json' | wc -l | tr -d ' ')"
+count="$(find "$staging/fixtures" -name '*.json' -o -name '*.txt' | wc -l | tr -d ' ')"
 echo "sync-contract: copied openapi.json, PROTOCOL.md and $count fixtures from $server_sha"
