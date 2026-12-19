@@ -124,7 +124,7 @@ public final class PairingFlow {
         byHandLimit: TimeInterval = 600,
         now: @escaping @Sendable () -> Date = Date.init,
         uptime: @escaping @Sendable () -> TimeInterval = PairingFlow.monotonicSeconds,
-        sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async -> Void = PairingFlow.realSleep
     ) {
         self.service = service
         self.phase = phase
@@ -138,6 +138,16 @@ public final class PairingFlow {
         self.lookAgainEvery = lookAgainEvery
         self.looksAfterJoin = looksAfterJoin
         self.byHandLimit = byHandLimit
+    }
+
+    /// The real wait. Not `{ try? await Task.sleep(for: $0) }` as the
+    /// default argument: that closure, awaited in `run` after a nested
+    /// await, aborted the Swift 6.2 task allocator ("freed pointer was not
+    /// the last allocation"); this one does not.
+    nonisolated public static let realSleep: @Sendable (Duration) async -> Void = { duration in
+        let (seconds, attoseconds) = duration.components
+        guard seconds >= 0, attoseconds >= 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000))
     }
 
     nonisolated private static let origin = ContinuousClock.now

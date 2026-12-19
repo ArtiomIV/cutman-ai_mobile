@@ -312,7 +312,8 @@ struct HotspotModelTests {
         #expect(
             HotspotCredentialStore(store: h.secrets).network(pin: String(repeating: "A", count: 43))?.passphrase.revealed
                 == "segretissima-42")
-        #expect(!(model.toast.current?.text ?? "").contains("segretissima"))
+        let shown1 = model.toast.current?.text ?? ""
+        #expect(!shown1.contains("segretissima"))
 
         await model.unpair()
         #expect(try h.secrets.keys(withPrefix: HotspotCredentialStore.prefix).isEmpty)
@@ -364,7 +365,8 @@ struct HotspotModelTests {
         #expect(pasteboard.all.first?.1 == 120)
         #expect(model.toast.current?.kind == .done)
         #expect(model.toast.current?.text.hasPrefix("Password copiata") == true)
-        #expect(!(model.toast.current?.text ?? "").contains("esempio-password"))
+        let shown2 = model.toast.current?.text ?? ""
+        #expect(!shown2.contains("esempio-password"))
     }
 
     @Test("«Collegati all'hotspot della regia»: iOS asked, then the regia looked for; refused says how by hand")
