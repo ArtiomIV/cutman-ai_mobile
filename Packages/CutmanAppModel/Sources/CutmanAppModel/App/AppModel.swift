@@ -131,7 +131,8 @@ public final class AppModel {
         pairing.onRegiaReached = { preferences.regiaReached = true }
         pairing.isFirstContact = { !preferences.regiaReached }
         pairing.beforeRequest = { [weak self] invite in
-            await self?.finishUnpairing(before: invite)
+            guard let self else { return }
+            await self.finishUnpairing(before: invite)
         }
     }
 

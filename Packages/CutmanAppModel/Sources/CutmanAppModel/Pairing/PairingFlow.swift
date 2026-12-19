@@ -84,7 +84,7 @@ public final class PairingFlow {
     /// Runs before the request is sent (PROTOCOL.md § 11.6: an unpairing
     /// of the same regia still to tell it goes first). Never sends
     /// `POST /pairing` itself.
-    @ObservationIgnored public var beforeRequest: (@MainActor (PairingInvite) async -> Void)?
+    @ObservationIgnored public var beforeRequest: (@Sendable (PairingInvite) async -> Void)?
 
     public init(
         service: any PairingService,
@@ -122,7 +122,12 @@ public final class PairingFlow {
         let mine = generation
         isFinishing = false
         phase = .connecting
+        let beforeRequest = beforeRequest
         task = Task { [weak self] in
+            // Awaited here, not inside `run`: an extra await at the top of
+            // `run` crashed the Swift 6.2 task allocator ("freed pointer was
+            // not the last allocation") at its later `sleep`.
+            if let beforeRequest { await beforeRequest(invite) }
             await self?.run(invite, generation: mine)
         }
     }
@@ -158,10 +163,7 @@ public final class PairingFlow {
     }
 
     private func run(_ invite: PairingInvite, generation mine: Int) async {
-        if let beforeRequest {
-            await beforeRequest(invite)
-            guard isCurrent(mine) else { return }
-        }
+        guard isCurrent(mine) else { return }
         let sent: PairingRequestSent
         do {
             sent = try await service.start(invite)

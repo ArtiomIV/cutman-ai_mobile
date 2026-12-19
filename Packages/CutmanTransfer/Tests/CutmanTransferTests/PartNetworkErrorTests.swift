@@ -152,17 +152,21 @@ struct PartNetworkErrorTests {
         #expect(env.staging.itemIDsOnDisk().isEmpty)
     }
 
-    @Test("the status says upload_not_found: the upload is opened again (§ 8), the old part not resent")
+    @Test("the status says upload_not_found: a new upload (§ 8), so new parts, the old part not resent")
     func uploadLost() async throws {
         let env = TestEnvironment()
-        let (coordinator, transport, _, uploadID) = try await sending(env)
-        defer { withExtendedLifetime(coordinator) {} }  // the transport holds it weakly
+        let (coordinator, transport, ready, uploadID) = try await sending(env)
         await env.regia.set(statusErrors: [.api(ContractFixtures.error(.uploadNotFound))])
         await transport.fail(uploadID, 1, with: Self.lost)
         await env.settle()
-        let seen16 = await env.regia.openCalls.count
-        #expect(seen16 == 2, "reopened, as § 8 says")
-        #expect(await env.regia.meCalls >= 1)
+        let now = try await item(coordinator, ready.id)
+        // Part 0's file went when it was confirmed: a new upload needs every
+        // part, so the item goes back to «da preparare».
+        #expect(now.state == .toPrepare && now.uploadID == nil && now.confirmedParts.isEmpty)
+        let starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2]], "the lost upload's part never sent again")
+        let cancels = await transport.cancelCalls
+        #expect(cancels.contains(uploadID), "its other parts taken back")
     }
 
     @Test("the status says device_revoked: every item stops, pair again")
