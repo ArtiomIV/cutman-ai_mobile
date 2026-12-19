@@ -187,10 +187,47 @@ public final class AppModel {
             pairing.networkMayHaveChanged()
             Task {
                 await engine.foreground()
+                await catchUpRecordings()
                 await refresh()
                 await retryUnpairings(force: true)
             }
         }
+    }
+
+    /// iOS gave the app time while it is not on screen (T16.13): a wake of
+    /// the background session, a background refresh, the seconds after the
+    /// user left. The queue opens if it is not yet, the recordings made
+    /// meanwhile are queued, then ONE pass prepares and opens what it can
+    /// and hands the parts to the background session (which sends them on
+    /// while the app sleeps). The loops stay off until the foreground.
+    public func backgroundWake() async {
+        await start(loop: true)
+        await catchUpRecordings()
+        if let runtime {
+            await runtime.engine.runOnce(source: deps.videos)
+        }
+        await reloadItems()
+    }
+
+    /// Under «Invio automatico»: iOS never wakes an app the user swiped
+    /// away (T16.13).
+    public static let autoSendKeepOpenHint = "Non chiudere l'app scorrendola via: in background continua a inviare."
+
+    /// «Invio automatico» catching up: every video recorded since it was
+    /// switched on that is not in the queue (nor taken out by the user) is
+    /// queued now. The library is looked at whole (not only its changes):
+    /// what was recorded while the app was suspended or killed is found.
+    /// - Returns: how many were queued.
+    @discardableResult
+    public func catchUpRecordings() async -> Int {
+        guard let since = autoSendSince, deps.videos.access() == .full else { return 0 }
+        var queued = 0
+        for new in deps.videos.recordings(since: since) {
+            // The rule itself, not only the source's fetch: never older.
+            guard let created = new.creationDate, created >= since else { continue }
+            if await autoEnqueue(new) { queued += 1 }
+        }
+        return queued
     }
 
     /// The Wi-Fi changed (the app's network monitor): the regia may be
@@ -914,19 +951,26 @@ public final class AppModel {
         }
     }
 
-    private func autoEnqueue(_ new: NewTransfer) async {
-        guard !deps.preferences.dismissedRecordings.contains(new.recordingID) else { return }
+    /// - Returns: whether the video was queued now.
+    @discardableResult
+    private func autoEnqueue(_ new: NewTransfer) async -> Bool {
+        guard !deps.preferences.dismissedRecordings.contains(new.recordingID) else { return false }
         // Asked of the store itself, not of `items` (read a second ago):
         // a video already in the queue is never announced again.
         let queued = (try? await deps.store.items()) ?? []
-        guard !queued.contains(where: { $0.recordingID == new.recordingID && $0.state != .cancelled }) else { return }
+        guard !queued.contains(where: { $0.recordingID == new.recordingID && $0.state != .cancelled }) else {
+            return false
+        }
+        var done = false
         do {
             _ = try await engine.enqueue(new)
             toast.show("Nuovo video in coda: \(new.originalName)", .done)
+            done = true
         } catch {
             toast.show("Nuovo video non messo in coda: \(new.originalName)", .refused)
         }
         await reloadItems()
+        return done
     }
 
     // MARK: - Trasferimenti

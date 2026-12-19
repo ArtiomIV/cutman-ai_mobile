@@ -48,6 +48,11 @@ struct RootView: View {
             // inactive, and the scene may appear already active.
             guard isLive else { return }
             model.setActive(phase == .active)
+            if phase == .background {
+                // The seconds iOS gives after leaving: what was recorded is
+                // queued and its parts handed to the background session.
+                BackgroundWork.wakeWithBackgroundTime(model)
+            }
         }
         .task {
             await model.start(loop: isLive)

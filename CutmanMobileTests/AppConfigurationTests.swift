@@ -57,6 +57,14 @@ struct AppConfigurationTests {
         #expect(entitlements.isEmpty, "\(entitlements)")
     }
 
+    /// T16.13: background refresh is Info.plist only (no capability); an
+    /// identifier the app registers but the plist lacks crashes at launch.
+    @Test("background refresh: the mode and the app's one task identifier, nothing more")
+    func backgroundRefresh() {
+        #expect(value("UIBackgroundModes") as? [String] == ["fetch"])
+        #expect(value("BGTaskSchedulerPermittedIdentifiers") as? [String] == [BackgroundWork.refreshIdentifier])
+    }
+
     @Test("iPhone only")
     func iPhoneOnly() {
         #expect(value("UIDeviceFamily") as? [Int] == [1])

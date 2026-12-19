@@ -16,6 +16,9 @@ public protocol VideoSource: Sendable {
     /// The videos recorded from `since` on, as they appear while the app is
     /// open (ARCHITETTURA § 5.3). Ends when the consumer stops.
     func newRecordings(since: Date) -> AsyncStream<NewTransfer>
+    /// Every video in the library recorded from `since` on, now (one look:
+    /// the catch-up at every wake, T16.13).
+    func recordings(since: Date) -> [NewTransfer]
 }
 
 /// The library access, as CutmanLibrary's `LibraryAuthorization` says it.

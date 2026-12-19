@@ -25,6 +25,10 @@ struct VideoScreen: View {
                     isOn: Binding(
                         get: { model.autoSendSince != nil },
                         set: { on in Task { await model.setAutoSend(on) } }))
+                Text(AppModel.autoSendKeepOpenHint)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let notice = model.libraryNotice {
                 Card(border: Palette.red) {

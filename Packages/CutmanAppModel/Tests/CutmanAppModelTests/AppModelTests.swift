@@ -50,6 +50,23 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
     func record(_ new: NewTransfer) {
         _ = lock.withLock { continuation }?.yield(new)
     }
+
+    /// The library as a whole look sees it (`recordings(since:)`); returned
+    /// WHOLE, older videos included, so the model's own cutoff is tested.
+    private var library: [NewTransfer] = []
+    private(set) var looks = 0
+
+    /// A video saved to the library while the app was not watching.
+    func save(_ new: NewTransfer) {
+        lock.withLock { library.append(new) }
+    }
+
+    func recordings(since: Date) -> [NewTransfer] {
+        lock.withLock {
+            looks += 1
+            return library
+        }
+    }
 }
 
 /// What happened, in order, across every fake of one test.

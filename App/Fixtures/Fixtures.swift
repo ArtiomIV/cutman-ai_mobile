@@ -362,5 +362,6 @@
         func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer? { nil }
         func chunkSource(for item: TransferItem) -> (any ChunkSource)? { nil }
         func newRecordings(since: Date) -> AsyncStream<NewTransfer> { AsyncStream { $0.finish() } }
+        func recordings(since: Date) -> [NewTransfer] { [] }
     }
 #endif

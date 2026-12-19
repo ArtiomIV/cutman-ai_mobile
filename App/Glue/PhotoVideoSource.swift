@@ -38,6 +38,13 @@ struct PhotoVideoSource: VideoSource {
         return PhotoChunkSource(localIdentifier: item.assetID, library: library)
     }
 
+    func recordings(since: Date) -> [NewTransfer] {
+        let cutoff = AutoSendCutoff(enabledAt: since)
+        return library.videos(createdSince: since)
+            .filter { cutoff.allowsAutomaticSend(creationDate: $0.creationDate) }
+            .map { NewTransfer($0, automatic: true) }
+    }
+
     func newRecordings(since: Date) -> AsyncStream<NewTransfer> {
         let watcher = NewVideoWatcher(cutoff: AutoSendCutoff(enabledAt: since), library: library)
         let videos = watcher.videos()

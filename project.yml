@@ -73,6 +73,12 @@ targets:
           CutManAI accede alla galleria per scegliere i video da inviare alla regia.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # T16.13: background refresh (Info.plist keys, no capability: the
+        # Personal Team signs them). The background URLSession needs none.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.artiomivanov.cutmanai.refresh
     scheme:
       testTargets:
         - name: CutmanMobileTests

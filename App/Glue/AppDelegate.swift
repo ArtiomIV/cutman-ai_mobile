@@ -10,12 +10,13 @@ enum AppLaunch {
 
     /// iOS launched or woke the app with no screen (its background session
     /// has events): the model opens the regia's session and the queue, so
-    /// the parts' ends are handled. Its loops wait for the foreground
+    /// the parts' ends are handled, then catches up and runs the queue once
+    /// (`BackgroundWork`). Its loops wait for the foreground
     /// (`setActive(false)`); the scene makes it active when it appears.
     static func startInBackground() {
         guard let model else { return }
         model.setActive(false)
-        Task { await model.start(loop: true) }
+        BackgroundWork.wakeWithBackgroundTime(model)
     }
 }
 
@@ -28,6 +29,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // Always, and first: iOS requires every BGTask identifier of the
+        // Info.plist to be registered before launch ends.
+        BackgroundWork.register()
         guard AppLaunch.model != nil else { return true }
         // Re-created at every launch: it reattaches the tasks iOS kept.
         LiveBackgroundSession.shared.activate()
