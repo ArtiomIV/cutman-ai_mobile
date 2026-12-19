@@ -134,6 +134,7 @@ actor FakeEngine: QueueEngine {
         if let runGate { await runGate.wait() }
     }
     func retryWaiting() async { note("retryWaiting") }
+    func catchUpSending(within limit: Duration) async { note("catchUpSending") }
     func shutdown() async { note("shutdown") }
 
     func enqueue(_ new: NewTransfer) async throws -> TransferItem {

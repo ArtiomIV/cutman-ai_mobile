@@ -66,7 +66,7 @@ struct AutoSendCatchUpTests {
         #expect(limitedModel.items.isEmpty)
     }
 
-    @Test("a background wake: the queue opens, the new recording is queued, then one pass of the queue")
+    @Test("a background wake: the queue opens, the new recording is queued, one pass of the queue, then the uploads in flight are followed")
     func backgroundWake() async throws {
         let h = try Harness(access: .full)
         try h.savePairing()
@@ -81,7 +81,8 @@ struct AutoSendCatchUpTests {
         let enqueue = try #require(calls.firstIndex(of: "enqueue"), "\(calls)")
         let retry = try #require(calls.firstIndex(of: "retryWaiting"), "\(calls)")
         let run = try #require(calls.firstIndex(of: "runOnce"), "\(calls)")
-        #expect(start < enqueue && enqueue < retry && retry < run, "\(calls)")
+        let sending = try #require(calls.firstIndex(of: "catchUpSending"), "\(calls)")
+        #expect(start < enqueue && enqueue < retry && retry < run && run < sending, "\(calls)")
         #expect(model.items.map(\.recordingID) == ["pk1-night"])
         try await Task.sleep(for: .milliseconds(1300))
         #expect(await h.engine.calls.filter { $0 == "runOnce" }.count == 1, "the loops stay off in the background")

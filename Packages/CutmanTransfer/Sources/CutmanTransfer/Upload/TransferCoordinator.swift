@@ -591,6 +591,49 @@ public actor TransferCoordinator: PartEventSink {
     /// Returns once no pass of `runOnce` runs (at once if none does). The
     /// app's background time (T16.13) is given back only after the pass the
     /// user left in the middle of has handed its parts to the session.
+    /// A wake with time from iOS (T16.13): every item «in invio» with
+    /// nothing of its upload travelling (iOS ended or dropped its tasks
+    /// while the app slept) is asked about now: the regia's status
+    /// confirms what it has, the missing parts go to the transport again,
+    /// and a verifying upload is asked again every `statusPollInterval`
+    /// until it is delivered. Returns when every such item is final,
+    /// stopped, has parts travelling again, or `limit` (on the scheduler's
+    /// clock) would be passed.
+    public func catchUpSending(within limit: Duration) async {
+        guard !isShutDown, let listed = try? await store.items(in: [.sending]) else { return }
+        let deadline = scheduler.uptime + limit
+        for item in listed {
+            await catchUp(item.id, deadline: deadline)
+        }
+    }
+
+    private func catchUp(_ id: UUID, deadline: Duration) async {
+        var asked = false
+        while !isShutDown {
+            guard let item = try? await store.item(id), item.state == .sending, let uploadID = item.uploadID else {
+                return
+            }
+            // Parts on their way: the background session brings them in.
+            guard !arriving.keys.contains(where: { $0.itemID == id }),
+                (await transport.inFlight(uploadID: uploadID)).isEmpty
+            else { return }
+            if asked {
+                guard scheduler.uptime + configuration.statusPollInterval <= deadline else { return }
+                await pause(configuration.statusPollInterval)
+            }
+            asked = true
+            if (pollBudget[id] ?? 0) < 1 { pollBudget[id] = 1 }
+            await pollStep(id)
+        }
+    }
+
+    /// Waits `delay` on the scheduler's clock (no lane held).
+    private func pause(_ delay: Duration) async {
+        await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
+            scheduler.schedule(after: delay) { resume.resume() }
+        }
+    }
+
     public func waitForPass() async {
         guard passRunning else { return }
         await withCheckedContinuation { passWaiters.append($0) }

@@ -44,6 +44,9 @@ public protocol QueueEngine: Sendable {
     func runOnce(source: any VideoSource) async
     /// Waits that may have cleared (evening opened, phone added…).
     func retryWaiting() async
+    /// A background wake: the uploads «in invio» with nothing travelling
+    /// are asked about, resent, and followed to «consegnato», within `limit`.
+    func catchUpSending(within limit: Duration) async
     func enqueue(_ new: NewTransfer) async throws -> TransferItem
     /// «Riprova», and the item is sent at once when it can be.
     func retry(_ id: UUID) async throws -> TransferItem
@@ -92,6 +95,10 @@ public struct CoordinatorEngine: QueueEngine {
         try? await coordinator.retryWaiting()
     }
 
+    public func catchUpSending(within limit: Duration) async {
+        await coordinator.catchUpSending(within: limit)
+    }
+
     public func enqueue(_ new: NewTransfer) async throws -> TransferItem {
         try await coordinator.enqueue(new)
     }
@@ -130,6 +137,7 @@ public struct OfflineEngine: QueueEngine {
     public func foreground() async {}
     public func runOnce(source: any VideoSource) async {}
     public func retryWaiting() async {}
+    public func catchUpSending(within limit: Duration) async {}
     public func shutdown() async {}
 
     public func enqueue(_ new: NewTransfer) async throws -> TransferItem {

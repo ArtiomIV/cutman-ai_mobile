@@ -216,13 +216,24 @@ public final class AppModel {
         wakeRun = nil
     }
 
+    /// How long one background wake may take: iOS gives about 30 s (a
+    /// refresh, `beginBackgroundTask`, a wake of the background session).
+    public static let wakeBudget: Duration = .seconds(25)
+
     private func oneBackgroundWake() async {
+        let started = ContinuousClock.now
         await start(loop: true)
         await catchUpRecordings()
         if let runtime {
             // The waits that may have cleared (evening opened…), then the pass.
             await runtime.engine.retryWaiting()
             await runtime.engine.runOnce(source: deps.videos)
+            // The uploads iOS left with nothing travelling: asked, resent,
+            // followed to «consegnato», in the time left.
+            let left = Self.wakeBudget - (ContinuousClock.now - started)
+            if left > .zero {
+                await runtime.engine.catchUpSending(within: left)
+            }
         }
         await reloadItems()
     }
