@@ -24,7 +24,7 @@ enum AppLaunch {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// A completion handler of iOS is never kept longer than this, even if
     /// an event is never handled: iOS kills an app that keeps it too long.
-    static let eventsBound: TimeInterval = 25
+    nonisolated static let eventsBound: TimeInterval = 25
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?

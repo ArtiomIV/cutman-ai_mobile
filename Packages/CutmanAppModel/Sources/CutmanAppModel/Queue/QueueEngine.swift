@@ -80,8 +80,12 @@ public struct CoordinatorEngine: QueueEngine {
         try? await coordinator.resumeAfterLaunch()
     }
 
+    /// Also waits for a pass already running (another caller's: the loop's
+    /// when the user left the app in the middle of it), so the background
+    /// time given for this call covers it.
     public func runOnce(source: any VideoSource) async {
         try? await coordinator.runOnce { item in source.chunkSource(for: item) }
+        await coordinator.waitForPass()
     }
 
     public func retryWaiting() async {

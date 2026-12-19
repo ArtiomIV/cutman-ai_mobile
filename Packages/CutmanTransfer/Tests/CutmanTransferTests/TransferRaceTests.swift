@@ -429,6 +429,28 @@ struct TransferRaceTests {
 
     // MARK: - Passes
 
+    @Test("waitForPass: returns at once with no pass, else when the running pass ends")
+    func waitForPass() async throws {
+        let env = TestEnvironment()
+        let (coordinator, _) = try await env.launch()
+        await coordinator.waitForPass()
+        let gated = GatedChunkSource(data: testBytes(count: 9_000_000, seed: 3))
+        _ = try await coordinator.enqueue(env.video(recording: "pk1-w", size: 9_000_000))
+        let pass = Task { try await coordinator.runOnce(source: { _ in gated }) }
+        await gated.reached.wait()
+        let ended = Flag()
+        let waiter = Task {
+            await coordinator.waitForPass()
+            await ended.set()
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await ended.value == false, "the pass is still running")
+        gated.release.open()
+        try await pass.value
+        await waiter.value
+        #expect(await ended.value)
+    }
+
     @Test("two passes at once never prepare more than maxItemsWithParts videos")
     func concurrentPassesRespectTheLimit() async throws {
         let env = TestEnvironment()
@@ -450,4 +472,11 @@ struct TransferRaceTests {
         let withParts = try await coordinator.store.items(in: [.preparing, .queued, .sending])
         #expect(withParts.count <= env.configuration.maxItemsWithParts, "\(withParts.count) items hold parts")
     }
+}
+
+/// A yes/no a test task sets.
+private actor Flag {
+    private(set) var value = false
+
+    func set() { value = true }
 }

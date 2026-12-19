@@ -200,6 +200,7 @@ public actor TransferCoordinator: PartEventSink {
     /// Items whose parts are being written now, in this process.
     private var preparingNow: Set<UUID> = []
     private var passRunning = false
+    private var passWaiters: [CheckedContinuation<Void, Never>] = []
     private var attached = false
     /// Shut down: the pairing this queue worked for was replaced or removed.
     private var isShutDown = false
@@ -560,6 +561,14 @@ public actor TransferCoordinator: PartEventSink {
         requestPoll(id)
     }
 
+    /// Returns once no pass of `runOnce` runs (at once if none does). The
+    /// app's background time (T16.13) is given back only after the pass the
+    /// user left in the middle of has handed its parts to the session.
+    public func waitForPass() async {
+        guard passRunning else { return }
+        await withCheckedContinuation { passWaiters.append($0) }
+    }
+
     /// One pass of the queue for the app: prepares the oldest «da preparare»
     /// items while few items hold parts, and sends the «in coda» ones. An
     /// item that fails is skipped; the others still go. One pass at a time:
@@ -568,7 +577,12 @@ public actor TransferCoordinator: PartEventSink {
     public func runOnce(source: @Sendable (TransferItem) -> (any ChunkSource)?) async throws {
         guard !passRunning, !isShutDown else { return }
         passRunning = true
-        defer { passRunning = false }
+        defer {
+            passRunning = false
+            let waiting = passWaiters
+            passWaiters = []
+            waiting.forEach { $0.resume() }
+        }
         for item in try await store.items(in: [.toPrepare]) {
             // Counted again before each one: items prepared elsewhere count too.
             let withParts = try await store.items(in: [.preparing, .queued, .sending]).count

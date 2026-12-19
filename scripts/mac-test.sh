@@ -651,7 +651,8 @@ record "fixtures not in Release" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_d
 
 # --- warnings: ours (a path in the repo or one of our targets) vs the rest ---
 all_warnings="$(warnings_in "$run_dir"/*.log)"
-ours_pattern="$repo/|in target 'Cutman"
+# A warning inside a macro expansion names its module, not a path: "@__swiftmacro_<len>Cutman...".
+ours_pattern="$repo/|in target 'Cutman|@__swiftmacro_[0-9]+Cutman"
 our_warnings="$(printf '%s\n' "$all_warnings" | grep -E "$ours_pattern" || true)"
 other_warnings="$(printf '%s\n' "$all_warnings" | grep -vE "$ours_pattern" | grep -v '^$' || true)"
 our_count="$(printf '%s' "$our_warnings" | grep -c . || true)"
