@@ -8,6 +8,12 @@ public enum PairingPhase: Sendable, Hashable {
     case idle
     /// Looking for the regia at the QR's addresses and sending the request.
     case connecting
+    /// No address answered; iOS is asked to join the regia's hotspot
+    /// (PROTOCOL.md § 3, contract v1.2).
+    case joiningNetwork(ssid: String)
+    /// iOS did not join it: the user joins `ssid` in Settings › Wi-Fi; the
+    /// phone keeps looking for the regia meanwhile.
+    case joinNetworkByHand(ssid: String)
     /// The regia has the request: both screens show `matchCode`; the
     /// operator presses «Accetta» before `expiresAt` (2 minutes).
     case waiting(matchCode: String, expiresAt: Date)
@@ -21,7 +27,7 @@ public enum PairingPhase: Sendable, Hashable {
     /// Still in progress (the screen offers «Annulla»).
     public var isActive: Bool {
         switch self {
-        case .connecting, .waiting: true
+        case .connecting, .waiting, .joiningNetwork, .joinNetworkByHand: true
         default: false
         }
     }
@@ -38,7 +44,7 @@ public enum PairingPhase: Sendable, Hashable {
             return ("Tempo scaduto", "In regia non hanno premuto «Accetta» in tempo (2 minuti). Inquadra un QR nuovo.", .stopped)
         case .failed(let message):
             return ("Collegamento non riuscito", message, .stopped)
-        case .idle, .connecting, .waiting:
+        case .idle, .connecting, .waiting, .joiningNetwork, .joinNetworkByHand:
             return nil
         }
     }
@@ -63,6 +69,9 @@ public final class PairingFlow {
 
     /// How long a request lives on the regia (PROTOCOL.md § 4: 2 minutes).
     nonisolated public static let requestLifetime: TimeInterval = 120
+    /// After a `403 pairing_closed` / `pairing_invalid` once the phone went
+    /// to the regia's hotspot: its code expired meanwhile (§ 3).
+    nonisolated public static let rescanOnNetworkMessage = "Ora sei sulla rete della regia: inquadra di nuovo il QR."
 
     @ObservationIgnored private let service: any PairingService
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -73,6 +82,23 @@ public final class PairingFlow {
     @ObservationIgnored private let pendingCap: TimeInterval
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let hotspot: any HotspotJoining
+    /// Looking for the regia again while the user joins by hand: at most
+    /// this long apart (a Wi-Fi change or the app back in front: at once).
+    @ObservationIgnored private let lookAgainEvery: Duration
+    /// After iOS joined the hotspot: a few quick looks while the phone
+    /// gets its address.
+    @ObservationIgnored private let looksAfterJoin: Int
+    /// The user may take a while in Settings; past this the attempt ends.
+    @ObservationIgnored private let byHandLimit: TimeInterval
+    @ObservationIgnored private let wakeup = Wakeup()
+    /// The invite being paired (for «Copia password»), nil otherwise.
+    @ObservationIgnored private var current: PairingInvite?
+    /// Called with the hotspot of an accepted QR (nil: the QR had none), to
+    /// keep it for the regia of `pin`.
+    @ObservationIgnored public var onNetworkKnown: (@MainActor (HotspotNetwork?, _ pin: String) -> Void)?
+    /// Called after a `403` on the regia's network (§ 3): scan again.
+    @ObservationIgnored public var onScanAgain: (@MainActor (_ message: String) -> Void)?
     /// Called once with the record of an accepted pairing (it is saved and
     /// the session built there). `false`: it could not be saved.
     @ObservationIgnored public var onAccepted: (@MainActor (PairingRecord) async -> Bool)?
@@ -92,6 +118,10 @@ public final class PairingFlow {
         pollInterval: Duration = .milliseconds(1500),
         grace: TimeInterval = 15,
         pendingCap: TimeInterval = 300,
+        hotspot: any HotspotJoining = ManualHotspotJoining(),
+        lookAgainEvery: Duration = .seconds(3),
+        looksAfterJoin: Int = 5,
+        byHandLimit: TimeInterval = 600,
         now: @escaping @Sendable () -> Date = Date.init,
         uptime: @escaping @Sendable () -> TimeInterval = PairingFlow.monotonicSeconds,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
@@ -104,6 +134,10 @@ public final class PairingFlow {
         self.now = now
         self.uptime = uptime
         self.sleep = sleep
+        self.hotspot = hotspot
+        self.lookAgainEvery = lookAgainEvery
+        self.looksAfterJoin = looksAfterJoin
+        self.byHandLimit = byHandLimit
     }
 
     nonisolated private static let origin = ContinuousClock.now
@@ -122,6 +156,7 @@ public final class PairingFlow {
         let mine = generation
         isFinishing = false
         phase = .connecting
+        current = invite
         let beforeRequest = beforeRequest
         task = Task { [weak self] in
             // Awaited here, not inside `run`: an extra await at the top of
@@ -144,7 +179,21 @@ public final class PairingFlow {
         task = nil
         generation += 1
         phase = .idle
+        current = nil
         return wasActive
+    }
+
+    /// The Wi-Fi changed or the app came back in front: while the user joins
+    /// the hotspot by hand, look for the regia now.
+    public func networkMayHaveChanged() {
+        wakeup.wake()
+    }
+
+    /// The hotspot's password, only while the user is asked to join by hand
+    /// (the screen's «Mostra»).
+    public var passwordToJoinByHand: Secret? {
+        guard case .joinNetworkByHand = phase else { return nil }
+        return current?.network?.passphrase
     }
 
     /// Back to idle after an outcome was shown.
@@ -162,21 +211,73 @@ public final class PairingFlow {
         mine == generation && !Task.isCancelled
     }
 
-    private func run(_ invite: PairingInvite, generation mine: Int) async {
-        guard isCurrent(mine) else { return }
-        let sent: PairingRequestSent
-        do {
-            sent = try await service.start(invite)
-        } catch {
-            let failure = error as? PairingFailure ?? .other("Collegamento non riuscito: riprova con un QR nuovo.")
-            guard isCurrent(mine) else { return }
-            if failure == .unreachable && isFirstContact() {
+    /// `POST /pairing`, sent once (by `service.start`), and the hotspot of
+    /// the QR joined first if no address answers (PROTOCOL.md § 3). nil:
+    /// the attempt ended (the phase says how) or was dropped.
+    private func request(_ invite: PairingInvite, generation mine: Int) async -> PairingRequestSent? {
+        var viaHotspot = false
+        var askedToJoin = false
+        var quickLooks = 0
+        var byHandSince: TimeInterval?
+        while true {
+            let failure: PairingFailure
+            do {
+                return try await service.start(invite)
+            } catch {
+                failure = error as? PairingFailure ?? .other("Collegamento non riuscito: riprova con un QR nuovo.")
+            }
+            guard isCurrent(mine) else { return nil }
+            // No address answered and nothing was sent: the QR names the
+            // regia's hotspot, so join it and look again (§ 3).
+            if failure == .noAnswer, let network = invite.network {
+                viaHotspot = true
+                if !askedToJoin {
+                    askedToJoin = true
+                    phase = .joiningNetwork(ssid: network.ssid)
+                    let joined = await hotspot.join(network)
+                    guard isCurrent(mine) else { return nil }
+                    if joined == .joined {
+                        quickLooks = looksAfterJoin
+                        phase = .connecting
+                        continue
+                    }
+                }
+                if quickLooks > 0 {
+                    quickLooks -= 1
+                    await sleep(.seconds(1))
+                    guard isCurrent(mine) else { return nil }
+                    continue
+                }
+                let started = byHandSince ?? uptime()
+                byHandSince = started
+                guard uptime() - started < byHandLimit else {
+                    phase = .failed(PairingFailure.noAnswer.message)
+                    return nil
+                }
+                phase = .joinNetworkByHand(ssid: network.ssid)
+                await wakeup.wait(upTo: lookAgainEvery, sleep: sleep)
+                guard isCurrent(mine) else { return nil }
+                continue
+            }
+            if viaHotspot && (failure == .codeInvalid || failure == .windowClosed) {
+                // The code expired while joining; the regia draws a new QR.
+                phase = .idle
+                current = nil
+                onScanAgain?(Self.rescanOnNetworkMessage)
+                return nil
+            }
+            if (failure == .unreachable || failure == .noAnswer) && isFirstContact() {
                 phase = .failed(PairingFailure.localNetworkMessage)
             } else {
                 phase = .failed(failure.message)
             }
-            return
+            return nil
         }
+    }
+
+    private func run(_ invite: PairingInvite, generation mine: Int) async {
+        guard isCurrent(mine) else { return }
+        guard let sent = await request(invite, generation: mine) else { return }
         guard isCurrent(mine) else { return }
         onRegiaReached?()
         // The deadline on the phone's own clock, from the answer; the
@@ -230,6 +331,7 @@ public final class PairingFlow {
                 isFinishing = false
                 guard mine == generation else { return }
                 if saved {
+                    onNetworkKnown?(invite.network, invite.spkiPin)
                     phase = .accepted(regiaName: invite.name, label: status.label)
                 } else {
                     phase = .failed(

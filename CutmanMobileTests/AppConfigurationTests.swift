@@ -41,6 +41,22 @@ struct AppConfigurationTests {
         #expect(text.count > 20)
     }
 
+    /// The Personal Team cannot sign the Hotspot Configuration capability
+    /// (T16.22): until the paid account (T16.17, README § «Hotspot regia»)
+    /// no entitlements file may be referenced or exist. The simulator reads
+    /// the checkout on the Mac.
+    @Test("no entitlements yet: project.yml references none, the repository has none")
+    func noEntitlementsYet() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let project = try String(contentsOf: root.appendingPathComponent("project.yml"), encoding: .utf8)
+        #expect(!project.contains("CODE_SIGN_ENTITLEMENTS"))
+        #expect(!project.contains("entitlements"))
+        #expect(!project.contains("HotspotConfiguration"))
+        let files = FileManager.default.enumerator(at: root.appendingPathComponent("App"), includingPropertiesForKeys: nil)
+        let entitlements = (files?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "entitlements" }
+        #expect(entitlements.isEmpty, "\(entitlements)")
+    }
+
     @Test("iPhone only")
     func iPhoneOnly() {
         #expect(value("UIDeviceFamily") as? [Int] == [1])

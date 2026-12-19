@@ -80,6 +80,23 @@ private struct PairedPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        if model.connection == .unreachable, let network = model.regiaHotspot {
+            // The regia's QR named its hotspot (T16.22): maybe the phone left it.
+            Card {
+                Text("Rete della regia: «\(network.ssid)»")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.text)
+                Text("Se il telefono è uscito dall'hotspot della regia, ricollegalo.")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Collegati all'hotspot della regia") { Task { await model.joinRegiaHotspot() } }
+                    .buttonStyle(.primary)
+                    .accessibilityIdentifier("hotspot.join")
+                Button("Copia password") { Task { await model.copyHotspotPassword() } }
+                    .buttonStyle(.ghost)
+            }
+        }
         Card {
             InfoLine(title: "Serata", value: model.connection.eventName ?? "—")
             InfoLine(title: "Regia", value: record.regiaName)
@@ -140,6 +157,16 @@ private struct PairingPanel: View {
             .padding(.vertical, 24)
             Button("Annulla") { model.cancelPairing() }
                 .buttonStyle(.ghost)
+        case .joiningNetwork(let ssid):
+            HStack(spacing: 12) {
+                ProgressView().tint(Palette.yellow)
+                Text("Mi collego alla rete «\(ssid)»…").foregroundStyle(Palette.text)
+            }
+            .padding(.vertical, 24)
+            Button("Annulla") { model.cancelPairing() }
+                .buttonStyle(.ghost)
+        case .joinNetworkByHand(let ssid):
+            JoinByHandPanel(model: model, ssid: ssid)
         case .waiting(let code, let expiresAt):
             Text("Sullo schermo della regia deve esserci **lo stesso numero**. Se è diverso, premi Annulla.")
                 .font(.subheadline)
@@ -197,5 +224,50 @@ private struct PairingPanel: View {
                 }
             }
         }
+    }
+}
+
+/// T16.22: iOS did not join the regia's hotspot; the user does it in
+/// Settings. The phone keeps looking for the regia meanwhile.
+private struct JoinByHandPanel: View {
+    let model: AppModel
+    let ssid: String
+    @State private var showsPassword = false
+
+    var body: some View {
+        Text("Collegati alla rete «\(ssid)»")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Palette.text)
+        Card {
+            Text("1. Apri Impostazioni › Wi-Fi.")
+            Text("2. Scegli «\(ssid)».")
+            Text("3. Incolla la password e torna qui.")
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.text)
+        Button("Copia password") { Task { await model.copyHotspotPassword() } }
+            .buttonStyle(.primary)
+            .accessibilityIdentifier("hotspot.copy")
+        if showsPassword, let password = model.pairing.passwordToJoinByHand {
+            Text(password.revealed)
+                .font(.body.monospaced())
+                .foregroundStyle(Palette.text)
+                .textSelection(.enabled)
+                .accessibilityLabel("Password")
+        }
+        Button(showsPassword ? "Nascondi" : "Mostra") { showsPassword.toggle() }
+            .buttonStyle(.ghost)
+        HStack(spacing: 12) {
+            ProgressView().tint(Palette.yellow)
+            Text("Cerco la regia…").foregroundStyle(Palette.muted)
+        }
+        .font(.subheadline)
+        .padding(.vertical, 8)
+        Text("Se sei già su «\(ssid)»: Impostazioni › CutManAI › Rete locale deve essere attiva.")
+            .font(.footnote)
+            .foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        Button("Annulla") { model.cancelPairing() }
+            .buttonStyle(.ghost)
     }
 }

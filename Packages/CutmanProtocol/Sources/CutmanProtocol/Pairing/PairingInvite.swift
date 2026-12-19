@@ -4,6 +4,9 @@ import Foundation
 ///
 ///     cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=<pin>&code=<code>&name=Regia%20CutManAI
 ///
+/// With «Hotspot regia» on (contract v1.2), also `wifi_ssid` and `wifi_pass`:
+/// the network to join first. Both or neither, each at most once.
+///
 /// The parser is strict: the QR is untrusted input (anyone can print one).
 /// Every key but `host` appears exactly once, no unknown key, no userinfo,
 /// path or fragment, and every value is checked to its exact format.
@@ -17,6 +20,9 @@ public struct PairingInvite: Sendable, Equatable {
     public let code: Secret
     /// The regia's display name.
     public let name: String
+    /// The PC's own hotspot, when the QR names it (contract v1.2): join it
+    /// if no address answers. Never required.
+    public let network: HotspotNetwork?
 
     /// Upper bounds against hostile QRs: a real one is ~200 characters.
     public static let maxURILength = 2048
@@ -43,7 +49,7 @@ public struct PairingInvite: Sendable, Equatable {
             switch item.name {
             case "host":
                 hosts.append(value)
-            case "v", "port", "spki", "code", "name":
+            case "v", "port", "spki", "code", "name", "wifi_ssid", "wifi_pass":
                 guard single[item.name] == nil else { throw .duplicate(item.name) }
                 single[item.name] = value
             default:
@@ -76,6 +82,17 @@ public struct PairingInvite: Sendable, Equatable {
         guard let name = single["name"] else { throw .missing("name") }
         guard Self.isValidName(name) else { throw .invalidName }
         self.name = name
+
+        switch (single["wifi_ssid"], single["wifi_pass"]) {
+        case (nil, nil):
+            network = nil
+        case (let ssid?, let pass?):
+            guard HotspotNetwork.isValidSSID(ssid) else { throw .invalidNetworkName }
+            guard HotspotNetwork.isValidPassphrase(pass) else { throw .invalidNetworkPassword }
+            network = HotspotNetwork(ssid: ssid, passphrase: Secret(pass))
+        default:
+            throw .incompleteNetwork
+        }
     }
 
     /// Where to reach the regia, one endpoint per host, in the QR's order.
@@ -101,7 +118,7 @@ public struct PairingInvite: Sendable, Equatable {
 
 extension PairingInvite: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
-        "PairingInvite(hosts: \(hosts), port: \(port), name: \(name), code: \(code))"
+        "PairingInvite(hosts: \(hosts), port: \(port), name: \(name), code: \(code), network: \(network.map(String.init(describing:)) ?? "none"))"
     }
 
     public var debugDescription: String { description }
@@ -125,6 +142,46 @@ public enum PairingInviteError: Error, Sendable, Equatable {
     case invalidPin
     case invalidCode
     case invalidName
+    /// `wifi_ssid` without `wifi_pass`, or the other way round.
+    case incompleteNetwork
+    /// `wifi_ssid` is not 1 to 32 bytes of UTF-8 without control characters.
+    case invalidNetworkName
+    /// `wifi_pass` is neither 8 to 63 printable ASCII nor 64 hex digits.
+    case invalidNetworkPassword
+}
+
+/// A Wi-Fi network to join: the regia PC's hotspot (PROTOCOL.md § 3,
+/// contract v1.2). The passphrase is a credential: never logged, never
+/// printed (`Secret`), shown only to the user joining by hand.
+public struct HotspotNetwork: Sendable, Hashable, Codable {
+    public let ssid: String
+    public let passphrase: Secret
+
+    public init(ssid: String, passphrase: Secret) {
+        self.ssid = ssid
+        self.passphrase = passphrase
+    }
+
+    /// 1 to 32 bytes of UTF-8, no control characters (and no bidirectional
+    /// override: the name is shown).
+    public static func isValidSSID(_ ssid: String) -> Bool {
+        (1...32).contains(ssid.utf8.count) && !ssid.unicodeScalars.contains { TextRules.isForbidden($0) }
+    }
+
+    /// WPA2/WPA3: 8 to 63 printable ASCII characters, or exactly 64 hex digits.
+    public static func isValidPassphrase(_ pass: String) -> Bool {
+        let bytes = Array(pass.utf8)
+        if bytes.count == 64 {
+            return bytes.allSatisfy { (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0) }
+        }
+        return (8...63).contains(bytes.count) && bytes.allSatisfy { (0x20...0x7E).contains($0) }
+    }
+}
+
+extension HotspotNetwork: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "HotspotNetwork(ssid: \(ssid), passphrase: \(passphrase))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: ["ssid": ssid], displayStyle: .struct) }
 }
 
 /// Characters the protocol refuses in visible text (PROTOCOL.md § 2): control

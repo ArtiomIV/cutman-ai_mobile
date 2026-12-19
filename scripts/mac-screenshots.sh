@@ -26,7 +26,7 @@ if [ $# -eq 0 ]; then
     set -- notPaired scanner scannerRefused cameraDenied pairingWaiting pairingAccepted pairingRejected \
         pairingExpired paired pairedNotAssigned pairedNoEvent pairedUnreachable pairingLost longLabel \
         videos videosNotice videosEmpty transfers transfersStopped transfersLongName settings confirmUnpair \
-        eveningMode toastRefused toastWorking removeConfirm unpairing notPaired:big transfersStopped:big paired:big \
+        eveningMode toastRefused toastWorking removeConfirm unpairing hotspotJoining hotspotByHand hotspotUnreachable hotspotRescan notPaired:big transfersStopped:big paired:big \
         toastRefused:big
 fi
 for fixture in "$@"; do

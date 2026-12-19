@@ -15,8 +15,11 @@ public struct PairingRequestSent: Sendable, Equatable {
 
 /// Why a pairing could not even start. Each case has its Italian sentence.
 public enum PairingFailure: Error, Sendable, Equatable {
-    /// No address of the QR answered.
+    /// `POST /pairing` got no answer (the code may be spent).
     case unreachable
+    /// No address of the QR answered `GET /health`: nothing was sent, the
+    /// code is unused, so trying again is safe (the hotspot, § 3).
+    case noAnswer
     /// An address answered with another key than the QR's.
     case identityMismatch
     /// An address answered, but it is not a CutManAI regia of this protocol.
@@ -32,7 +35,7 @@ public enum PairingFailure: Error, Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .unreachable:
+        case .unreachable, .noAnswer:
             "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa."
         case .identityMismatch:
             "All'indirizzo del QR risponde un altro computer. In regia fai comparire un QR nuovo."
@@ -229,7 +232,7 @@ public actor LivePairingService: PairingService {
         let endpoint: MobileEndpoint
         switch found {
         case .success(let value): endpoint = value
-        case .failure(let failure): throw failure
+        case .failure(let failure): throw failure == .unreachable ? PairingFailure.noAnswer : failure
         }
         let request = PairingRequest(
             code: invite.code, deviceName: Self.safeName(device.name), publicKey: key.publicKeyBase64,

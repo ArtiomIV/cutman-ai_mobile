@@ -28,6 +28,11 @@ public struct AppDependencies: Sendable {
     /// happened (`UnpairOutcome` reads it).
     public var unpairAtRegia: @Sendable (PendingUnpair, [MobileEndpoint]) async -> Result<Unpaired, MobileAPIError>
     public var now: @Sendable () -> Date
+    /// Joins the regia's hotspot (T16.22). The app without the Hotspot
+    /// Configuration capability: never joins, the user does it by hand.
+    public var hotspot: any HotspotJoining
+    /// «Copia password» for the hotspot.
+    public var pasteboard: any PasswordPasteboard
 
     public init(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,
@@ -36,7 +41,9 @@ public struct AppDependencies: Sendable {
         probeHosts: @escaping @Sendable (PairingRecord) async -> String? = { _ in nil },
         unpairAtRegia: @escaping @Sendable (PendingUnpair, [MobileEndpoint]) async -> Result<Unpaired, MobileAPIError> =
             { _, _ in .failure(.transport(.cannotConnectToHost)) },
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        hotspot: any HotspotJoining = ManualHotspotJoining(),
+        pasteboard: any PasswordPasteboard = NoPasteboard()
     ) {
         self.secrets = secrets
         self.store = store
@@ -48,6 +55,8 @@ public struct AppDependencies: Sendable {
         self.probeHosts = probeHosts
         self.unpairAtRegia = unpairAtRegia
         self.now = now
+        self.hotspot = hotspot
+        self.pasteboard = pasteboard
     }
 
     /// The live app: secrets in `secrets` (the Keychain), the device key from

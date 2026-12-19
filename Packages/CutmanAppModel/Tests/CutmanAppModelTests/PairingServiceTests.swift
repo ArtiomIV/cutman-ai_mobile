@@ -106,7 +106,7 @@ struct PairingServiceTests {
         let cases: [([HealthProbe], PairingFailure)] = [
             ([.unreachable, .notARegia, .identityMismatch], .identityMismatch),
             ([.unreachable, .notARegia], .notARegia),
-            ([.unreachable, .unreachable], .unreachable),
+            ([.unreachable, .unreachable], .noAnswer),  // nothing sent: safe to try again
         ]
         for (answers, expected) in cases {
             let hosts = answers.indices.map { "10.0.1.\($0 + 1)" }

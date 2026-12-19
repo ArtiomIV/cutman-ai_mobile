@@ -37,6 +37,10 @@
         case toastWorking
         case removeConfirm
         case unpairing
+        case hotspotJoining
+        case hotspotByHand
+        case hotspotUnreachable
+        case hotspotRescan
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
@@ -56,13 +60,13 @@
         private var regia: Regia {
             switch self {
             case .notPaired, .scanner, .scannerRefused, .cameraDenied, .pairingWaiting, .pairingAccepted,
-                .pairingRejected, .pairingExpired, .videosEmpty:
+                .pairingRejected, .pairingExpired, .videosEmpty, .hotspotJoining, .hotspotByHand, .hotspotRescan:
                 .none
             case .pairedNotAssigned:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: Self.evening)))
             case .pairedNoEvent:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: nil)))
-            case .pairedUnreachable:
+            case .pairedUnreachable, .hotspotUnreachable:
                 .answers(.failure(.transport(.timedOut)))
             case .pairingLost:
                 .answers(
@@ -93,6 +97,8 @@
             case .pairingAccepted: .accepted(regiaName: "PC di regia", label: "CAM2")
             case .pairingRejected: .rejected
             case .pairingExpired: .expired
+            case .hotspotJoining: .joiningNetwork(ssid: "Regia CutManAI")
+            case .hotspotByHand: .joinNetworkByHand(ssid: "Regia CutManAI")
             default: .idle
             }
         }
@@ -121,6 +127,11 @@
                         deviceID: "D1", hosts: ["192.168.1.20", "10.42.0.1"], port: 8711,
                         spkiPin: String(repeating: "A", count: 43), regiaName: "PC di regia", pairedAt: Date()))
             }
+            if self == .hotspotUnreachable {
+                try? HotspotCredentialStore(store: secrets).save(
+                    HotspotNetwork(ssid: "Regia CutManAI", passphrase: Secret("esempio-password")),
+                    pin: String(repeating: "A", count: 43))
+            }
             let regia = self.regia
             let dependencies = AppDependencies(
                 secrets: secrets, store: store, staging: staging, videos: FixtureVideos(), preferences: preferences,
@@ -138,6 +149,9 @@
                 model.scannerMessage = "Questo non è un QR di CutManAI"
             case .videosNotice, .toastRefused: model.libraryNotice = .needsFullAccess
             case .eveningMode: model.isEveningMode = true
+            case .hotspotRescan:
+                model.openScanner()
+                model.scannerMessage = PairingFlow.rescanOnNetworkMessage
             default: break
             }
             let fixture = self

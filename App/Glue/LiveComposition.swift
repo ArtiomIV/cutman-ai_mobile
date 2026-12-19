@@ -27,9 +27,11 @@ enum LiveComposition {
         try? staging.prepareRoot()
         let device = DeviceDescription(
             name: UIDevice.current.name, osVersion: UIDevice.current.systemVersion, appVersion: appVersion)
-        let deps = AppDependencies.live(
+        var deps = AppDependencies.live(
             secrets: secrets, store: TransferStore(modelContainer: container), staging: staging,
             videos: PhotoVideoSource(), preferences: AppPreferences(store: UserDefaultsStore()), device: device)
+        deps.hotspot = LiveHotspotJoining()
+        deps.pasteboard = LivePasswordPasteboard()
         return (deps, warning)
     }
 

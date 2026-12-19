@@ -49,6 +49,8 @@ public final class AppModel {
     public var isScannerOpen = false
     /// «Questo non è un QR di CutManAI», and the other refusals.
     public var scannerMessage: String?
+    /// The paired regia's hotspot, when its QR named one (Keychain only).
+    public private(set) var regiaHotspot: HotspotNetwork?
     public var cameraState: CameraState
 
     // Video (N5, first phone).
@@ -123,7 +125,8 @@ public final class AppModel {
         self.cameraState = cameraState
         pairing = PairingFlow(
             service: LazyPairingService(make: dependencies.makePairingService), phase: pairingPhase,
-            now: dependencies.now)
+            hotspot: dependencies.hotspot, now: dependencies.now)
+        regiaHotspot = saved.flatMap { HotspotCredentialStore(store: dependencies.secrets).network(pin: $0.spkiPin) }
         let preferences = dependencies.preferences
         pairing.onAccepted = { [weak self] record in
             await self?.paired(record) ?? false
@@ -133,6 +136,14 @@ public final class AppModel {
         pairing.beforeRequest = { [weak self] invite in
             guard let self else { return }
             await self.finishUnpairing(before: invite)
+        }
+        pairing.onNetworkKnown = { [weak self] network, pin in
+            self?.keepHotspot(network, pin: pin)
+        }
+        pairing.onScanAgain = { [weak self] message in
+            guard let self else { return }
+            openScanner()
+            scannerMessage = message
         }
     }
 
@@ -173,6 +184,7 @@ public final class AppModel {
         let wasActive = isActive
         isActive = active
         if active && !wasActive {
+            pairing.networkMayHaveChanged()
             Task {
                 await engine.foreground()
                 await refresh()
@@ -184,7 +196,53 @@ public final class AppModel {
     /// The Wi-Fi changed (the app's network monitor): the regia may be
     /// reachable now.
     public func networkChanged() {
+        pairing.networkMayHaveChanged()
         Task { await retryUnpairings(force: true) }
+    }
+
+    // MARK: - The regia's hotspot (T16.22)
+
+    /// How long a copied hotspot password stays on the pasteboard.
+    public static let passwordPasteLifetime: TimeInterval = 120
+
+    /// Only the regia paired now keeps its hotspot; a QR without one
+    /// forgets the old one.
+    private func keepHotspot(_ network: HotspotNetwork?, pin: String) {
+        let store = HotspotCredentialStore(store: deps.secrets)
+        store.deleteAll()
+        regiaHotspot = nil
+        guard let network else { return }
+        do {
+            try store.save(network, pin: pin)
+            regiaHotspot = network
+        } catch {
+            // Not kept: «Collegati all'hotspot della regia» is simply not offered.
+        }
+    }
+
+    /// «Copia password»: the hotspot being joined by hand, or the paired
+    /// regia's. This device only, gone after `passwordPasteLifetime`.
+    public func copyHotspotPassword() async {
+        guard let password = pairing.passwordToJoinByHand ?? regiaHotspot?.passphrase else {
+            toast.show("Nessuna password da copiare: inquadra di nuovo il QR della regia.", .refused)
+            return
+        }
+        await deps.pasteboard.copy(password, expiresAfter: Self.passwordPasteLifetime)
+        toast.show("Password copiata: incollala in Impostazioni › Wi-Fi. Fra 2 minuti si cancella.", .done)
+    }
+
+    /// The paired regia does not answer: join its hotspot again.
+    public func joinRegiaHotspot() async {
+        guard let network = regiaHotspot else { return }
+        toast.show("Mi collego alla rete «\(network.ssid)»…", .working)
+        switch await deps.hotspot.join(network) {
+        case .joined:
+            toast.show("Collegato alla rete «\(network.ssid)»: cerco la regia…", .done)
+            await refresh()
+        case .failed:
+            toast.show(
+                "iOS non si è collegato da solo: Impostazioni › Wi-Fi › «\(network.ssid)», poi torna qui.", .refused)
+        }
     }
 
     /// One look at everything: the queue, the space, the regia.
@@ -452,6 +510,8 @@ public final class AppModel {
         } catch {
             failed.append("il collegamento salvato")
         }
+        HotspotCredentialStore(store: deps.secrets).deleteAll()
+        regiaHotspot = nil
         if let old {
             deps.preferences.pendingCancels = deps.preferences.pendingCancels.filter {
                 $0.registration != old.sessionTokenKey
