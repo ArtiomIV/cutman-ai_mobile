@@ -42,6 +42,69 @@ private actor Gate {
     }
 }
 
+/// A `beginBackgroundTask` grant: `expire` is iOS saying the time is up.
+@MainActor
+private final class FakeGrant: WakeGrant {
+    private var onExpiry: (@MainActor () -> Void)?
+    private(set) var began = 0
+    private(set) var ended = 0
+
+    func begin(onExpiry: @escaping @MainActor () -> Void) {
+        began += 1
+        self.onExpiry = onExpiry
+    }
+
+    func end() {
+        ended += 1
+    }
+
+    func expire() {
+        onExpiry?()
+    }
+}
+
+@MainActor
+private final class Flag {
+    var value = false
+}
+
+@MainActor
+@Suite("The seconds after leaving the app (T16.13)")
+struct WakeGrantTests {
+    @Test("iOS says the time is up: the wake is cancelled and the grant ends")
+    func expiryCancels() async {
+        let grant = FakeGrant()
+        let sawCancel = Flag()
+        let ended = Flag()
+        BackgroundWork.runInGrant(grant) {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            sawCancel.value = true
+            ended.value = true
+        }
+        #expect(grant.began == 1)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(!ended.value && grant.ended == 0)
+        grant.expire()
+        for _ in 0..<300 where !ended.value { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(sawCancel.value, "the cancel reached the work")
+        #expect(grant.ended >= 1)
+    }
+
+    @Test("the work ends first: the grant ends with it, nothing cancelled")
+    func workEnds() async {
+        let grant = FakeGrant()
+        let cancelled = Flag()
+        let done = Flag()
+        BackgroundWork.runInGrant(grant) {
+            cancelled.value = Task.isCancelled
+            done.value = true
+        }
+        for _ in 0..<300 where grant.ended == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(done.value && !cancelled.value)
+        #expect(grant.ended == 1)
+    }
+}
+
 @Suite("Background refresh handler (T16.13)")
 struct BackgroundWorkTests {
     private func waitFor(_ condition: () -> Bool) async {

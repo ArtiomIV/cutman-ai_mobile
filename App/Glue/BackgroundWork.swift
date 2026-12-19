@@ -25,7 +25,7 @@ enum BackgroundWork {
             run(RefreshTask(task)) {
                 await MainActor.run { scheduleRefresh() }
                 guard let model = await AppLaunch.model else { return }
-                await model.backgroundWake()
+                await model.backgroundWake(timeLeft: { BackgroundWork.grantTimeLeft() })
             }
         }
     }
@@ -47,17 +47,35 @@ enum BackgroundWork {
     /// suspend the app in the middle of it.
     @MainActor
     static func wakeWithBackgroundTime(_ model: AppModel) {
-        let grant = BackgroundGrant()
-        grant.id = UIApplication.shared.beginBackgroundTask(withName: "cutman.background-wake") {
-            // iOS calls it on the main thread when the time is up: the wake
-            // stops here (what it did is saved; the next wake goes on).
-            MainActor.assumeIsolated { grant.end() }
-        }
-        Task { @MainActor in
-            await model.backgroundWake()
-            grant.end()
+        runInGrant(BackgroundGrant()) {
+            await model.backgroundWake(timeLeft: { grantTimeLeft() })
         }
         scheduleRefresh()
+    }
+
+    /// `work` inside `grant`: iOS saying the time is up cancels it (what it
+    /// did is saved; the next wake goes on from there) and ends the grant;
+    /// otherwise the grant ends with the work (internal for the tests).
+    @MainActor
+    static func runInGrant(_ grant: any WakeGrant, _ work: @escaping @MainActor () async -> Void) {
+        // Starts after this function returns (the main actor is busy), so
+        // the grant has begun by then.
+        let running = Task { @MainActor in
+            await work()
+            grant.end()
+        }
+        grant.begin {
+            running.cancel()
+            grant.end()
+        }
+    }
+
+    /// What is left of the time iOS gives in the background; in front (no
+    /// limit) an hour.
+    @MainActor
+    static func grantTimeLeft() -> Duration {
+        let seconds = UIApplication.shared.backgroundTimeRemaining
+        return seconds.isFinite && seconds < 3600 ? .seconds(max(seconds, 0)) : .seconds(3600)
     }
 
     /// A background refresh: `work` runs; the task is completed once, when
@@ -120,10 +138,25 @@ private final class CompletionOnce: @unchecked Sendable {
     }
 }
 
+/// The time iOS gives for one wake (a fake in the tests).
+@MainActor
+protocol WakeGrant: AnyObject {
+    /// Begins it; iOS calls `onExpiry` (on the main thread) when it is up.
+    func begin(onExpiry: @escaping @MainActor () -> Void)
+    /// Ends it; a second call does nothing.
+    func end()
+}
+
 /// One `beginBackgroundTask`, ended once.
 @MainActor
-private final class BackgroundGrant {
+private final class BackgroundGrant: WakeGrant {
     var id: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(onExpiry: @escaping @MainActor () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: "cutman.background-wake") {
+            MainActor.assumeIsolated { onExpiry() }
+        }
+    }
 
     func end() {
         guard id != .invalid else { return }
