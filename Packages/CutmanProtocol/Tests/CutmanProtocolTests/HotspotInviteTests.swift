@@ -4,8 +4,8 @@ import Testing
 @testable import CutmanProtocol
 
 /// The QR of «Hotspot regia» (PROTOCOL.md § 3, contract v1.2): `wifi_ssid`
-/// and `wifi_pass`, each at most once; unusable ones are ignored, never a
-/// reason to refuse the QR (the LAN path must always work).
+/// and `wifi_pass`; unusable or repeated ones are ignored, never a reason to
+/// refuse the QR (the LAN path must always work).
 @Suite("Pairing QR with the regia's hotspot")
 struct HotspotInviteTests {
     typealias T = PairingInviteTests
@@ -58,13 +58,15 @@ struct HotspotInviteTests {
         #expect(try PairingInvite(uri: T.uri(["wifi_pass": "esempio-password"])).network == nil)
     }
 
-    @Test("each at most once")
-    func atMostOnce() {
-        #expect(throws: PairingInviteError.duplicate("wifi_ssid")) {
-            try PairingInvite(uri: Self.hotspotURI() + "&wifi_ssid=Altra")
-        }
-        #expect(throws: PairingInviteError.duplicate("wifi_pass")) {
-            try PairingInvite(uri: Self.hotspotURI() + "&wifi_pass=esempio-password")
+    @Test("a Wi-Fi key twice: the QR pairs, both Wi-Fi keys ignored (§ 3)")
+    func atMostOnce() throws {
+        for uri in [
+            Self.hotspotURI() + "&wifi_ssid=Altra", Self.hotspotURI() + "&wifi_pass=esempio-password",
+            Self.hotspotURI() + "&wifi_ssid=Regia%20CutManAI",
+        ] {
+            let invite = try PairingInvite(uri: uri)
+            #expect(invite.network == nil)
+            #expect(invite.hosts == ["192.168.137.1"], "the rest of the QR stays valid")
         }
     }
 

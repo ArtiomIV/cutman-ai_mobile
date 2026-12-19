@@ -5,14 +5,13 @@ import Foundation
 ///     cutman://pair?v=1&host=192.168.1.10&host=10.42.0.1&port=8711&spki=<pin>&code=<code>&name=Regia%20CutManAI
 ///
 /// With «Hotspot regia» on (contract v1.2), also `wifi_ssid` and `wifi_pass`:
-/// the network to join if no address answers. Each at most once (a
-/// duplicate refuses the QR), but they are an extra, never a condition: one
-/// without the other, or a value the phone cannot use (a bidi mark in the
-/// name, a password iOS refuses), makes `network` nil and the QR still
-/// pairs over the LAN.
+/// the network to join if no address answers. They are an extra, never a
+/// condition: one without the other, one given twice, or a value the phone
+/// cannot use (a bidi mark in the name, a password iOS refuses) makes
+/// `network` nil and the QR still pairs over the LAN.
 ///
 /// The parser is strict: the QR is untrusted input (anyone can print one).
-/// Every key but `host` appears exactly once, no unknown key, no userinfo,
+/// Every key but `host` appears exactly once (the Wi-Fi keys: see above), no unknown key, no userinfo,
 /// path or fragment, and every value is checked to its exact format.
 public struct PairingInvite: Sendable, Equatable {
     /// Addresses of the regia, in the QR's order (try them in this order).
@@ -48,12 +47,18 @@ public struct PairingInvite: Sendable, Equatable {
 
         var hosts: [String] = []
         var single: [String: String] = [:]
+        // A Wi-Fi key given twice (§ 3): both Wi-Fi keys are ignored, the
+        // rest of the QR stays valid.
+        var wifiRepeated = false
         for item in items {
             guard let value = item.value else { throw .malformed }
             switch item.name {
             case "host":
                 hosts.append(value)
-            case "v", "port", "spki", "code", "name", "wifi_ssid", "wifi_pass":
+            case "wifi_ssid", "wifi_pass":
+                if single[item.name] != nil { wifiRepeated = true }
+                single[item.name] = value
+            case "v", "port", "spki", "code", "name":
                 guard single[item.name] == nil else { throw .duplicate(item.name) }
                 single[item.name] = value
             default:
@@ -89,8 +94,8 @@ public struct PairingInvite: Sendable, Equatable {
 
         // Both usable, or the hotspot is ignored (both keys): the LAN path
         // never depends on them.
-        if let ssid = single["wifi_ssid"], let pass = single["wifi_pass"], HotspotNetwork.isValidSSID(ssid),
-            HotspotNetwork.isValidPassphrase(pass)
+        if !wifiRepeated, let ssid = single["wifi_ssid"], let pass = single["wifi_pass"],
+            HotspotNetwork.isValidSSID(ssid), HotspotNetwork.isValidPassphrase(pass)
         {
             network = HotspotNetwork(ssid: ssid, passphrase: Secret(pass))
         } else {
