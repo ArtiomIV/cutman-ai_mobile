@@ -41,9 +41,14 @@ public struct PreparedFile: Sendable, Hashable {
 /// recorded in `parts.json` once its file is on disk. A writer made with
 /// `resume: true` keeps those parts: the source is read again from the
 /// first byte (the whole file's hash needs every byte, and PhotoKit cannot
-/// start in the middle), but a kept part's bytes are only hashed, not
-/// written again, and checked against the recorded hash; the first one
-/// that differs is written anew and every later one dropped.
+/// start in the middle), but a kept part's bytes are compared with its
+/// file as they come (streamed: no part is held in memory) and hashed,
+/// not written again; from the first byte that differs the part is
+/// written anew, and every later kept part is dropped. A part file whose
+/// bytes are the source's is kept even if its recorded hash was stale.
+/// The journal outlives `finish()`: the queue deletes it once the
+/// prepared item is saved (`forgetJournal`), so a crash in between keeps
+/// the parts.
 public final class PartWriter: @unchecked Sendable {
     // @unchecked: all mutable state is touched only under `lock`.
     public let directory: URL
@@ -66,8 +71,9 @@ public final class PartWriter: @unchecked Sendable {
     private var closed = false
     /// Parts of an earlier attempt still to be checked (`resume`).
     private var kept: [PreparedPart] = []
-    /// The bytes of the kept part being checked (written only if it differs).
-    private var checking = Data()
+    /// The file of the kept part being checked (`currentLength` of its
+    /// bytes matched so far).
+    private var verifyHandle: FileHandle?
     private var resumed: Int64 = 0
 
     /// - Parameters:
@@ -134,7 +140,7 @@ public final class PartWriter: @unchecked Sendable {
         guard !closed else { throw .writerClosed }
         var offset = data.startIndex
         while offset < data.endIndex {
-            if parts.count < kept.count {
+            if currentHandle == nil, parts.count < kept.count {
                 offset = try checkKept(data, from: offset)
                 continue
             }
@@ -147,8 +153,7 @@ public final class PartWriter: @unchecked Sendable {
             do {
                 try currentHandle?.write(contentsOf: slice)
             } catch {
-                failLocked()
-                throw Self.map(error)
+                throw fail(error)
             }
             partHash.update(data: slice)
             wholeHash.update(data: slice)
@@ -177,17 +182,36 @@ public final class PartWriter: @unchecked Sendable {
         }
         if parts.count < kept.count {
             // The source ended inside the parts kept: it is not the same file.
-            dropKept(from: parts.count)
-            if !checking.isEmpty {
-                try writePart(checking, index: parts.count)
-                parts.append(
-                    PreparedPart(
-                        index: parts.count, length: Int64(checking.count), sha256: Self.hex(partHash.finalize())))
-                checking = Data()
+            let index = parts.count
+            try? verifyHandle?.close()
+            verifyHandle = nil
+            if currentLength > 0 {
+                // Its first bytes matched: the part ends there.
+                do {
+                    let handle = try FileHandle(forWritingTo: partURL(index))
+                    try handle.truncate(atOffset: UInt64(currentLength))
+                    try handle.synchronize()
+                    try handle.close()
+                } catch {
+                    failLocked()
+                    throw Self.map(error)
+                }
+                dropKept(from: index + 1)
+                kept.removeSubrange(index...)
+                parts.append(PreparedPart(index: index, length: currentLength, sha256: Self.hex(partHash.finalize())))
+                currentLength = 0
+            } else {
+                dropKept(from: index)
             }
+            try writeJournal()
         }
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.journalName))
         return PreparedFile(size: total, sha256: Self.hex(wholeHash.finalize()), partSize: partSize, parts: parts)
+    }
+
+    /// Deletes the journal of `directory`: the queue calls it once the
+    /// prepared item is saved (until then a relaunch keeps the parts).
+    public static func forgetJournal(in directory: URL) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(journalName))
     }
 
     /// Stops and deletes every part file written so far.
@@ -197,51 +221,79 @@ public final class PartWriter: @unchecked Sendable {
 
     // MARK: - Under the lock
 
-    /// Feeds the kept part being checked; returns where `data` goes on.
+    /// Compares the next bytes with the kept part's file; returns where
+    /// `data` goes on. At the first difference the part becomes the one
+    /// being written (from the bytes matched so far).
     private func checkKept(_ data: Data, from offset: Data.Index) throws(PreparationError) -> Data.Index {
         let part = kept[parts.count]
-        let room = Int(part.length) - checking.count
+        if verifyHandle == nil, currentLength == 0 {
+            partHash = SHA256()
+            verifyHandle = try? FileHandle(forReadingFrom: partURL(part.index))
+        }
+        let room = Int(part.length - currentLength)
         let end = data.index(offset, offsetBy: min(room, data.endIndex - offset))
         let slice = data[offset..<end]
-        checking.append(slice)
+        let onDisk = (try? verifyHandle?.read(upToCount: slice.count)) ?? nil
+        guard let onDisk, onDisk == slice else {
+            try rewriteKept(at: part.index)
+            return offset  // the writing path takes the slice from here
+        }
         partHash.update(data: slice)
         wholeHash.update(data: slice)
+        currentLength += Int64(slice.count)
         total += Int64(slice.count)
-        guard checking.count == Int(part.length) else { return end }
+        guard currentLength == part.length else { return end }
+        try? verifyHandle?.close()
+        verifyHandle = nil
         let digest = Self.hex(partHash.finalize())
         partHash = SHA256()
-        if digest == part.sha256 {
-            parts.append(part)
-            resumed += part.length
-        } else {
-            // Not the bytes of the earlier attempt: written anew, and
-            // nothing after it is trusted.
-            dropKept(from: part.index)
-            try writePart(checking, index: part.index)
-            parts.append(PreparedPart(index: part.index, length: part.length, sha256: digest))
-            try writeJournal()
-        }
-        checking = Data()
+        currentLength = 0
+        parts.append(PreparedPart(index: part.index, length: part.length, sha256: digest))
+        resumed += part.length
+        // The file is the source's bytes; a stale record is corrected.
+        if digest != part.sha256 { try writeJournal() }
         return end
+    }
+
+    /// The kept part at `index` differs from the source from byte
+    /// `currentLength` on: the later kept parts are dropped, and the part
+    /// is written on from there (its first bytes matched, its hash runs on).
+    private func rewriteKept(at index: Int) throws(PreparationError) {
+        try? verifyHandle?.close()
+        verifyHandle = nil
+        dropKept(from: index + 1)
+        kept.removeSubrange(index...)
+        try writeJournal()
+        let url = partURL(index)
+        do {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                guard currentLength == 0, FileManager.default.createFile(atPath: url.path, contents: nil) else {
+                    failLocked()
+                    throw PreparationError.writeFailed
+                }
+            }
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: UInt64(currentLength))
+            try handle.seekToEnd()
+            currentHandle = handle
+        } catch let error as PreparationError {
+            throw error
+        } catch {
+            throw fail(error)
+        }
     }
 
     /// Forgets (and deletes) the kept parts from `index` on.
     private func dropKept(from index: Int) {
+        guard index < kept.count else { return }
         for part in kept[index...] {
-            try? FileManager.default.removeItem(
-                at: directory.appendingPathComponent(StagingArea.partFileName(part.index)))
+            try? FileManager.default.removeItem(at: partURL(part.index))
         }
         kept.removeSubrange(index...)
     }
 
-    private func writePart(_ data: Data, index: Int) throws(PreparationError) {
-        let url = directory.appendingPathComponent(StagingArea.partFileName(index), isDirectory: false)
-        do {
-            try data.write(to: url)
-        } catch {
-            failLocked()
-            throw Self.map(error)
-        }
+    private func partURL(_ index: Int) -> URL {
+        directory.appendingPathComponent(StagingArea.partFileName(index), isDirectory: false)
     }
 
     /// Records the full parts on disk (after their files are synced).
@@ -251,8 +303,7 @@ public final class PartWriter: @unchecked Sendable {
         do {
             try data.write(to: directory.appendingPathComponent(Self.journalName), options: .atomic)
         } catch {
-            failLocked()
-            throw Self.map(error)
+            throw fail(error)
         }
     }
 
@@ -265,8 +316,7 @@ public final class PartWriter: @unchecked Sendable {
         do {
             currentHandle = try FileHandle(forWritingTo: url)
         } catch {
-            failLocked()
-            throw Self.map(error)
+            throw fail(error)
         }
         currentLength = 0
         partHash = SHA256()
@@ -277,8 +327,7 @@ public final class PartWriter: @unchecked Sendable {
             try currentHandle?.synchronize()
             try currentHandle?.close()
         } catch {
-            failLocked()
-            throw Self.map(error)
+            throw fail(error)
         }
         currentHandle = nil
         parts.append(PreparedPart(index: parts.count, length: currentLength, sha256: Self.hex(partHash.finalize())))
@@ -290,8 +339,28 @@ public final class PartWriter: @unchecked Sendable {
     private func failLocked() {
         try? currentHandle?.close()
         currentHandle = nil
+        try? verifyHandle?.close()
+        verifyHandle = nil
         closed = true
         try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// A write that failed: a full disk keeps the full parts recorded in
+    /// the journal (only the part being written goes), so the next try
+    /// goes on from them; any other error empties the folder.
+    private func fail(_ error: any Error) -> PreparationError {
+        let mapped = Self.map(error)
+        guard case .notEnoughSpace = mapped else {
+            failLocked()
+            return mapped
+        }
+        try? currentHandle?.close()
+        currentHandle = nil
+        try? verifyHandle?.close()
+        verifyHandle = nil
+        closed = true
+        try? FileManager.default.removeItem(at: partURL(parts.count))
+        return mapped
     }
 
     static func hex(_ digest: SHA256.Digest) -> String {

@@ -44,18 +44,23 @@ public struct VolumeFreeSpace: FreeSpaceProbe {
 public enum SpaceCheck {
     public static let margin: Int64 = 1024 * 1024 * 1024
 
-    /// - Parameter fileSize: the file's size when known in advance; `nil`
-    ///   checks the margin only (the writer still stops cleanly if the disk
-    ///   fills up).
+    /// - Parameters:
+    ///   - fileSize: the file's size when known in advance; `nil` checks the
+    ///     margin only (the writer still stops cleanly if the disk fills up).
+    ///   - alreadyOnDisk: bytes of this file's parts already written (an
+    ///     earlier attempt): they need no new room.
     /// - Throws: `PreparationError.notEnoughSpace` when there is not enough
     ///   room, or when the system does not report the free space at all.
-    public static func check(fileSize: Int64?, at url: URL, probe: any FreeSpaceProbe) throws(PreparationError) {
-        let needed = (fileSize ?? 0) + margin
+    public static func check(
+        fileSize: Int64?, alreadyOnDisk: Int64 = 0, at url: URL, probe: any FreeSpaceProbe
+    ) throws(PreparationError) {
+        let toWrite = fileSize.map { max(0, $0 - max(0, alreadyOnDisk)) }
+        let needed = (toWrite ?? 0) + margin
         guard let available = probe.availableBytes(at: url) else {
-            throw .notEnoughSpace(needed: fileSize.map { $0 + margin }, available: nil)
+            throw .notEnoughSpace(needed: toWrite.map { $0 + margin }, available: nil)
         }
         guard available >= needed else {
-            throw .notEnoughSpace(needed: fileSize.map { $0 + margin }, available: available)
+            throw .notEnoughSpace(needed: toWrite.map { $0 + margin }, available: available)
         }
     }
 }

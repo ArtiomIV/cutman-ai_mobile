@@ -329,9 +329,13 @@ public actor TransferCoordinator: PartEventSink {
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         _ = try await store.update(id, event: .startPreparation)
         do {
-            try SpaceCheck.check(fileSize: item.expectedSize, at: staging.root, probe: freeSpace)
+            // The parts an earlier attempt left count as written already.
+            try SpaceCheck.check(
+                fileSize: item.expectedSize, alreadyOnDisk: staging.bytesUsed(for: id), at: staging.root,
+                probe: freeSpace)
         } catch {
-            return try await stop(id, .phoneSpaceLow, cleanup: true)
+            // Kept: «Riprova» (or the next try) goes on from those parts.
+            return try await stop(id, .phoneSpaceLow)
         }
         let file: PreparedFile
         do {
@@ -356,11 +360,14 @@ public actor TransferCoordinator: PartEventSink {
                         throw error
                     }
                 }
-                writer.discard()
+                // A full disk: the writer kept its full parts (the next try
+                // goes on from them); anything else starts again.
+                if case PreparationError.notEnoughSpace = error {} else { writer.discard() }
                 throw error
             }
         } catch {
-            return try await stop(id, Self.stopReason(forPreparation: error), cleanup: true)
+            let reason = Self.stopReason(forPreparation: error)
+            return try await stop(id, reason, cleanup: reason != .phoneSpaceLow)
         }
         if file.size > PartPlan.contractMaxFileSize {
             return try await stop(id, .fileTooLarge, cleanup: true)
@@ -370,13 +377,18 @@ public actor TransferCoordinator: PartEventSink {
         patch.sha256 = file.sha256
         patch.partSize = file.partSize
         patch.partHashes = file.parts.map(\.sha256)
+        let prepared: TransferItem
         do {
-            return try await store.update(id, event: .prepared, patch)
+            prepared = try await store.update(id, event: .prepared, patch)
         } catch {
             // Cancelled while the parts were being written.
             staging.removeAll(for: id)
             throw error
         }
+        // Saved: the journal is no longer needed (until now a relaunch
+        // would have kept the parts).
+        PartWriter.forgetJournal(in: staging.directory(for: id))
+        return prepared
     }
 
     /// Opens (or resumes) the upload of a `queued` item and starts the parts
@@ -484,6 +496,10 @@ public actor TransferCoordinator: PartEventSink {
         let id = item.id
         let partsReady =
             item.plan != nil && Set(item.missingParts).isSubset(of: staging.existingParts(for: id))
+        if item.stopReason == .phoneSpaceLow {
+            // The full parts written before the disk filled up stay.
+            return try await reprepare(id, keepingParts: true)
+        }
         if item.stopReason?.needsNewParts == true || !partsReady {
             return try await reprepare(id)
         }

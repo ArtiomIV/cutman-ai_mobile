@@ -716,6 +716,36 @@ struct TransferCoordinatorTests {
         #expect(
             try FileManager.default.attributesOfItem(atPath: part0.path)[.modificationDate] as? Date == written,
             "the kept part was not written again")
+        #expect(!FileManager.default.fileExists(atPath: journal.path), "saved «pronto»: the journal is gone")
+    }
+
+    @Test("the space check counts the parts already written; «poco spazio» keeps them, and «Riprova» goes on from them")
+    func spaceCheckCountsKeptParts() async throws {
+        let env = TestEnvironment()
+        let (first, _) = try await env.launch()
+        let queued = try await first.enqueue(env.video(size: Int64(fileSize)))
+        let data = testBytes(count: fileSize)
+        let cut = MemoryChunkSource(data: data, chunkSize: Int(mib), failAfter: (Int(9 * mib), .cancelled))
+        #expect(try await first.prepare(queued.id, from: cut).state == .toPrepare)
+        let onDisk = env.staging.bytesUsed(for: queued.id)
+        #expect(onDisk >= 8 * mib)
+
+        // One byte short even counting the kept part: stopped, the part stays.
+        var tight = env
+        tight.freeSpace = FixedFreeSpace(bytes: Int64(fileSize) - onDisk + SpaceCheck.margin - 1)
+        let (second, _) = try await tight.launch()
+        let stopped = try await second.prepare(queued.id, from: MemoryChunkSource(data: data))
+        #expect(stopped.state == .stopped && stopped.stopReason == .phoneSpaceLow)
+        #expect(env.staging.existingParts(for: queued.id).contains(0), "«poco spazio» never wipes the kept parts")
+        #expect(try await second.retry(queued.id).state == .toPrepare)
+        #expect(env.staging.existingParts(for: queued.id).contains(0), "«Riprova» keeps them too")
+
+        // Enough once the kept part counts (it would not be for the whole file).
+        var enough = env
+        enough.freeSpace = FixedFreeSpace(bytes: Int64(fileSize) - onDisk + SpaceCheck.margin)
+        let (third, _) = try await enough.launch()
+        let ready = try await third.prepare(queued.id, from: MemoryChunkSource(data: data))
+        #expect(ready.state == .queued && ready.sha256 == sha256Hex(data))
     }
 
     // MARK: - Part failures

@@ -31,7 +31,9 @@ struct PartWriterTests {
             #expect(file.parts[index].length == Int64(expected.count))
             #expect(file.parts[index].sha256 == sha256Hex(expected))
         }
+        // The journal stays until the queue saved the item (`forgetJournal`).
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+            .filter { $0 != PartWriter.journalName }
         #expect(names == (0..<plan.partCount).map(StagingArea.partFileName))
     }
 
@@ -172,6 +174,17 @@ struct SpaceCheckTests {
         #expect(throws: PreparationError.notEnoughSpace(needed: size + gib, available: size + gib - 1)) {
             try SpaceCheck.check(fileSize: size, at: url, probe: FixedFreeSpace(bytes: size + gib - 1))
         }
+    }
+
+    @Test("the bytes already written count: only the rest plus 1 GiB is needed")
+    func alreadyOnDisk() throws {
+        let size: Int64 = 3 * gib
+        try SpaceCheck.check(fileSize: size, alreadyOnDisk: gib, at: url, probe: FixedFreeSpace(bytes: 3 * gib))
+        #expect(throws: PreparationError.notEnoughSpace(needed: 3 * gib, available: 3 * gib - 1)) {
+            try SpaceCheck.check(fileSize: size, alreadyOnDisk: gib, at: url, probe: FixedFreeSpace(bytes: 3 * gib - 1))
+        }
+        // More on disk than the file (a stale leftover): never a negative need.
+        try SpaceCheck.check(fileSize: size, alreadyOnDisk: 9 * gib, at: url, probe: FixedFreeSpace(bytes: gib))
     }
 
     @Test("an unknown size checks the margin only")

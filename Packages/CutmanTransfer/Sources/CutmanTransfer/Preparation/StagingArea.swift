@@ -66,6 +66,18 @@ public struct StagingArea: Sendable {
         return Set(names.compactMap(UUID.init(uuidString:)))
     }
 
+    /// Bytes of the files in `itemID`'s folder (the parts an earlier
+    /// preparation left).
+    public func bytesUsed(for itemID: UUID) -> Int64 {
+        let folder = directory(for: itemID)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.reduce(Int64(0)) { sum, name in
+            let size = try? FileManager.default.attributesOfItem(
+                atPath: folder.appendingPathComponent(name).path)[.size] as? Int64
+            return sum + (size ?? 0)
+        }
+    }
+
     /// Bytes used by every part file (shown in «Impostazioni»).
     public func bytesUsed() -> Int64 {
         guard

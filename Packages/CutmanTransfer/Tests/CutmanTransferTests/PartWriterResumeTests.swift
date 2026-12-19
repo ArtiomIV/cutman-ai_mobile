@@ -42,7 +42,8 @@ struct PartWriterResumeTests {
             #expect(onDisk == expected, "part \(part.index)")
         }
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
-        #expect(names == file.parts.map { StagingArea.partFileName($0.index) }, "only the parts, no journal")
+            .filter { $0 != PartWriter.journalName }
+        #expect(names == file.parts.map { StagingArea.partFileName($0.index) }, "only the parts (and the journal)")
     }
 
     @Test("cut after 2.5 parts: the 2 full parts are checked, not written again; the result is a fresh one's")
@@ -120,5 +121,54 @@ struct PartWriterResumeTests {
         let (file, resumed) = try await finish(data)
         #expect(resumed == 1000, "a part file of the wrong length is not trusted, nor anything after it")
         try checkOnDisk(file, source: data)
+    }
+
+    private func journal() throws -> [String: Any] {
+        let data = try Data(contentsOf: directory.appendingPathComponent(PartWriter.journalName))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test("a kept part changed on disk (same length, record intact): compared with the source, written anew")
+    func keptFileDamaged() async throws {
+        let data = testBytes(count: 4 * 1000 + 17, seed: 6)
+        try await cutShort(data, after: 2500)
+        let url = directory.appendingPathComponent(StagingArea.partFileName(1))
+        var damaged = try Data(contentsOf: url)
+        damaged[700] ^= 0x55
+        try damaged.write(to: url)
+        let (file, resumed) = try await finish(data)
+        #expect(resumed == 1000, "part 0 checked; part 1 differs from byte 700 and is written on from there")
+        #expect(file == (try await fresh(data)))
+        try checkOnDisk(file, source: data)
+    }
+
+    @Test("a stale record but a part file with the source's bytes: kept, the record corrected")
+    func staleRecordKept() async throws {
+        let data = testBytes(count: 3 * 1000 + 5, seed: 7)
+        try await cutShort(data, after: 2200)
+        var record = try journal()
+        var parts = try #require(record["parts"] as? [[String: Any]])
+        parts[0]["sha256"] = String(repeating: "0", count: 64)
+        record["parts"] = parts
+        try JSONSerialization.data(withJSONObject: record).write(
+            to: directory.appendingPathComponent(PartWriter.journalName))
+        let (file, resumed) = try await finish(data)
+        #expect(resumed == 2000)
+        #expect(file == (try await fresh(data)))
+        try checkOnDisk(file, source: data)
+    }
+
+    @Test("finish keeps the journal: a crash before the item is saved keeps every full part; forgetJournal ends it")
+    func journalOutlivesFinish() async throws {
+        let data = testBytes(count: 3 * 1000 + 5, seed: 8)
+        _ = try await finish(data, resume: false)
+        #expect(FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent(PartWriter.journalName).path))
+        // ...the process dies before the queue saved «pronto»: the relaunch prepares again.
+        let (again, resumed) = try await finish(data)
+        #expect(resumed == 3000, "the three full parts are not written again")
+        try checkOnDisk(again, source: data)
+        PartWriter.forgetJournal(in: directory)
+        #expect(try await finish(data).1 == 0, "without the journal nothing is trusted")
     }
 }
