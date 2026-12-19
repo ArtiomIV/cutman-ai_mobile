@@ -396,6 +396,33 @@ struct AppModelReviewTests {
         #expect(h.prefs.retiredDeviceKey == nil)
     }
 
+    @Test("the key could be neither read nor deleted: «some key, kept», the next pairing refused all the same")
+    func retiredKeyUnknown() async throws {
+        let flaky = FlakySecrets()
+        let h = try Harness(secrets: flaky)
+        try h.savePairing()
+        _ = try storedSoftwareKey(in: flaky)
+        let model = h.model(pairing: try Harness.accepting(deviceID: "NEW"))
+        await model.start(loop: false)
+        flaky.failDeletes([DeviceKeyStore.storageKey])
+        flaky.failReads = true
+        await model.unpair()
+        flaky.failReads = false
+        #expect(h.prefs.retiredDeviceKey == RetiredDeviceKey.unknown)
+        model.openScanner()
+        model.scanned(inviteURI())
+        await model.pairing.settle()
+        #expect(model.pairing.phase == .failed(PairingFailure.oldKeyKept.message), "never reused on a guess")
+        #expect(model.record == nil)
+        // Deletable now: whatever key is stored goes, then the new pairing.
+        flaky.failDeletes([])
+        model.openScanner()
+        model.scanned(inviteURI())
+        await model.pairing.settle()
+        #expect(model.record?.deviceID == "NEW")
+        #expect(h.prefs.retiredDeviceKey == nil)
+    }
+
     @Test("the toast when the saved pairing stayed: restart, it comes back, Scollega again")
     func wipeLeftRecordMessage() {
         let text = AppModel.wipeLeftMessage([AppModel.recordLeft], videosLeft: 0)

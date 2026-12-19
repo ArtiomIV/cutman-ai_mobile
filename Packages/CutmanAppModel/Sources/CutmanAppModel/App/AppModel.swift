@@ -637,7 +637,8 @@ public final class AppModel {
         } catch {
             // Never reused for a new pairing (§ 11.2): deleted before it, or
             // that pairing refused.
-            if let blob { deps.preferences.retiredDeviceKey = RetiredDeviceKey.fingerprint(blob) }
+            // Not even readable: «some key, kept», refused all the same.
+            deps.preferences.retiredDeviceKey = blob.map(RetiredDeviceKey.fingerprint) ?? RetiredDeviceKey.unknown
             failed.append(Self.keyLeft)
         }
         do {

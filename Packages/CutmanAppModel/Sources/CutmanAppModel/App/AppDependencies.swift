@@ -153,10 +153,23 @@ enum RetiredDeviceKey: Error {
         SHA256.hash(data: blob).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Deletes the retired key if it is still the stored one.
+    /// Recorded when the key could be neither read nor deleted: whatever
+    /// key is stored at the next pairing is that one (none is made while a
+    /// key is retired).
+    static let unknown = "unknown"
+
+    /// Deletes the retired key if it is still the stored one. Throws
+    /// `stillStored` when it may still be there: not deleted, or the
+    /// store cannot even be read (never reused on a guess).
     static func deleteIfStill(in secrets: any SecretStore, preferences: AppPreferences) throws {
         guard let retired = preferences.retiredDeviceKey else { return }
-        if let blob = try DeviceKeyStore.storedBlob(in: secrets), fingerprint(blob) == retired {
+        let blob: Data?
+        do {
+            blob = try DeviceKeyStore.storedBlob(in: secrets)
+        } catch {
+            throw RetiredDeviceKey.stillStored
+        }
+        if let blob, retired == unknown || fingerprint(blob) == retired {
             do {
                 try DeviceKeyStore.delete(from: secrets)
             } catch {
