@@ -206,7 +206,7 @@ struct TransferCoordinatorTests {
         #expect(env.staging.existingParts(for: ready.id) == [0, 1])
     }
 
-    @Test("crash mid-preparation: the relaunch throws the partial parts away and starts again")
+    @Test("crash mid-preparation: the relaunch keeps the full parts, and the next preparation only checks them")
     func crashMidPreparation() async throws {
         let env = TestEnvironment()
         let id: UUID
@@ -217,18 +217,50 @@ struct TransferCoordinatorTests {
             try await coordinator.store.update(id, event: .startPreparation)
             let writer = try PartWriter(directory: env.staging.directory(for: id), partSize: 8 * mib)
             try writer.append(testBytes(count: Int(9 * mib)))
-            // ...the process dies here.
+            // ...the process dies here (T16.13: iOS killed it in the background).
         }
-        #expect(!env.staging.existingParts(for: id).isEmpty)
+        #expect(env.staging.existingParts(for: id) == [0, 1])
+        let part0 = env.staging.partURL(for: id, index: 0)
+        let written = try FileManager.default.attributesOfItem(atPath: part0.path)[.modificationDate] as? Date
         let (coordinator, _) = try await env.launch()
         try await coordinator.resumeAfterLaunch()
         await env.settle()
         let now = try await item(coordinator, id)
         #expect(now.state == .toPrepare)
-        #expect(!FileManager.default.fileExists(atPath: env.staging.directory(for: id).path))
+        #expect(env.staging.existingParts(for: id) == [0, 1], "kept for the next preparation")
         let data = testBytes(count: fileSize)
         let ready = try await coordinator.prepare(id, from: MemoryChunkSource(data: data))
         #expect(ready.state == .queued && ready.sha256 == sha256Hex(data))
+        #expect(ready.partHashes.count == Int((Int64(fileSize) + 8 * mib - 1) / (8 * mib)))
+        #expect(
+            try FileManager.default.attributesOfItem(atPath: part0.path)[.modificationDate] as? Date == written,
+            "the full part of the first attempt was not written again")
+        for (index, hash) in ready.partHashes.enumerated() {
+            #expect(sha256Hex(try Data(contentsOf: env.staging.partURL(for: id, index: index))) == hash)
+        }
+    }
+
+    @Test("crash mid-preparation, then the video changed: the next preparation writes what differs")
+    func crashMidPreparationChangedSource() async throws {
+        let env = TestEnvironment()
+        let id: UUID
+        do {
+            let (coordinator, _) = try await env.launch()
+            let item = try await coordinator.enqueue(env.video())
+            id = item.id
+            try await coordinator.store.update(id, event: .startPreparation)
+            let writer = try PartWriter(directory: env.staging.directory(for: id), partSize: 8 * mib)
+            try writer.append(testBytes(count: Int(9 * mib), seed: 77))
+        }
+        let (coordinator, _) = try await env.launch()
+        try await coordinator.resumeAfterLaunch()
+        await env.settle()
+        let data = testBytes(count: fileSize)
+        let ready = try await coordinator.prepare(id, from: MemoryChunkSource(data: data))
+        #expect(ready.state == .queued && ready.sha256 == sha256Hex(data))
+        for (index, hash) in ready.partHashes.enumerated() {
+            #expect(sha256Hex(try Data(contentsOf: env.staging.partURL(for: id, index: index))) == hash)
+        }
     }
 
     @Test("relaunch removes part folders that belong to no live item")

@@ -320,7 +320,10 @@ public actor TransferCoordinator: PartEventSink {
         }
         let file: PreparedFile
         do {
-            let writer = try PartWriter(directory: staging.directory(for: id), partSize: item.partSize)
+            // `resume`: the parts a preparation cut short by iOS left
+            // (`resumeAfterLaunch` keeps them; every other path empties the
+            // folder first).
+            let writer = try PartWriter(directory: staging.directory(for: id), partSize: item.partSize, resume: true)
             do {
                 try await source.read { chunk in try writer.append(chunk) }
                 file = try writer.finish()
@@ -528,7 +531,9 @@ public actor TransferCoordinator: PartEventSink {
         for listed in try await store.items(in: [.preparing]) where !preparingNow.contains(listed.id) {
             await enterLane(listed.id)
             if let item = try? await store.item(listed.id), item.state == .preparing, !preparingNow.contains(item.id) {
-                _ = try? await reprepare(item.id)
+                // The full parts already written stay: the next preparation
+                // checks them instead of writing them again (T16.13).
+                _ = try? await reprepare(item.id, keepingParts: true)
             }
             leaveLane(listed.id)
         }
@@ -1181,8 +1186,8 @@ public actor TransferCoordinator: PartEventSink {
         return item
     }
 
-    private func reprepare(_ id: UUID) async throws -> TransferItem {
-        staging.removeAll(for: id)
+    private func reprepare(_ id: UUID, keepingParts: Bool = false) async throws -> TransferItem {
+        if !keepingParts { staging.removeAll(for: id) }
         forgetFailures(of: id)
         return try await store.update(id, event: .reprepare)
     }
