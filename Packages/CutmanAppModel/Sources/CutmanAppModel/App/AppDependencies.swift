@@ -20,6 +20,13 @@ public struct AppDependencies: Sendable {
     /// Asks every saved address of the paired regia at once; the first that
     /// answers as that regia (its pin), or `nil`.
     public var probeHosts: @Sendable (PairingRecord) async -> String?
+    /// One `DELETE /me` attempt for an unpairing the regia has not
+    /// confirmed (PROTOCOL.md § 11): finds the regia (the given addresses
+    /// first, then the kept ones, the kept pin), opens a session with the
+    /// OLD key, held in memory only (never a store: a new pairing's token is
+    /// never touched), and calls. Never throws: the result says what
+    /// happened (`UnpairOutcome` reads it).
+    public var unpairAtRegia: @Sendable (PendingUnpair, [MobileEndpoint]) async -> Result<Unpaired, MobileAPIError>
     public var now: @Sendable () -> Date
 
     public init(
@@ -27,6 +34,8 @@ public struct AppDependencies: Sendable {
         preferences: AppPreferences, makePairingService: @escaping @Sendable () throws -> any PairingService,
         makeRuntime: @escaping @Sendable (PairingRecord) throws -> PairedRuntime,
         probeHosts: @escaping @Sendable (PairingRecord) async -> String? = { _ in nil },
+        unpairAtRegia: @escaping @Sendable (PendingUnpair, [MobileEndpoint]) async -> Result<Unpaired, MobileAPIError> =
+            { _, _ in .failure(.transport(.cannotConnectToHost)) },
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.secrets = secrets
@@ -37,6 +46,7 @@ public struct AppDependencies: Sendable {
         self.makePairingService = makePairingService
         self.makeRuntime = makeRuntime
         self.probeHosts = probeHosts
+        self.unpairAtRegia = unpairAtRegia
         self.now = now
     }
 
@@ -69,7 +79,43 @@ public struct AppDependencies: Sendable {
                 let endpoints = record.hosts.compactMap { MobileEndpoint(host: $0, port: record.port) }
                 let found = await RegiaProbe.first(endpoints) { MobileAPIClient(endpoint: $0, pin: record.spkiPin) }
                 return try? found.get().host
+            },
+            unpairAtRegia: { pending, extra in
+                await liveUnpair(pending, firstTrying: extra)
             })
+    }
+
+    /// The live `unpairAtRegia`: every address at once (`RegiaProbe`), then
+    /// a session of the old key, in memory only, and `DELETE /me`.
+    static func liveUnpair(_ pending: PendingUnpair, firstTrying extra: [MobileEndpoint]) async
+        -> Result<Unpaired, MobileAPIError>
+    {
+        let pin = pending.spkiPin
+        let endpoint: MobileEndpoint
+        switch await RegiaProbe.first(pending.endpoints(firstTrying: extra), client: {
+            MobileAPIClient(endpoint: $0, pin: pin)
+        }) {
+        case .success(let found): endpoint = found
+        // Another key at the regia's addresses: it regenerated its identity (§ 1).
+        case .failure(.identityMismatch): return .failure(.serverIdentityMismatch)
+        case .failure: return .failure(.transport(.cannotConnectToHost))
+        }
+        let key: any DeviceKey
+        do {
+            key = try pending.deviceKey()
+        } catch {
+            return .failure(.invalidArgument("device key"))
+        }
+        let session = SessionClient(
+            api: MobileAPIClient(endpoint: endpoint, pin: pin), deviceID: pending.deviceID, key: key, store: nil)
+        let result: Result<Unpaired, MobileAPIError>
+        do {
+            result = .success(try await session.unpair())
+        } catch {
+            result = .failure(error)
+        }
+        await session.close()
+        return result
     }
 
     public enum RuntimeError: Error, Sendable {

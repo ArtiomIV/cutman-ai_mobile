@@ -171,6 +171,21 @@ public enum DeviceKeyStore {
         try store.delete(storageKey)
     }
 
+    /// The stored key as it is kept (kind byte + key data), or `nil` when
+    /// there is none. «Scollega» moves it, opaque, into the record of the
+    /// unpairing still to tell the regia (PROTOCOL.md § 11): it only signs
+    /// that retry's challenge and is never used to pair again. The blob of
+    /// a Secure Enclave key is usable only by this device's Secure Enclave.
+    public static func storedBlob(in store: any SecretStore) throws -> Data? {
+        try store.data(for: storageKey)
+    }
+
+    /// The key of a blob from `storedBlob(in:)`. Throws
+    /// `DeviceKeyError.unreadableStoredKey` for a blob that is not a key.
+    public static func key(fromStoredBlob blob: Data) throws -> any DeviceKey {
+        try restore(blob, allowSoftwareKey: true)
+    }
+
     private static func restore(_ stored: Data, allowSoftwareKey: Bool) throws -> any DeviceKey {
         guard let first = stored.first, let kind = Kind(rawValue: first) else {
             throw DeviceKeyError.unreadableStoredKey

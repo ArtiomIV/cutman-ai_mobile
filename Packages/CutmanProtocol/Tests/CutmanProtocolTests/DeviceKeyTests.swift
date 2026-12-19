@@ -185,6 +185,25 @@ struct DeviceKeyTests {
         #expect(publicKey.isValidSignature(again, for: message))
     }
 
+    @Test("«Scollega» moves the key: the blob restores the same key elsewhere; the slot can then go")
+    func storedBlobMoves() throws {
+        let store = InMemorySecretStore()
+        #expect(try DeviceKeyStore.storedBlob(in: store) == nil)
+        let key = try DeviceKeyStore.loadOrCreate(in: store, useSecureEnclave: false, allowSoftwareKey: true)
+        let blob = try #require(try DeviceKeyStore.storedBlob(in: store))
+        try DeviceKeyStore.delete(from: store)
+        let moved = try DeviceKeyStore.key(fromStoredBlob: blob)
+        #expect(moved.publicKeyDER == key.publicKeyDER)
+        let message = try SessionMessage.build(nonce: Data(repeating: 7, count: 32), deviceID: "nZD7qyLolFzSogA0227i5w")
+        let signature = try P256.Signing.ECDSASignature(derRepresentation: try moved.sign(message))
+        #expect(try P256.Signing.PublicKey(derRepresentation: key.publicKeyDER).isValidSignature(signature, for: message))
+        // The slot is empty: pairing again makes a NEW key, never the moved one.
+        let next = try DeviceKeyStore.loadOrCreate(in: store, useSecureEnclave: false, allowSoftwareKey: true)
+        #expect(next.publicKeyDER != key.publicKeyDER)
+        #expect(throws: DeviceKeyError.unreadableStoredKey) { try DeviceKeyStore.key(fromStoredBlob: Data([9, 1, 2])) }
+        #expect(throws: DeviceKeyError.unreadableStoredKey) { try DeviceKeyStore.key(fromStoredBlob: Data()) }
+    }
+
     @Test("the public entry point creates a Secure Enclave key whenever there is one")
     func publicEntryPointPrefersTheSecureEnclave() throws {
         let store = InMemorySecretStore()

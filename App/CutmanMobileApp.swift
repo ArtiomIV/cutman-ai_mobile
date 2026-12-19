@@ -5,6 +5,8 @@ import SwiftUI
 struct CutmanMobileApp: App {
     @State private var model: AppModel
     private let isLive: Bool
+    /// Wi-Fi changes reach the model (PROTOCOL.md § 11.5, the hotspot screen).
+    private let network: NetworkWatcher?
 
     init() {
         #if DEBUG
@@ -13,6 +15,7 @@ struct CutmanMobileApp: App {
             if let fixture = Fixture.requested() {
                 _model = State(initialValue: fixture.makeModel())
                 isLive = false
+                network = nil
                 return
             }
         #endif
@@ -21,6 +24,7 @@ struct CutmanMobileApp: App {
         if let warning { model.toast.show(warning, .refused) }
         _model = State(initialValue: model)
         isLive = true
+        network = NetworkWatcher { Task { @MainActor in model.networkChanged() } }
     }
 
     var body: some Scene {

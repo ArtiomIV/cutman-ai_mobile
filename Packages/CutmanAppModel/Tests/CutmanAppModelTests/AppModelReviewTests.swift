@@ -289,25 +289,26 @@ struct AppModelReviewTests {
 
     // MARK: 8. Scollega
 
-    @Test("Scollega wipes the phone FIRST, then cancels on the regia; the button waits meanwhile")
+    @Test("Scollega wipes the phone FIRST, then tells the regia (DELETE /me); the screen never waits")
     func unpairWipesFirst() async throws {
         let h = try Harness()
         try h.savePairing()
         _ = try storedSoftwareKey(in: h.secrets)
-        let live = try await h.seeds.sending(confirmed: 1)
+        _ = try await h.seeds.sending(confirmed: 1)
         let secrets = h.secrets
-        let seenAtCancel = EventLog()
-        h.regia.onCancel = {
+        let seenAtUnpair = EventLog()
+        let model = h.model()
+        h.regia.onUnpair = {
             let record = PairingRecordStore(store: secrets).load()
             let key = try? secrets.data(for: DeviceKeyStore.storageKey)
-            seenAtCancel.add(record == nil && key == nil ? "wiped" : "still-there")
+            seenAtUnpair.add(record == nil && key == nil ? "wiped" : "still-there")
         }
-        let model = h.model()
         await model.start(loop: false)
         await model.unpair()
-        #expect(seenAtCancel.all == ["wiped"], "nothing of the pairing left when the regia is told")
+        #expect(seenAtUnpair.all == ["wiped"], "nothing of the pairing left when the regia is told")
         #expect(h.regia.detached, "the session kept its token in memory only")
-        #expect(h.regia.cancelCalls == [try #require(live.uploadID)])
+        #expect(h.regia.unpairCalls == 1)
+        #expect(h.regia.cancelCalls.isEmpty)
         #expect(!model.isUnpairing)
         #expect(model.toast.current?.kind == .done)
     }

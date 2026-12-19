@@ -131,8 +131,6 @@
                         regia: FixtureRegia(result: result), engine: FixtureEngine(store: store, staging: staging))
                 })
             let model = AppModel(dependencies: dependencies, tab: tab, pairingPhase: pairingPhase, cameraState: cameraState)
-            // «Scollega» still waiting for the regia (its cancel never answers).
-            if self == .unpairing { model.unpairCancelTimeout = .seconds(600) }
             switch self {
             case .scanner, .cameraDenied: model.openScanner()
             case .scannerRefused:
@@ -286,8 +284,9 @@
         }
     }
 
-    /// The regia's `/me`, fixed. A cancel never answers (the «Scollega»
-    /// fixture shows the wait).
+    /// The regia's `/me`, fixed. A cancel and `DELETE /me` never answer
+    /// (the «Scollega» fixture shows the phone already unpaired, telling
+    /// the regia).
     private struct FixtureRegia: RegiaStatusSource {
         let result: Result<MeOut, MobileAPIError>
 
@@ -296,6 +295,11 @@
         }
 
         func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled {
+            try? await Task.sleep(for: .seconds(3600))
+            throw .transport(.cancelled)
+        }
+
+        func unpair() async throws(MobileAPIError) -> Unpaired {
             try? await Task.sleep(for: .seconds(3600))
             throw .transport(.cancelled)
         }

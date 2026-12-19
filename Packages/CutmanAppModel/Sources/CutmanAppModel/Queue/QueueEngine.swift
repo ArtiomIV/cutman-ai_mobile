@@ -167,6 +167,9 @@ public protocol RegiaStatusSource: Sendable {
     func me() async throws(MobileAPIError) -> MeOut
     /// `DELETE /uploads/{id}` (a cancel the regia could not be told before).
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled
+    /// `DELETE /me` (PROTOCOL.md § 11): «Scollega» tells the regia, with
+    /// the session still held in memory.
+    func unpair() async throws(MobileAPIError) -> Unpaired
     /// Ends the session for good: nothing more is sent, the store untouched.
     func close() async
     /// Keeps the session in memory but stops it reading or writing its token

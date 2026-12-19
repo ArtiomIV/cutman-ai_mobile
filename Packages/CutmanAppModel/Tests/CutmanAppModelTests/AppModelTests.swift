@@ -150,6 +150,10 @@ final class FakeRegia: RegiaStatusSource, @unchecked Sendable {
     private var meResult: Result<MeOut, MobileAPIError>
     private var cancelErrors: [String: MobileAPIError] = [:]
     private var meGate: TestGate?
+    private var unpairResult: Result<Unpaired, MobileAPIError> = .success(
+        Unpaired(deviceID: "DEV1", status: .revoked))
+    private var unpairs = 0
+    private var unpairGate: TestGate?
     private(set) var cancelled: [String] = []
     private(set) var isClosed = false
     private(set) var isDetached = false
@@ -157,6 +161,8 @@ final class FakeRegia: RegiaStatusSource, @unchecked Sendable {
     let log: EventLog?
     /// Called at each cancel (the test checks what the phone held then).
     var onCancel: (@Sendable () -> Void)?
+    /// Called at each `DELETE /me` (the test checks what the phone held then).
+    var onUnpair: (@Sendable () -> Void)?
 
     init(_ me: Result<MeOut, MobileAPIError>, name: String = "R", log: EventLog? = nil) {
         meResult = me
@@ -167,7 +173,10 @@ final class FakeRegia: RegiaStatusSource, @unchecked Sendable {
     func set(me: Result<MeOut, MobileAPIError>) { lock.withLock { meResult = me } }
     func set(cancelError: MobileAPIError?, for uploadID: String) { lock.withLock { cancelErrors[uploadID] = cancelError } }
     func set(meGate: TestGate?) { lock.withLock { self.meGate = meGate } }
+    func set(unpair: Result<Unpaired, MobileAPIError>) { lock.withLock { unpairResult = unpair } }
+    func set(unpairGate: TestGate?) { lock.withLock { self.unpairGate = unpairGate } }
     var cancelCalls: [String] { lock.withLock { cancelled } }
+    var unpairCalls: Int { lock.withLock { unpairs } }
     var closed: Bool { lock.withLock { isClosed } }
     var detached: Bool { lock.withLock { isDetached } }
 
@@ -189,6 +198,19 @@ final class FakeRegia: RegiaStatusSource, @unchecked Sendable {
         }
         if let error { throw error }
         return UploadCancelled(uploadID: uploadID, status: .cancelled)
+    }
+
+    func unpair() async throws(MobileAPIError) -> Unpaired {
+        if let gate = lock.withLock({ unpairGate }) {
+            await gate.wait()
+        }
+        onUnpair?()
+        log?.add("\(name).unpair")
+        let result = lock.withLock {
+            unpairs += 1
+            return unpairResult
+        }
+        return try result.get()
     }
 
     func close() async {
@@ -395,7 +417,7 @@ struct AppModelTests {
         }
     }
 
-    @Test("Scollega: uploads cancelled, tokens, session, key and record gone; delivered stay")
+    @Test("Scollega: DELETE /me told, tokens, session, key and record gone; delivered stay")
     func unpair() async throws {
         let h = try Harness()
         try h.savePairing()
@@ -412,12 +434,15 @@ struct AppModelTests {
         #expect(model.record == nil && model.connection == .notPaired)
         #expect(model.selectedTab == .connection)
         #expect(await h.engine.calls.contains("shutdown"), "the old queue stops first")
-        #expect(h.regia.cancelCalls == [try #require(live.uploadID)], "the open upload cancelled on the regia")
+        #expect(h.regia.unpairCalls == 1, "DELETE /me with the session held (PROTOCOL.md § 11)")
+        #expect(h.regia.cancelCalls.isEmpty, "the regia cancels the open uploads itself")
         #expect(h.regia.closed, "the old session ends")
+        #expect(model.pendingUnpairings.isEmpty, "done: nothing kept for a retry")
         #expect(try await h.seeds.store.item(live.id) == nil)
         #expect(try await h.seeds.store.item(done.id)?.state == .delivered)
         #expect(model.items.map(\.id) == [done.id])
         #expect(model.toast.current?.kind == .done)
+        #expect(model.toast.current?.text.contains("anche in regia") == true)
     }
 
     @Test("picking: added, already there, unreadable; a refused format stops at once")

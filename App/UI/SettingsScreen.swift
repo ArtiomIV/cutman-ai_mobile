@@ -75,7 +75,7 @@ struct SettingsScreen: View {
             ? ""
             : (live == 1 ? "1 video non ancora consegnato viene tolto dalla lista. " : "\(live) video non ancora consegnati vengono tolti dalla lista. ")
         return videos
-            + "Il telefono dimentica la regia e le sue chiavi; per ricollegarlo serve un QR nuovo. I video in galleria restano."
+            + "Il telefono dimentica la regia e le sue chiavi, e lo dice alla regia, che libera la sua etichetta; per ricollegarlo serve un QR nuovo. I video in galleria restano."
     }
 }
 

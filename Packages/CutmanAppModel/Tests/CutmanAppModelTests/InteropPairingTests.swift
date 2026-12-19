@@ -111,10 +111,16 @@ struct InteropPairingTests {
             #expect(model.pairing.phase == .accepted(regiaName: invite.name, label: label), "round \(round)")
             #expect(model.connection.label == label, "round \(round): \(model.connection)")
             if round == 1 {
+                let old = try #require(model.record?.deviceID)
                 await model.unpair()
                 #expect(model.connection == .notPaired)
+                // PROTOCOL.md § 11: the regia was told (DELETE /me): the phone
+                // left the evening, its label is free, nothing kept to retry.
+                #expect(model.pendingUnpairings.isEmpty, "DELETE /me answered: \(model.pendingUnpairings)")
+                #expect(try await regia.eveningLabels()[old] == nil, "the old device left the evening")
+                #expect(model.toast.current?.text.contains("anche in regia") == true, "\(String(describing: model.toast.current))")
             }
         }
-        RegiaHarness.evidence("app: paired, «Scollega», paired again; /me answers with the new key")
+        RegiaHarness.evidence("app: paired, «Scollega» (DELETE /me, label free), paired again; /me answers with the new key")
     }
 }

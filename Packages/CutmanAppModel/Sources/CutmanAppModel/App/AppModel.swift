@@ -89,9 +89,10 @@ public final class AppModel {
     @ObservationIgnored private var unreachableInARow = 0
     @ObservationIgnored private var lastCancelFlush: Date?
 
+    /// The unpairings being told to the regia, one run at a time.
+    @ObservationIgnored private var unpairRun: Task<Void, Never>?
+
     static let failoverAfter = 3
-    /// How long «Scollega» waits for the regia's cancels (fixtures: longer).
-    @ObservationIgnored public var unpairCancelTimeout: Duration = .seconds(3)
     static let cancelFlushInterval: TimeInterval = 60
 
     private var records: PairingRecordStore { PairingRecordStore(store: deps.secrets) }
@@ -129,6 +130,9 @@ public final class AppModel {
         }
         pairing.onRegiaReached = { preferences.regiaReached = true }
         pairing.isFirstContact = { !preferences.regiaReached }
+        pairing.beforeRequest = { [weak self] invite in
+            await self?.finishUnpairing(before: invite)
+        }
     }
 
     // MARK: - Life cycle
@@ -143,6 +147,8 @@ public final class AppModel {
             await openRuntime(record)
         }
         await refresh()
+        // PROTOCOL.md § 11.5: an unpairing still to tell the regia, at every launch.
+        await retryUnpairings(force: true)
         // After the first read of the list: what the watcher finds at start
         // is compared with the queue as it is, not with an empty one.
         if autoSendSince != nil {
@@ -169,8 +175,15 @@ public final class AppModel {
             Task {
                 await engine.foreground()
                 await refresh()
+                await retryUnpairings(force: true)
             }
         }
+    }
+
+    /// The Wi-Fi changed (the app's network monitor): the regia may be
+    /// reachable now.
+    public func networkChanged() {
+        Task { await retryUnpairings(force: true) }
     }
 
     /// One look at everything: the queue, the space, the regia.
@@ -196,6 +209,7 @@ public final class AppModel {
             repeating(timing.check) { model in
                 await model.checkRegia()
                 await model.measureStaging()
+                await model.retryUnpairings(force: false)
             },
             repeating(timing.retry) { model in
                 guard let runtime = model.runtime else { return }
@@ -493,24 +507,30 @@ public final class AppModel {
 
     // MARK: - Impostazioni
 
-    /// «Scollega questo telefono» (after the confirmation). The phone forgets
-    /// everything of the pairing FIRST (queue stopped, then record, key,
-    /// tokens, session, the videos not delivered); then, with a short
-    /// timeout, the uploads that were open are cancelled on the regia, best
-    /// effort. The regia keeps listing the phone until its operator removes
-    /// it (there is no route for a phone to leave).
+    /// «Scollega questo telefono» (after the confirmation), PROTOCOL.md § 11:
+    ///
+    /// 1. the phone forgets everything of the pairing AT ONCE, whatever the
+    ///    regia says or whether it answers (queue stopped, record, tokens,
+    ///    session, the videos not delivered): the screen never waits for
+    ///    the network;
+    /// 2. what the retry needs is kept apart (`PendingUnpair`: addresses,
+    ///    pin, the old device id and the old key, Keychain only);
+    /// 3. `DELETE /me` with the session still held; done on `200` or
+    ///    `device_revoked`; otherwise kept and tried again later (launch,
+    ///    foreground, Wi-Fi change, growing pauses).
+    ///
+    /// The regia, told, revokes the phone, cancels its open uploads and
+    /// frees its label.
     public func unpair() async {
         isConfirmingUnpair = false
         guard let old = record, !isUnpairing else { return }
         isUnpairing = true
-        defer { isUnpairing = false }
         toast.show("Scollego il telefono…", .working)
         stopWatching()
         await reloadItems()
         let live = items.filter { !$0.state.isFinal }
-        let openUploads = live.compactMap(\.uploadID)
-        // 1. The old queue stops; its session stays in memory only, for the
-        //    cancels below.
+        // 1. The old queue stops; its session stays in memory only, for
+        //    `DELETE /me` below.
         let session = runtime?.regia
         if let old = runtime {
             runtime = nil
@@ -518,7 +538,9 @@ public final class AppModel {
             await old.engine.shutdown()
             await old.regia.detachStore()
         }
-        // 2. Everything local.
+        // 2. Kept apart for the retry, BEFORE the key is wiped.
+        let pending = keepForUnpairing(old)
+        // 3. Everything else, local.
         var failed = wipePairing(old)
         var removedRecordings: [String] = []
         var videosLeft = 0
@@ -544,34 +566,155 @@ public final class AppModel {
         selectedTab = .connection
         await reloadItems()
         if autoSendSince != nil { startWatching() }
-        // 3. The regia, best effort and quick.
-        if let session {
-            if !openUploads.isEmpty {
-                await Self.withTimeout(unpairCancelTimeout) {
-                    for uploadID in openUploads {
-                        _ = try? await session.cancelUpload(uploadID: uploadID)
-                    }
-                }
-            }
-            await session.close()
-        }
-        if failed.isEmpty {
-            toast.show("Telefono scollegato. In regia resta nell'elenco finché non lo tolgono.", .done)
-        } else {
+        isUnpairing = false
+        guard failed.isEmpty else {
             toast.show(
                 "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). Riavvia l'app e riprova «Scollega».",
                 .refused)
+            await tellRegia(pending, session: session, announce: false)
+            return
+        }
+        toast.show("Telefono scollegato. Lo dico alla regia…", .working)
+        await tellRegia(pending, session: session, announce: true)
+    }
+
+    /// The first `DELETE /me` of «Scollega», with the session it still holds
+    /// (or, when the record could not be kept, one best-effort try).
+    private func tellRegia(_ pending: PendingUnpair?, session: (any RegiaStatusSource)?, announce: Bool) async {
+        var outcome: UnpairOutcome = .retryLater
+        if let pending {
+            outcome =
+                await serialUnpairing { model in
+                    await model.attemptUnpairing(pending, held: session, extra: [])
+                } ?? .retryLater
+        } else if let session {
+            do {
+                _ = try await session.unpair()
+                outcome = .done
+            } catch {
+                outcome = UnpairOutcome(.failure(error))
+            }
+        }
+        await session?.close()
+        guard announce else { return }
+        switch outcome {
+        case .done:
+            toast.show("Telefono scollegato, anche in regia: la sua etichetta è di nuovo libera.", .done)
+        case .retryLater where pending != nil:
+            toast.show("Telefono scollegato. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
+        case .giveUp, .retryLater:
+            toast.show("Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega».", .done)
         }
     }
 
-    /// Runs `work`, giving up after `limit` (the work is cancelled).
-    private static func withTimeout(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await work() }
-            group.addTask { try? await Task.sleep(for: limit) }
-            await group.next()
-            group.cancelAll()
+    /// Moves what the retry of `DELETE /me` needs into its own record
+    /// (PROTOCOL.md § 11.2): the addresses, the pin, the device id and the
+    /// device key's blob. `nil` when the key or the record could not be
+    /// kept (then «Scollega» tries once, now, and never again).
+    private func keepForUnpairing(_ old: PairingRecord) -> PendingUnpair? {
+        guard let blob = try? DeviceKeyStore.storedBlob(in: deps.secrets) else { return nil }
+        let pending = PendingUnpair(record: old, keyBlob: blob, since: deps.now())
+        do {
+            try PendingUnpairStore(store: deps.secrets).save(pending)
+        } catch {
+            return nil
         }
+        return pending
+    }
+
+    /// One `DELETE /me` attempt, and its record updated: deleted (with its
+    /// key) when done or given up, otherwise the next pause set.
+    @discardableResult
+    private func attemptUnpairing(
+        _ pending: PendingUnpair, held: (any RegiaStatusSource)?, extra: [MobileEndpoint]
+    ) async -> UnpairOutcome {
+        let result: Result<Unpaired, MobileAPIError>
+        if let held {
+            do {
+                result = .success(try await held.unpair())
+            } catch {
+                result = .failure(error)
+            }
+        } else {
+            result = await deps.unpairAtRegia(pending, extra)
+        }
+        let outcome = UnpairOutcome(result)
+        let store = PendingUnpairStore(store: deps.secrets)
+        switch outcome {
+        case .done, .giveUp:
+            store.delete(pending)
+        case .retryLater:
+            var next = pending
+            next.attempts += 1
+            next.nextAttemptAt = deps.now().addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts))
+            try? store.save(next)
+        }
+        return outcome
+    }
+
+    /// The unpairings still to tell the regia (PROTOCOL.md § 11.5): each
+    /// one whose pause is over (`force`: launch, foreground, Wi-Fi change:
+    /// every one). Records older than `PendingUnpair.lifetime` go.
+    func retryUnpairings(force: Bool) async {
+        _ = await serialUnpairing { model in
+            await model.runPendingUnpairings(force: force, pin: nil, extra: [])
+        }
+    }
+
+    /// PROTOCOL.md § 11.6: before `POST /pairing` with the QR of a regia
+    /// this phone left without telling it, tell it first, so its old label
+    /// is free and the phone comes back as itself, not as `CAM2`. The QR's
+    /// addresses are tried first. One attempt: if the regia still cannot be
+    /// told (it errs or is unreachable), pairing goes on, and the record is
+    /// kept for later (the label may then be taken: the regia can rename).
+    private func finishUnpairing(before invite: PairingInvite) async {
+        guard PendingUnpairStore(store: deps.secrets).all().contains(where: { $0.spkiPin == invite.spkiPin }) else {
+            return
+        }
+        let endpoints = invite.endpoints
+        let pin = invite.spkiPin
+        _ = await serialUnpairing { model in
+            await model.runPendingUnpairings(force: true, pin: pin, extra: endpoints)
+        }
+    }
+
+    private func runPendingUnpairings(force: Bool, pin: String?, extra: [MobileEndpoint]) async {
+        let store = PendingUnpairStore(store: deps.secrets)
+        let now = deps.now()
+        for pending in store.all() {
+            if let pin, pending.spkiPin != pin { continue }
+            if now.timeIntervalSince(pending.since) > PendingUnpair.lifetime {
+                store.delete(pending)
+                continue
+            }
+            if !force && now < pending.nextAttemptAt { continue }
+            await attemptUnpairing(pending, held: nil, extra: extra)
+        }
+    }
+
+    /// Runs `work` after any unpairing run in progress: one at a time, so a
+    /// record is never sent or rewritten twice at once.
+    private func serialUnpairing<T: Sendable>(
+        _ work: @escaping @MainActor @Sendable (AppModel) async -> T
+    ) async -> T? {
+        while let running = unpairRun {
+            await running.value
+            if unpairRun == running { unpairRun = nil }
+        }
+        let task = Task { @MainActor [weak self] () -> T? in
+            guard let self else { return nil }
+            return await work(self)
+        }
+        let marker = Task<Void, Never> { _ = await task.value }
+        unpairRun = marker
+        let value = await task.value
+        if unpairRun == marker { unpairRun = nil }
+        return value
+    }
+
+    /// The unpairings the regia has not confirmed yet (tests, diagnostics).
+    public var pendingUnpairings: [PendingUnpair] {
+        PendingUnpairStore(store: deps.secrets).all()
     }
 
     private func stopWatching() {

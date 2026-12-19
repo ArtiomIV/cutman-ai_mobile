@@ -81,6 +81,10 @@ public final class PairingFlow {
     /// `true` while this phone has never reached a regia: «no answer» then
     /// means the «Rete locale» permission first.
     @ObservationIgnored public var isFirstContact: @MainActor () -> Bool = { false }
+    /// Runs before the request is sent (PROTOCOL.md § 11.6: an unpairing
+    /// of the same regia still to tell it goes first). Never sends
+    /// `POST /pairing` itself.
+    @ObservationIgnored public var beforeRequest: (@MainActor (PairingInvite) async -> Void)?
 
     public init(
         service: any PairingService,
@@ -154,6 +158,10 @@ public final class PairingFlow {
     }
 
     private func run(_ invite: PairingInvite, generation mine: Int) async {
+        if let beforeRequest {
+            await beforeRequest(invite)
+            guard isCurrent(mine) else { return }
+        }
         let sent: PairingRequestSent
         do {
             sent = try await service.start(invite)
