@@ -232,6 +232,29 @@ struct UnpairTests {
         #expect(log.all == ["unpairAtRegia", "forget Regia CutManAI"], "\(log.all)")
     }
 
+    @Test("the regia still out of reach a day after «Scollega»: iOS forgets the hotspot all the same")
+    func hotspotKeptAtMostADay() async throws {
+        let h = try Harness()
+        let log = EventLog()
+        let clock = TestClock(t0)
+        let unpairing = ScriptedUnpairing([.failure(.transport(.timedOut))])
+        let (model, hotspot) = try hotspotEvening(h, clock: clock, unpairing: unpairing, log: log)
+        await model.start(loop: false)
+        h.regia.set(unpair: .failure(.transport(.timedOut)))
+        await model.unpair()
+        clock.advance(PendingUnpair.hotspotKeptFor - 60)
+        await model.retryUnpairings(force: true)
+        #expect(hotspot.forgotten.isEmpty, "within the day: kept")
+        clock.advance(120)
+        await model.retryUnpairings(force: true)
+        #expect(hotspot.forgotten == ["Regia CutManAI"])
+        let kept = try #require(model.pendingUnpairings.first, "the regia is still to be told")
+        #expect(kept.hotspotSSIDs == [])
+        clock.advance(PendingUnpair.pause(afterAttempt: .max) + 1)
+        await model.retryUnpairings(force: true)
+        #expect(hotspot.forgotten == ["Regia CutManAI"], "once")
+    }
+
     @Test("a clock set back never leaves an unpairing waiting for ever")
     func clockSetBack() async throws {
         let h = try Harness()

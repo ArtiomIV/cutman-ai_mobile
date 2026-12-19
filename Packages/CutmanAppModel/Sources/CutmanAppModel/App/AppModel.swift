@@ -996,6 +996,16 @@ public final class AppModel {
                 await forgetNetworks(pending.hotspotSSIDs ?? [], keepingCurrent: true)
                 continue
             }
+            var pending = pending
+            if let ssids = pending.hotspotSSIDs, !ssids.isEmpty,
+                now.timeIntervalSince(pending.since) > PendingUnpair.hotspotKeptFor
+            {
+                // A day after «Scollega»: iOS no longer keeps the hotspot
+                // for a retry that may never reach the regia over it.
+                await forgetNetworks(ssids, keepingCurrent: true)
+                pending.hotspotSSIDs = []
+                try? store.save(pending)
+            }
             // Times in the future (the clock was set back) count as due:
             // never a record that waits for ever.
             let due = now >= pending.nextAttemptAt

@@ -27,8 +27,11 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
     var keyBlob: Data
     /// The networks iOS keeps for that regia's hotspot (names only: the
     /// passwords are gone from the app). Removed from iOS once the regia is
-    /// told or given up, not before: on a hotspot evening `DELETE /me`
-    /// travels on that network. `nil` in records written before.
+    /// told or given up: on a hotspot evening `DELETE /me` travels on that
+    /// network. At most `hotspotKeptFor` after «Scollega», though: then iOS
+    /// forgets them even if the regia is still to be told (the retry goes
+    /// on over whatever network the phone is on). `nil` in records written
+    /// before.
     public var hotspotSSIDs: [String]?
 
     public init(record: PairingRecord, keyBlob: Data, since: Date, hotspotSSIDs: [String] = []) {
@@ -65,6 +68,9 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
     /// foreground, every Wi-Fi change, the hotspot's join loop): they
     /// ignore the pause, but never come in a burst.
     public static let eventSpacing: TimeInterval = 60
+    /// How long iOS keeps the hotspot's networks for a regia still to be
+    /// told (`hotspotSSIDs`): one evening and its night.
+    public static let hotspotKeptFor: TimeInterval = 24 * 3600
 
     /// The pause after the n-th failed attempt (1-based): growing, then
     /// every half hour.
