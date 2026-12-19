@@ -43,18 +43,43 @@ struct AppConfigurationTests {
 
     /// The Personal Team cannot sign the Hotspot Configuration capability
     /// (T16.22): until the paid account (T16.17, README § «Hotspot regia»)
-    /// no entitlements file may be referenced or exist. The simulator reads
-    /// the checkout on the Mac.
-    @Test("no entitlements yet: project.yml references none, the repository has none")
+    /// no entitlements may be referenced or exist anywhere in the checkout:
+    /// no `*.entitlements` (any case), no `*.xcconfig` (it could set
+    /// CODE_SIGN_ENTITLEMENTS), and no entitlements in project.yml or the
+    /// files it includes, for any target. The simulator reads the checkout
+    /// on the Mac.
+    @Test("no entitlements yet: none referenced, none in the repository")
     func noEntitlementsYet() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let project = try String(contentsOf: root.appendingPathComponent("project.yml"), encoding: .utf8)
-        #expect(!project.contains("CODE_SIGN_ENTITLEMENTS"))
-        #expect(!project.contains("entitlements"))
-        #expect(!project.contains("HotspotConfiguration"))
-        let files = FileManager.default.enumerator(at: root.appendingPathComponent("App"), includingPropertiesForKeys: nil)
-        let entitlements = (files?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "entitlements" }
-        #expect(entitlements.isEmpty, "\(entitlements)")
+        let skipped: Set<String> = [".git", ".build", "DerivedData", ".swiftpm", "build"]
+        let files = try #require(
+            FileManager.default.enumerator(
+                at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [],
+                errorHandler: { _, _ in false }),
+            "the checkout must be readable")
+        var found: [String] = []
+        var yamls: [URL] = []
+        var seen = 0
+        for case let url as URL in files {
+            if skipped.contains(url.lastPathComponent) {
+                files.skipDescendants()
+                continue
+            }
+            seen += 1
+            let ext = url.pathExtension.lowercased()
+            if ext == "entitlements" || ext == "xcconfig" { found.append(url.path) }
+            if ext == "yml" || ext == "yaml" { yamls.append(url) }
+        }
+        #expect(seen > 50, "the walk saw the checkout (\(seen) entries)")
+        #expect(found.isEmpty, "\(found)")
+        let project = root.appendingPathComponent("project.yml")
+        #expect(yamls.contains { $0.standardizedFileURL == project.standardizedFileURL })
+        for yaml in yamls where yaml.path.contains("/.github/") == false {
+            let text = try String(contentsOf: yaml, encoding: .utf8).lowercased()
+            #expect(!text.contains("code_sign_entitlements"), "\(yaml.lastPathComponent)")
+            #expect(!text.contains("entitlements"), "\(yaml.lastPathComponent)")
+            #expect(!text.contains("hotspotconfiguration"), "\(yaml.lastPathComponent)")
+        }
     }
 
     /// T16.13: background refresh is Info.plist only (no capability); an
