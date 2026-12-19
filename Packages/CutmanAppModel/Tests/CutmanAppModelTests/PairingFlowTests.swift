@@ -316,6 +316,47 @@ struct PairingFlowTests {
         #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
     }
 
+    @Test("another key three times in a row: a second line says so, gone at the next answer")
+    func otherKeyNote() async throws {
+        let clock = TestClock(t0)
+        let notes = NoteLog()
+        let box = FlowBox()
+        let other = Result<PairingStatusOut, MobileAPIError>.failure(.serverIdentityMismatch)
+        let service = ScriptedPairing(
+            start: .success(try sent()),
+            statuses: [other, other, other, other, .success(status(.pending)),
+                .success(status(.accepted, device: "DEV" + String(repeating: "x", count: 19), label: "CAM2"))])
+        let flow = PairingFlow(
+            service: service, pollInterval: .zero, grace: 15, now: { clock.now },
+            uptime: { clock.now.timeIntervalSince1970 },
+            sleep: { _ in
+                clock.advance(1.5)
+                await MainActor.run { notes.add(box.flow?.waitingNote) }
+                await Task.yield()
+            })
+        box.flow = flow
+        flow.onAccepted = { _ in true }
+        flow.begin(try invite())
+        await flow.settle()
+        let note = PairingFlow.otherKeyNote
+        #expect(notes.all == [nil, nil, nil, note, note, nil], "before each poll: \(notes.all)")
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+    }
+
+    @Test("mostly another key, one silence at the very end: the outcome still says «another computer»")
+    func otherKeyDominates() async throws {
+        let clock = TestClock(t0)
+        var statuses = Array(
+            repeating: Result<PairingStatusOut, MobileAPIError>.failure(.serverIdentityMismatch), count: 89)
+        statuses.append(.failure(.transport(.timedOut)))
+        let service = ScriptedPairing(start: .success(try sent()), statuses: statuses)
+        let flow = flow(service, clock: clock)
+        flow.begin(try invite())
+        await flow.settle()
+        #expect(flow.phase == .failed(PairingFailure.identityMismatch.message))
+        #expect(flow.waitingNote == PairingFlow.otherKeyNote)
+    }
+
     @Test("another key, then only silence until the time is up: expired, not «another computer»")
     func identityThenSilence() async throws {
         let clock = TestClock(t0)
@@ -338,4 +379,16 @@ struct PairingFlowTests {
         busy.dismiss()
         #expect(busy.phase.isActive)
     }
+}
+
+/// What the flow showed, seen from its `sleep` (before each poll).
+@MainActor
+final class NoteLog {
+    private(set) var all: [String?] = []
+    func add(_ note: String?) { all.append(note) }
+}
+
+@MainActor
+final class FlowBox {
+    var flow: PairingFlow?
 }

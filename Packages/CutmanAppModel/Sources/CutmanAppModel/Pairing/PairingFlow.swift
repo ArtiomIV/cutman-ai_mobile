@@ -64,12 +64,18 @@ public final class PairingFlow {
     /// The regia accepted and the phone is saving the pairing: «Annulla»
     /// can no longer undo it.
     public private(set) var isFinishing = false
+    /// A second line under the match code while the regia's address keeps
+    /// answering with another key (`otherKeyNoteAfter` in a row).
+    public private(set) var waitingNote: String?
 
     /// How long a request lives on the regia (PROTOCOL.md § 4: 2 minutes).
     nonisolated public static let requestLifetime: TimeInterval = 120
     /// After a `403 pairing_closed` / `pairing_invalid` once the phone went
     /// to the regia's hotspot: its code expired meanwhile (§ 3).
     nonisolated public static let rescanOnNetworkMessage = "Ora sei sulla rete della regia: inquadra di nuovo il QR."
+    nonisolated public static let otherKeyNote = "All'indirizzo risponde un altro computer: aspetto la regia giusta…"
+    /// Answers with another key in a row before `otherKeyNote` shows.
+    nonisolated static let otherKeyNoteAfter = 3
 
     @ObservationIgnored private let service: any PairingService
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -166,6 +172,7 @@ public final class PairingFlow {
         generation += 1
         let mine = generation
         isFinishing = false
+        waitingNote = nil
         phase = .connecting
         current = invite
         let beforeRequest = beforeRequest
@@ -192,6 +199,7 @@ public final class PairingFlow {
         generation += 1
         phase = .idle
         current = nil
+        waitingNote = nil
         return wasActive
     }
 
@@ -350,9 +358,12 @@ public final class PairingFlow {
         phase = .waiting(matchCode: sent.started.matchCode, expiresAt: now().addingTimeInterval(Self.requestLifetime))
         // Another key at the regia's address (§ 1, § 3): that address does
         // not answer for now (the phone may be on ANOTHER PC's hotspot
-        // meanwhile), polled again like any hiccup. Said only if it still
-        // holds when the time is up.
-        var lastWasOtherKey = false
+        // meanwhile), polled again like any hiccup. Said on a second line
+        // after a few in a row, and as the outcome if, when the time is up,
+        // most failures since the last answer were that.
+        var otherKeys = 0
+        var otherErrors = 0
+        var otherKeysInARow = 0
         while isCurrent(mine) {
             await sleep(pollInterval)
             guard isCurrent(mine) else { return }
@@ -367,15 +378,25 @@ public final class PairingFlow {
                     return
                 case let other:
                     // The Wi-Fi hiccupped: poll again, until well past the end.
-                    lastWasOtherKey = other == .serverIdentityMismatch
+                    if other == .serverIdentityMismatch {
+                        otherKeys += 1
+                        otherKeysInARow += 1
+                        if otherKeysInARow >= Self.otherKeyNoteAfter { waitingNote = Self.otherKeyNote }
+                    } else {
+                        otherErrors += 1
+                        otherKeysInARow = 0
+                    }
                     if uptime() > deadline + grace {
-                        phase = lastWasOtherKey ? .failed(PairingFailure.identityMismatch.message) : .expired
+                        phase = otherKeys > otherErrors ? .failed(PairingFailure.identityMismatch.message) : .expired
                         return
                     }
                     continue
                 }
             }
-            lastWasOtherKey = false
+            otherKeys = 0
+            otherErrors = 0
+            otherKeysInARow = 0
+            waitingNote = nil
             guard isCurrent(mine) else { return }
             switch status.status {
             case .pending:

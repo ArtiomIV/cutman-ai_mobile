@@ -179,6 +179,14 @@ private struct PairingPanel: View {
                 StatusPill(
                     text: "In attesa della regia… (\(ItalianFormat.countdown(seconds: left)))", role: .sending)
             }
+            // Its room is kept: the screen does not move when it shows.
+            Text(PairingFlow.otherKeyNote)
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(model.pairing.waitingNote == nil ? 0 : 1)
+                .accessibilityHidden(model.pairing.waitingNote == nil)
+                .padding(.top, 8)
             Button("Annulla") { model.cancelPairing() }
                 .buttonStyle(.ghost)
                 // Accepted and being saved: too late to cancel.
