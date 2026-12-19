@@ -172,7 +172,15 @@ public actor TransferCoordinator: PartEventSink {
     /// When asking the regia about an upload last failed (no answer), on
     /// the scheduler's clock: the other parts of the same burst wait for
     /// the next round instead of each waiting out its own timeout.
-    private var askFailedAt: [String: Duration] = [:]
+    private var askFailedAt: [String: (itemID: UUID, at: Duration)] = [:]
+    /// Parts whose event reached `handle` and was not handled yet (it may
+    /// wait for the lane): the transport no longer counts them, but they
+    /// are not to be sent again.
+    private var arriving: [PartKey: Int] = [:]
+    /// Parts waiting out their own delay (503, 408, a checksum refusal…):
+    /// their scheduled step sends them, nothing else sends them earlier.
+    /// The value is the opening the step belongs to.
+    private var backingOff: [PartKey: Int] = [:]
     /// Items with a status check scheduled and not started yet.
     private var pollScheduled: Set<UUID> = []
     /// Status checks left in the current run of each item.
@@ -825,6 +833,13 @@ public actor TransferCoordinator: PartEventSink {
     public func handle(_ event: PartEvent) async {
         guard !isShutDown else { return }
         let id = event.itemID
+        let key = PartKey(itemID: id, uploadID: event.uploadID, index: event.index)
+        // Counted before waiting for the lane: a step holding it (the ask
+        // after a network error) must not send this part again.
+        arriving[key, default: 0] += 1
+        defer {
+            if let left = arriving[key], left > 1 { arriving[key] = left - 1 } else { arriving[key] = nil }
+        }
         await enterLane(id)
         defer { leaveLane(id) }
         guard let item = try? await store.item(id), item.state == .sending, item.uploadID == event.uploadID,
@@ -833,7 +848,11 @@ public actor TransferCoordinator: PartEventSink {
             // A late event of an upload that ended, or of an earlier opening.
             return
         }
-        let key = PartKey(itemID: id, uploadID: event.uploadID, index: event.index)
+        if case .failure = event.result, item.confirmedParts.contains(event.index) {
+            // A second copy of a part the regia already has (its file is
+            // gone from the phone): nothing to do, above all no new parts.
+            return
+        }
         switch event.result {
         case .success(let received):
             failures[key] = nil
@@ -922,6 +941,11 @@ public actor TransferCoordinator: PartEventSink {
         failures[key] = count
         let epoch = item.uploadEpoch
         let scheduledAt = scheduler.uptime
+        if askFirst {
+            backingOff[key] = nil
+        } else {
+            backingOff[key] = epoch
+        }
         scheduler.schedule(after: configuration.retryDelay * count) { [self] in
             await resendStep(key, epoch: epoch, askFirst: askFirst, scheduledAt: scheduledAt)
         }
@@ -932,9 +956,10 @@ public actor TransferCoordinator: PartEventSink {
         let id = key.itemID
         await enterLane(id)
         defer { leaveLane(id) }
+        if !askFirst, backingOff[key] == epoch { backingOff[key] = nil }
         guard let item = await resendable(key, epoch: epoch) else { return }
         if askFirst {
-            if let failed = askFailedAt[key.uploadID], failed > scheduledAt {
+            if let failed = askFailedAt[key.uploadID]?.at, failed > scheduledAt {
                 // A sibling part asked in this round and got no answer.
                 await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
                 return
@@ -963,6 +988,7 @@ public actor TransferCoordinator: PartEventSink {
         guard let item = try? await store.item(key.itemID), item.state == .sending, item.uploadID == key.uploadID,
             item.uploadEpoch == epoch, !item.confirmedParts.contains(key.index)
         else { return nil }
+        guard arriving[key] == nil else { return nil }
         guard !(await transport.inFlight(uploadID: key.uploadID)).contains(key.index) else { return nil }
         return item
     }
@@ -983,7 +1009,7 @@ public actor TransferCoordinator: PartEventSink {
         } catch {
             guard !isShutDown else { return }
             if Self.isTransient(error) {
-                askFailedAt[uploadID] = scheduler.uptime
+                askFailedAt[uploadID] = (id, scheduler.uptime)
                 await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
             } else {
                 await statusFailed(item, uploadID: uploadID, error: error)
@@ -1026,7 +1052,7 @@ public actor TransferCoordinator: PartEventSink {
         } catch {
             guard !isShutDown else { return }
             if Self.isTransient(error) {
-                askFailedAt[uploadID] = scheduler.uptime
+                askFailedAt[uploadID] = (id, scheduler.uptime)
                 await retryPart(updated, key: key, exhausted: .regiaUnreachable, askFirst: true)
             } else {
                 await transport.cancel(uploadID: uploadID)
@@ -1179,6 +1205,9 @@ public actor TransferCoordinator: PartEventSink {
         let busy = await transport.inFlight(uploadID: uploadID)
         var parts: [PartUpload] = []
         for index in item.missingParts where !busy.contains(index) {
+            let key = PartKey(itemID: item.id, uploadID: uploadID, index: index)
+            // Its event waits for the lane, or its own delayed step sends it.
+            if arriving[key] != nil || backingOff[key] == item.uploadEpoch { continue }
             guard let part = partUpload(item, index: index) else {
                 // A part file is gone (storage cleaned up): write them again.
                 await transport.cancel(uploadID: uploadID)
@@ -1221,6 +1250,8 @@ public actor TransferCoordinator: PartEventSink {
 
     private func forgetFailures(of id: UUID) {
         failures = failures.filter { $0.key.itemID != id }
+        backingOff = backingOff.filter { $0.key.itemID != id }
+        askFailedAt = askFailedAt.filter { $0.value.itemID != id }
     }
 
     /// Drops the in-memory bookkeeping of an item that ended.

@@ -262,4 +262,52 @@ struct PartNetworkErrorTests {
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
+
+    @Test("a part that arrives while the ask holds the lane is not sent again, and a second copy's failure changes nothing")
+    func arrivalDuringTheAsk() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env)
+        await transport.fail(uploadID, 1, with: Self.lost)
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(statusHold: hold)
+        let ask = Task { _ = await env.scheduler.runNext() }
+        await hold.reached.wait()  // the status (without part 2) is on its way back
+        // Part 2 arrives now: its event waits for the lane the ask holds.
+        let arrival = Task { await transport.deliver(uploadID, 2) }
+        await waitUntil { await coordinator.laneWaiters(ready.id) == 1 }
+        hold.release.open()
+        await ask.value
+        await arrival.value
+        let starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2], [1]], "part 2 was arriving: only part 1 again")
+        var now = try await item(coordinator, ready.id)
+        #expect(now.confirmedParts.contains(2))
+
+        // A copy of part 2 that failed late (its file is gone): ignored.
+        await transport.inject(
+            PartEvent(itemID: ready.id, epoch: now.uploadEpoch, uploadID: uploadID, index: 2,
+                      result: .failure(.fileUnreadable)))
+        now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending && now.uploadID == uploadID, "never prepared again")
+        #expect(env.staging.existingParts(for: ready.id).contains(1), "part 1 kept")
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+        #expect(await env.regia.openCalls.count == 1)
+    }
+
+    @Test("the ask resends what the regia lacks, but a part waiting out its own 503 delay waits for it")
+    func askRespectsBackoff() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env)
+        await transport.fail(uploadID, 2, with: Self.lost)
+        await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.serverBusy)))
+        #expect(await env.scheduler.runNext())  // the ask for part 2
+        var starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2], [2]], "part 1 waits for its own delay")
+        #expect(await env.scheduler.runNext())  // part 1's own step
+        starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2], [2], [1]])
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
 }
