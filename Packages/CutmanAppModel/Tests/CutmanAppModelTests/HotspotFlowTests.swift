@@ -37,10 +37,20 @@ final class FakeHotspot: HotspotJoining, @unchecked Sendable {
     private let outcome: HotspotJoinOutcome
     private var asked: [HotspotNetwork] = []
     private let onJoin: (@MainActor @Sendable () -> Void)?
+    private let onForget: (@Sendable (String) -> Void)?
+    /// iOS never answers (the Personal Team): the join ends only when cancelled.
+    private let hangs: Bool
+    private var cancelledJoins = 0
+    var cancelled: Int { lock.withLock { cancelledJoins } }
 
-    init(_ outcome: HotspotJoinOutcome, onJoin: (@MainActor @Sendable () -> Void)? = nil) {
+    init(
+        _ outcome: HotspotJoinOutcome, hangs: Bool = false, onJoin: (@MainActor @Sendable () -> Void)? = nil,
+        onForget: (@Sendable (String) -> Void)? = nil
+    ) {
         self.outcome = outcome
+        self.hangs = hangs
         self.onJoin = onJoin
+        self.onForget = onForget
     }
 
     private var forgot: [String] = []
@@ -49,13 +59,24 @@ final class FakeHotspot: HotspotJoining, @unchecked Sendable {
 
     func forget(ssid: String) async {
         lock.withLock { forgot.append(ssid) }
+        onForget?(ssid)
     }
 
     func join(_ network: HotspotNetwork) async -> HotspotJoinOutcome {
         lock.withLock { asked.append(network) }
         if let onJoin { await onJoin() }
+        if hangs {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
+            lock.withLock { cancelledJoins += 1 }
+            return .failed
+        }
         return outcome
     }
+}
+
+actor HookLog {
+    private(set) var all: [String] = []
+    func add(_ entry: String) { all.append(entry) }
 }
 
 final class FakePasteboard: PasswordPasteboard, @unchecked Sendable {
@@ -138,8 +159,8 @@ struct HotspotFlowTests {
         #expect(await service.starts == 3, "a quick look after the join found it")
     }
 
-    @Test("the join shows «Mi collego alla rete…» while iOS asks")
-    func joiningPhase() async throws {
+    @Test("while iOS is asked, the by-hand screen is already up")
+    func byHandWhileIOSAsks() async throws {
         let service = SequencedPairing([.failure(.noAnswer), .success(try sent())], status: accepted)
         let seen = PhaseBox()
         let hotspot = FakeHotspot(.joined) { seen.phase = seen.flow?.phase }
@@ -147,9 +168,43 @@ struct HotspotFlowTests {
         seen.flow = flow
         flow.begin(try PairingInvite(uri: hotspotInviteURI()))
         await flow.settle()
-        #expect(seen.phase == .joiningNetwork(ssid: "Regia CutManAI"))
+        #expect(seen.phase == .joinNetworkByHand(ssid: "Regia CutManAI"))
         #expect(hotspot.joins.map(\.ssid) == ["Regia CutManAI"])
         #expect(hotspot.joins.first?.passphrase.revealed == "esempio-password")
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+    }
+
+    @Test("iOS never answers (Personal Team): no timeout, the user joins by hand and the pairing goes on; the join ends with the attempt")
+    func iOSNeverAnswers() async throws {
+        let service = SequencedPairing([.failure(.noAnswer)], status: accepted)
+        let hotspot = FakeHotspot(.failed, hangs: true)
+        let flow = flow(service, hotspot: hotspot, realWaits: true)
+        flow.begin(try PairingInvite(uri: hotspotInviteURI()))
+        await waitFor(flow) { $0 == .joinNetworkByHand(ssid: "Regia CutManAI") }
+        #expect(flow.phase == .joinNetworkByHand(ssid: "Regia CutManAI"), "at once, not after a timeout")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(hotspot.cancelled == 0, "iOS still asked while the screen is up")
+        await service.set([.success(try sent())])
+        flow.networkMayHaveChanged()  // the user joined in Settings
+        await flow.settle()
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+        for _ in 0..<200 where hotspot.cancelled == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(hotspot.cancelled == 1, "iOS's join does not outlive the attempt")
+        #expect(hotspot.joins.count == 1, "asked once")
+    }
+
+    @Test("the join loop's timer looks use the spaced-out hook; a changed network the immediate one")
+    func timerLooksSpaced() async throws {
+        let service = SequencedPairing(
+            [.failure(.noAnswer), .failure(.noAnswer), .failure(.noAnswer), .success(try sent())], status: accepted)
+        let flow = flow(service, hotspot: FakeHotspot(.failed))
+        let hooks = HookLog()
+        flow.beforeRequest = { _ in await hooks.add("now") }
+        flow.beforeRequestAgain = { _ in await hooks.add("spaced") }
+        flow.begin(try PairingInvite(uri: hotspotInviteURI()))
+        await flow.settle()
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+        #expect(await hooks.all == ["now", "spaced", "spaced", "spaced"], "the scan, then each timer look")
     }
 
     @Test("iOS does not join: by hand; a Wi-Fi change makes the phone look at once, then it pairs")

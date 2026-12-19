@@ -8,33 +8,40 @@ import UniformTypeIdentifiers
 /// Joins the regia's hotspot with `NEHotspotConfigurationManager` (iOS shows
 /// its own «Vuoi collegarti?» alert). Needs the Hotspot Configuration
 /// capability (`com.apple.developer.networking.HotspotConfiguration`), which
-/// the Personal Team cannot sign: without it `apply` fails, and the app asks
-/// the user to join by hand (README § «Hotspot regia»).
+/// the Personal Team cannot sign: without it `apply` fails or never answers,
+/// and the user joins by hand (README § «Hotspot regia»).
+///
+/// No timeout of its own: iOS may wait for the user's tap on its alert, or
+/// never call back. The caller bounds it (the pairing: as long as its
+/// by-hand screen lives) by cancelling, which ends the wait with `.failed`
+/// (iOS's alert, if still open, still works).
 struct LiveHotspotJoining: HotspotJoining {
-    /// iOS may never call back: our own bound, short (the user is then told
-    /// how to join by hand; iOS's alert, if still open, still works).
-    var timeout: Duration = .seconds(5)
-
-    /// Set once `apply` said the app cannot join by itself (no Hotspot
-    /// Configuration entitlement: the Personal Team; an internal error):
-    /// for the rest of the process every join goes straight to «by hand».
+    /// Set once `apply` said the app cannot join by itself (the missing
+    /// entitlement): for the rest of the process every join goes straight
+    /// to «by hand».
     private static let unavailable = Flag()
 
     func join(_ network: HotspotNetwork) async -> HotspotJoinOutcome {
         guard !Self.unavailable.isSet else { return .failed }
         let once = Once()
-        let timeout = timeout
-        return await withCheckedContinuation { continuation in
-            once.set(continuation)
-            let configuration = NEHotspotConfiguration(
-                ssid: network.ssid, passphrase: network.passphrase.revealed, isWEP: false)
-            // Kept: the phone rejoins it by itself the next evening.
-            configuration.joinOnce = false
-            NEHotspotConfigurationManager.shared.apply(configuration) { error in
-                if Self.meansUnavailable(error) { Self.unavailable.set() }
-                once.resume(Self.outcome(error))
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                once.set(continuation)
+                guard !Task.isCancelled else {
+                    once.resume(.failed)
+                    return
+                }
+                let configuration = NEHotspotConfiguration(
+                    ssid: network.ssid, passphrase: network.passphrase.revealed, isWEP: false)
+                // Kept: the phone rejoins it by itself the next evening.
+                configuration.joinOnce = false
+                NEHotspotConfigurationManager.shared.apply(configuration) { error in
+                    if Self.meansUnavailable(error) { Self.unavailable.set() }
+                    once.resume(Self.outcome(error))
+                }
             }
-            once.bound(after: timeout)
+        } onCancel: {
+            once.resume(.failed)
         }
     }
 
@@ -56,16 +63,14 @@ struct LiveHotspotJoining: HotspotJoining {
         return .failed
     }
 
-    /// The errors that will come again at every try: the missing
-    /// entitlement shows as an internal error (or one outside the
-    /// framework's domain). A refusal by the user, a wrong password, a
-    /// network out of range: those may change.
+    /// Only the error that comes again at every try: the missing
+    /// entitlement, which the configuration daemon refuses outside the
+    /// framework's own domain. An internal or system-configuration error,
+    /// a refusal by the user, a wrong password, a network out of range:
+    /// those may change, the next pairing asks iOS again.
     static func meansUnavailable(_ error: (any Error)?) -> Bool {
         guard let error else { return false }
-        let ns = error as NSError
-        guard ns.domain == NEHotspotConfigurationErrorDomain else { return true }
-        return ns.code == NEHotspotConfigurationError.internal.rawValue
-            || ns.code == NEHotspotConfigurationError.systemConfiguration.rawValue
+        return (error as NSError).domain != NEHotspotConfigurationErrorDomain
     }
 
     /// A flag for the whole process.
@@ -77,37 +82,34 @@ struct LiveHotspotJoining: HotspotJoining {
         func set() { lock.withLock { value = true } }
     }
 
-    /// Resumes the continuation once: the first of the callback and the timeout.
+    /// Resumes the continuation once: the first of the callback and the
+    /// caller's cancel (a cancel before the continuation is set is kept).
     private final class Once: @unchecked Sendable {
-        // @unchecked: `continuation` is touched only under `lock`.
+        // @unchecked: `continuation` and `early` are touched only under `lock`.
         private let lock = NSLock()
         private var continuation: CheckedContinuation<HotspotJoinOutcome, Never>?
+        private var early: HotspotJoinOutcome?
 
         func set(_ continuation: CheckedContinuation<HotspotJoinOutcome, Never>) {
-            lock.withLock { self.continuation = continuation }
+            let ready: HotspotJoinOutcome? = lock.withLock {
+                if let early { return early }
+                self.continuation = continuation
+                return nil
+            }
+            if let ready { continuation.resume(returning: ready) }
         }
-
-        private var timer: Task<Void, Never>?
 
         func resume(_ outcome: HotspotJoinOutcome) {
-            let (waiting, timer) = lock.withLock {
-                defer {
-                    continuation = nil
-                    self.timer = nil
+            let waiting: CheckedContinuation<HotspotJoinOutcome, Never>? = lock.withLock {
+                guard let continuation else {
+                    if early == nil { early = outcome }
+                    return nil
                 }
-                return (continuation, self.timer)
+                self.continuation = nil
+                early = outcome
+                return continuation
             }
-            timer?.cancel()  // the bound's sleep ends with the answer
             waiting?.resume(returning: outcome)
-        }
-
-        func bound(after delay: Duration) {
-            let task = Task { [weak self] in
-                try? await Task.sleep(for: delay)
-                guard !Task.isCancelled else { return }
-                self?.resume(.failed)
-            }
-            lock.withLock { timer = task }
         }
     }
 }

@@ -111,6 +111,9 @@ public final class PairingFlow {
     /// of the same regia still to tell it goes first). Never sends
     /// `POST /pairing` itself.
     @ObservationIgnored public var beforeRequest: (@Sendable (PairingInvite) async -> Void)?
+    /// Runs before a look of the hotspot's join loop that its timer set
+    /// off (nothing says the network changed). Default: `beforeRequest`.
+    @ObservationIgnored public var beforeRequestAgain: (@Sendable (PairingInvite) async -> Void)?
 
     public init(
         service: any PairingService,
@@ -227,9 +230,14 @@ public final class PairingFlow {
     /// the attempt ended (the phase says how) or was dropped.
     private func request(_ invite: PairingInvite, generation mine: Int) async -> PairingRequestSent? {
         var viaHotspot = false
-        var askedToJoin = false
         var quickLooks = 0
         var byHandSince: TimeInterval?
+        // iOS's own join, asked once, behind the by-hand screen: it may never
+        // answer (Personal Team) or wait for the user's tap on its alert, so
+        // it has no timeout of its own; it lives as long as this attempt.
+        var joining: Task<Void, Never>?
+        let join = JoinState()
+        defer { joining?.cancel() }
         while true {
             let failure: PairingFailure
             switch await service.start(invite) {
@@ -244,18 +252,24 @@ public final class PairingFlow {
             // hotspot, so join it and look again (§ 3).
             if Self.noneAnswered(failure), let network = invite.network {
                 viaHotspot = true
-                if !askedToJoin {
-                    askedToJoin = true
-                    phase = .joiningNetwork(ssid: network.ssid)
-                    let joined = await hotspot.join(network)
-                    guard isCurrent(mine) else { return nil }
-                    if joined == .joined {
-                        quickLooks = looksAfterJoin
-                        phase = .connecting
-                        await onTheRegiaNetwork(invite)
-                        guard isCurrent(mine) else { return nil }
-                        continue
+                if joining == nil {
+                    let hotspot = hotspot
+                    let wakeup = wakeup
+                    joining = Task {
+                        guard await hotspot.join(network) == .joined, !Task.isCancelled else { return }
+                        join.joined = true
+                        wakeup.wake()
                     }
+                }
+                if join.joined {
+                    // iOS joined it: a few quick looks while the phone gets
+                    // its address.
+                    join.joined = false
+                    quickLooks = looksAfterJoin
+                    phase = .connecting
+                    await onTheRegiaNetwork(invite, changed: true)
+                    guard isCurrent(mine) else { return nil }
+                    continue
                 }
                 if quickLooks > 0 {
                     quickLooks -= 1
@@ -269,10 +283,11 @@ public final class PairingFlow {
                     phase = .failed(failure.message)
                     return nil
                 }
+                // At once: the user can join in Settings while iOS is asked.
                 phase = .joinNetworkByHand(ssid: network.ssid)
-                await wakeup.wait(upTo: lookAgainEvery, sleep: sleep)
+                let woken = await wakeup.wait(upTo: lookAgainEvery, sleep: sleep)
                 guard isCurrent(mine) else { return nil }
-                await onTheRegiaNetwork(invite)
+                await onTheRegiaNetwork(invite, changed: woken)
                 guard isCurrent(mine) else { return nil }
                 continue
             }
@@ -292,6 +307,12 @@ public final class PairingFlow {
         }
     }
 
+    /// Whether iOS's join (a task of its own) has joined the network.
+    @MainActor
+    private final class JoinState {
+        var joined = false
+    }
+
     /// The probe found no address that is the QR's regia, and nothing was
     /// sent: no answer, another key (a pin mismatch, a TLS failure), or a
     /// server that is not a regia. With the QR's hotspot: join it.
@@ -305,9 +326,12 @@ public final class PairingFlow {
     /// Maybe on the regia's network now: what must reach the regia before
     /// the request (an unpairing still to tell it, § 11.6) gets another try,
     /// so the phone never pairs again without it once the regia is reachable.
-    private func onTheRegiaNetwork(_ invite: PairingInvite) async {
-        guard let beforeRequest else { return }
-        await beforeRequest(invite)
+    /// `changed`: the network changed (iOS joined, a Wi-Fi change, the app
+    /// back in front): `beforeRequest`, as for a new scan; a look of the
+    /// timer: `beforeRequestAgain` (the app spaces those out).
+    private func onTheRegiaNetwork(_ invite: PairingInvite, changed: Bool) async {
+        guard let hook = changed ? beforeRequest : (beforeRequestAgain ?? beforeRequest) else { return }
+        await hook(invite)
     }
 
     private func run(_ invite: PairingInvite, generation mine: Int) async {

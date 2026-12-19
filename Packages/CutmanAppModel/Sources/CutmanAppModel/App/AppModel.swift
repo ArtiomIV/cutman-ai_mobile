@@ -146,7 +146,14 @@ public final class AppModel {
         pairing.isFirstContact = { !preferences.regiaReached }
         pairing.beforeRequest = { [weak self] invite in
             guard let self else { return }
-            await self.finishUnpairing(before: invite)
+            await self.finishUnpairing(before: invite, trigger: .user)
+        }
+        // The hotspot's join loop looks again every few seconds: those looks
+        // are events, never a burst of `DELETE /me` (a network that changed
+        // goes through `beforeRequest`, at once).
+        pairing.beforeRequestAgain = { [weak self] invite in
+            guard let self else { return }
+            await self.finishUnpairing(before: invite, trigger: .event)
         }
         pairing.onNetworkKnown = { [weak self] network, pin in
             self?.keepHotspot(network, pin: pin)
@@ -353,15 +360,43 @@ public final class AppModel {
     /// The networks iOS keeps for the hotspots of every regia known here
     /// (before their credentials go): it no longer rejoins them by itself.
     private func forgetHotspotNetworks() async {
-        let ssids = Set(HotspotCredentialStore(store: deps.secrets).all().map(\.ssid) + [regiaHotspot?.ssid].compactMap { $0 })
-        for ssid in ssids { await deps.hotspot.forget(ssid: ssid) }
+        await forgetNetworks(knownHotspotSSIDs(), keepingCurrent: false)
     }
+
+    /// The hotspot names of every regia known here.
+    private func knownHotspotSSIDs() -> [String] {
+        let ssids = HotspotCredentialStore(store: deps.secrets).all().map(\.ssid) + [regiaHotspot?.ssid].compactMap { $0 }
+        return Array(Set(ssids)).sorted()
+    }
+
+    /// Removes these networks from iOS. `keepingCurrent`: not one the
+    /// pairing of now uses (a regia paired again on the same hotspot
+    /// before its old unpairing was told).
+    private func forgetNetworks(_ ssids: [String], keepingCurrent: Bool) async {
+        let inUse = keepingCurrent ? Set(knownHotspotSSIDs()) : []
+        for ssid in Set(ssids).subtracting(inUse).sorted() { await deps.hotspot.forget(ssid: ssid) }
+    }
+
+    /// How long «Collegati alla rete» waits for iOS (its alert waits for a
+    /// tap; with the Personal Team it may never answer).
+    nonisolated static let hotspotAnswerWait: Duration = .seconds(30)
 
     /// The paired regia does not answer: join its hotspot again.
     public func joinRegiaHotspot() async {
         guard let network = regiaHotspot else { return }
-        toast.show("Mi collego alla rete «\(network.ssid)»…", .working)
-        switch await deps.hotspot.join(network) {
+        toast.show("Mi collego alla rete «\(network.ssid)»: se iOS chiede, conferma…", .working)
+        let hotspot = deps.hotspot
+        let outcome = await withTaskGroup(of: HotspotJoinOutcome?.self) { group in
+            group.addTask { await hotspot.join(network) }
+            group.addTask {
+                await PairingFlow.realSleep(Self.hotspotAnswerWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? .failed
+        }
+        switch outcome {
         case .joined:
             toast.show("Collegato alla rete «\(network.ssid)»: cerco la regia…", .done)
             await refresh()
@@ -736,9 +771,11 @@ public final class AppModel {
             await old.engine.shutdown()
             await old.regia.detachStore()
         }
-        // 2. Kept apart for the retry, BEFORE the key is wiped.
-        let pending = keepForUnpairing(old)
-        await forgetHotspotNetworks()
+        // 2. Kept apart for the retry, BEFORE the key is wiped. The
+        //    networks iOS keeps for the hotspot stay until the regia is
+        //    told (`DELETE /me` may travel on one of them).
+        let hotspots = knownHotspotSSIDs()
+        let pending = keepForUnpairing(old, hotspotSSIDs: hotspots)
         // 3. Everything else, local.
         var failed = wipePairing(old)
         var videosLeft = 0
@@ -767,11 +804,11 @@ public final class AppModel {
         isUnpairing = false
         guard failed.isEmpty else {
             toast.show(Self.wipeLeftMessage(failed, videosLeft: videosLeft), .refused)
-            await tellRegia(pending, session: session, announce: false)
+            await tellRegia(pending, session: session, announce: false, hotspots: hotspots)
             return
         }
         toast.show("Telefono scollegato. Lo dico alla regia…", .working)
-        await tellRegia(pending, session: session, announce: true)
+        await tellRegia(pending, session: session, announce: true, hotspots: hotspots)
     }
 
     static let keyLeft = "la chiave del telefono"
@@ -797,20 +834,28 @@ public final class AppModel {
 
     /// The first `DELETE /me` of «Scollega», with the session it still holds
     /// (or, when the record could not be kept, one best-effort try).
-    private func tellRegia(_ pending: PendingUnpair?, session: (any RegiaStatusSource)?, announce: Bool) async {
+    /// The hotspot's networks go from iOS after it: with the record, once
+    /// the regia is told or given up (`attemptUnpairing`); without one, now.
+    private func tellRegia(
+        _ pending: PendingUnpair?, session: (any RegiaStatusSource)?, announce: Bool, hotspots: [String]
+    ) async {
         var outcome: UnpairOutcome = .retryLater
         if let pending {
             outcome =
                 await serialUnpairing { model in
                     await model.attemptUnpairing(pending, held: session, extra: [])
                 } ?? .retryLater
-        } else if let session {
-            do {
-                _ = try await session.unpair()
-                outcome = .done
-            } catch {
-                outcome = UnpairOutcome(.failure(error))
+        } else {
+            if let session {
+                do {
+                    _ = try await session.unpair()
+                    outcome = .done
+                } catch {
+                    outcome = UnpairOutcome(.failure(error))
+                }
             }
+            // No record: never tried again, so nothing to keep them for.
+            await forgetNetworks(hotspots, keepingCurrent: true)
         }
         await session?.close()
         guard announce else { return }
@@ -828,9 +873,9 @@ public final class AppModel {
     /// (PROTOCOL.md § 11.2): the addresses, the pin, the device id and the
     /// device key's blob. `nil` when the key or the record could not be
     /// kept (then «Scollega» tries once, now, and never again).
-    private func keepForUnpairing(_ old: PairingRecord) -> PendingUnpair? {
+    private func keepForUnpairing(_ old: PairingRecord, hotspotSSIDs: [String]) -> PendingUnpair? {
         guard let blob = try? DeviceKeyStore.storedBlob(in: deps.secrets) else { return nil }
-        let pending = PendingUnpair(record: old, keyBlob: blob, since: deps.now())
+        let pending = PendingUnpair(record: old, keyBlob: blob, since: deps.now(), hotspotSSIDs: hotspotSSIDs)
         do {
             try PendingUnpairStore(store: deps.secrets).save(pending)
         } catch {
@@ -844,11 +889,14 @@ public final class AppModel {
         /// «Scollega» itself, or the timer once the pause is over: counts
         /// toward the growing pause.
         case scheduled
-        /// Launch, foreground, a Wi-Fi change, the hotspot's join loop:
-        /// does not wait for the pause, at most once per
-        /// `PendingUnpair.eventSpacing`, and does not lengthen the pause.
+        /// Launch, foreground, a Wi-Fi change seen by the app, a look of
+        /// the hotspot's join loop set off by its timer: does not wait for
+        /// the pause, at most once per `PendingUnpair.eventSpacing`, and
+        /// does not lengthen the pause.
         case event
-        /// A QR of that regia scanned (§ 11.6): now, whatever came before.
+        /// A QR of that regia just scanned (§ 11.6), and the pairing's
+        /// network changed since (iOS joined the hotspot, the user did):
+        /// now, whatever came before.
         case user
     }
 
@@ -874,6 +922,7 @@ public final class AppModel {
         switch outcome {
         case .done, .giveUp:
             store.delete(pending)
+            await forgetNetworks(pending.hotspotSSIDs ?? [], keepingCurrent: true)
         case .retryLater:
             let now = deps.now()
             var next = pending
@@ -883,8 +932,11 @@ public final class AppModel {
                 next.nextAttemptAt = now.addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts))
             } else {
                 // Not a step of the pause: the timer's next try is not sooner.
-                next.nextAttemptAt = max(
-                    pending.nextAttemptAt, now.addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts)))
+                // (A time set before the clock went back does not count.)
+                let kept =
+                    pending.nextAttemptAt.timeIntervalSince(now) > PendingUnpair.pause(afterAttempt: .max)
+                    ? now : pending.nextAttemptAt
+                next.nextAttemptAt = max(kept, now.addingTimeInterval(PendingUnpair.pause(afterAttempt: next.attempts)))
             }
             try? store.save(next)
         }
@@ -906,14 +958,14 @@ public final class AppModel {
     /// addresses are tried first. One attempt: if the regia still cannot be
     /// told (it errs or is unreachable), pairing goes on, and the record is
     /// kept for later (the label may then be taken: the regia can rename).
-    private func finishUnpairing(before invite: PairingInvite) async {
+    private func finishUnpairing(before invite: PairingInvite, trigger: UnpairTrigger) async {
         guard PendingUnpairStore(store: deps.secrets).all().contains(where: { $0.spkiPin == invite.spkiPin }) else {
             return
         }
         let endpoints = invite.endpoints
         let pin = invite.spkiPin
         _ = await serialUnpairing { model in
-            await model.runPendingUnpairings(trigger: .user, pin: pin, extra: endpoints)
+            await model.runPendingUnpairings(trigger: trigger, pin: pin, extra: endpoints)
         }
     }
 
@@ -924,13 +976,18 @@ public final class AppModel {
             if let pin, pending.spkiPin != pin { continue }
             if now.timeIntervalSince(pending.since) > PendingUnpair.lifetime {
                 store.delete(pending)
+                await forgetNetworks(pending.hotspotSSIDs ?? [], keepingCurrent: true)
                 continue
             }
+            // Times in the future (the clock was set back) count as due:
+            // never a record that waits for ever.
+            let due = now >= pending.nextAttemptAt
+                || pending.nextAttemptAt.timeIntervalSince(now) > PendingUnpair.pause(afterAttempt: .max)
             switch trigger {
             case .scheduled:
-                if now < pending.nextAttemptAt { continue }
+                if !due { continue }
             case .event:
-                if now < pending.nextAttemptAt, let last = pending.lastAttemptAt,
+                if !due, let last = pending.lastAttemptAt, last <= now,
                     now.timeIntervalSince(last) < PendingUnpair.eventSpacing
                 {
                     continue

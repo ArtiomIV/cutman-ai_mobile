@@ -97,14 +97,20 @@ final class Wakeup {
     /// The sleep of the wait in progress: cancelled when the wait ends
     /// another way (a wake, a cancellation), so no sleep outlives its wait.
     private var sleeper: Task<Void, Never>?
+    /// How the wait in progress ended: woken (`true`) or not.
+    private var woken = false
 
-    func wait(upTo delay: Duration, sleep: @escaping @Sendable (Duration) async -> Void) async {
+    /// `true`: woken (`wake`, now or before the wait); `false`: the time
+    /// passed, or the wait was cancelled.
+    @discardableResult
+    func wait(upTo delay: Duration, sleep: @escaping @Sendable (Duration) async -> Void) async -> Bool {
         if pending {
             pending = false
-            return
+            return true
         }
         ticket += 1
         let mine = ticket
+        woken = false
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 self.continuation = continuation
@@ -116,12 +122,14 @@ final class Wakeup {
         } onCancel: {
             Task { @MainActor [weak self] in self?.fire(ticket: mine, slept: false) }
         }
+        return woken
     }
 
     /// Something changed: the loop tries now.
     func wake() {
         if let continuation {
             self.continuation = nil
+            woken = true
             endSleep()
             continuation.resume()
         } else {

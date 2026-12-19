@@ -29,7 +29,7 @@ struct WakeupTests {
         let waiting = Task { await wakeup.wait(upTo: .seconds(3600), sleep: log.sleep) }
         while log.starts == 0 { await Task.yield() }
         wakeup.wake()
-        await waiting.value
+        #expect(await waiting.value, "woken")
         for _ in 0..<1000 where log.cancels == 0 { try? await Task.sleep(for: .milliseconds(2)) }
         #expect(log.cancels == 1, "no hour-long sleep left behind")
     }
@@ -41,7 +41,7 @@ struct WakeupTests {
         let waiting = Task { await wakeup.wait(upTo: .seconds(3600), sleep: log.sleep) }
         while log.starts == 0 { await Task.yield() }
         waiting.cancel()
-        await waiting.value
+        #expect(await waiting.value == false, "cancelled is not woken")
         for _ in 0..<1000 where log.cancels == 0 { try? await Task.sleep(for: .milliseconds(2)) }
         #expect(log.cancels == 1)
     }
@@ -50,10 +50,10 @@ struct WakeupTests {
     func sleepsAndPending() async {
         let wakeup = Wakeup()
         let log = SleepLog()
-        await wakeup.wait(upTo: .milliseconds(10), sleep: log.sleep)
+        #expect(await wakeup.wait(upTo: .milliseconds(10), sleep: log.sleep) == false, "slept its time")
         #expect(log.starts == 1 && log.cancels == 0)
         wakeup.wake()
-        await wakeup.wait(upTo: .seconds(3600), sleep: log.sleep)
+        #expect(await wakeup.wait(upTo: .seconds(3600), sleep: log.sleep), "the kept wake counts as woken")
         #expect(log.starts == 1, "the kept wake returned at once, no sleep")
     }
 

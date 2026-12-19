@@ -25,8 +25,13 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
     public var lastAttemptAt: Date?
     /// The old key, `DeviceKeyStore.storedBlob` format.
     var keyBlob: Data
+    /// The networks iOS keeps for that regia's hotspot (names only: the
+    /// passwords are gone from the app). Removed from iOS once the regia is
+    /// told or given up, not before: on a hotspot evening `DELETE /me`
+    /// travels on that network. `nil` in records written before.
+    public var hotspotSSIDs: [String]?
 
-    public init(record: PairingRecord, keyBlob: Data, since: Date) {
+    public init(record: PairingRecord, keyBlob: Data, since: Date, hotspotSSIDs: [String] = []) {
         deviceID = record.deviceID
         hosts = record.hosts
         port = record.port
@@ -36,6 +41,7 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
         attempts = 0
         nextAttemptAt = since
         self.keyBlob = keyBlob
+        self.hotspotSSIDs = hotspotSSIDs
     }
 
     /// The old key, restored from the blob.

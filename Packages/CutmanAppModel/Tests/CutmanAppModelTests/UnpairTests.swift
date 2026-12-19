@@ -175,6 +175,87 @@ struct UnpairTests {
         #expect(!h.memorySecrets.keys.contains { $0.hasPrefix(PendingUnpair.storagePrefix) }, "the old key is gone too")
     }
 
+    /// A paired phone with its regia's hotspot kept, `DELETE /me` held by
+    /// `gate` (the first, with the session) and `unpairing` after.
+    private func hotspotEvening(_ h: Harness, clock: TestClock, unpairing: ScriptedUnpairing, log: EventLog)
+        throws -> (AppModel, FakeHotspot)
+    {
+        _ = try paired(h)
+        try HotspotCredentialStore(store: h.secrets).save(
+            HotspotNetwork(ssid: "Regia CutManAI", passphrase: Secret("esempio-password")),
+            pin: String(repeating: "A", count: 43))
+        let hotspot = FakeHotspot(.joined, onForget: { log.add("forget \($0)") })
+        var deps = h.dependencies()
+        deps.now = { clock.now }
+        deps.unpairAtRegia = { pending, extra in
+            log.add("unpairAtRegia")
+            return unpairing.call(pending, extra)
+        }
+        deps.hotspot = hotspot
+        return (AppModel(dependencies: deps), hotspot)
+    }
+
+    @Test("«Scollega» on a hotspot evening: iOS forgets the hotspot only after the first DELETE /me ended")
+    func hotspotForgottenAfterTheDelete() async throws {
+        let h = try Harness()
+        let log = EventLog()
+        let (model, hotspot) = try hotspotEvening(h, clock: TestClock(t0), unpairing: ScriptedUnpairing([]), log: log)
+        await model.start(loop: false)
+        let gate = TestGate()
+        h.regia.set(unpairGate: gate)
+        let unpairing = Task { await model.unpair() }
+        for _ in 0..<400 where !(await gate.reached) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await gate.reached)
+        #expect(hotspot.forgotten.isEmpty, "the DELETE travels on that network")
+        #expect(try h.secrets.keys(withPrefix: HotspotCredentialStore.prefix).isEmpty, "the password is gone from the app")
+        await gate.open()
+        await unpairing.value
+        #expect(model.pendingUnpairings.isEmpty)
+        #expect(hotspot.forgotten == ["Regia CutManAI"], "then iOS forgets it")
+    }
+
+    @Test("«Scollega» on a hotspot evening, the regia out of reach: iOS keeps the hotspot until the retry tells it")
+    func hotspotKeptUntilTold() async throws {
+        let h = try Harness()
+        let log = EventLog()
+        let clock = TestClock(t0)
+        let (model, hotspot) = try hotspotEvening(h, clock: clock, unpairing: ScriptedUnpairing([.success(revoked)]), log: log)
+        await model.start(loop: false)
+        h.regia.set(unpair: .failure(.transport(.timedOut)))
+        await model.unpair()
+        #expect(hotspot.forgotten.isEmpty, "the retry travels on it")
+        #expect(model.pendingUnpairings.first?.hotspotSSIDs == ["Regia CutManAI"])
+        #expect(try h.secrets.keys(withPrefix: HotspotCredentialStore.prefix).isEmpty)
+        clock.advance(PendingUnpair.pause(afterAttempt: 1) + 1)
+        await model.retryUnpairings(force: false)
+        #expect(model.pendingUnpairings.isEmpty)
+        #expect(log.all == ["unpairAtRegia", "forget Regia CutManAI"], "\(log.all)")
+    }
+
+    @Test("a clock set back never leaves an unpairing waiting for ever")
+    func clockSetBack() async throws {
+        let h = try Harness()
+        _ = try paired(h)
+        let clock = TestClock(t0)
+        let unpairing = ScriptedUnpairing([.failure(.transport(.timedOut)), .failure(.transport(.timedOut))])
+        let model = model(h, clock: clock, unpairing: unpairing)
+        await model.start(loop: false)
+        h.regia.set(unpair: .failure(.transport(.timedOut)))
+        await model.unpair()
+        #expect(model.pendingUnpairings.first?.lastAttemptAt == t0)
+        // The phone's clock goes back a day: the last try is «in the future».
+        clock.advance(-86_400)
+        await model.retryUnpairings(force: true)
+        #expect(unpairing.calls.count == 1, "an event try goes")
+        await model.retryUnpairings(force: false)
+        clock.advance(1)
+        await model.retryUnpairings(force: false)
+        #expect(unpairing.calls.count == 1, "the new pause counts from now")
+        clock.advance(PendingUnpair.pause(afterAttempt: .max))
+        await model.retryUnpairings(force: false)
+        #expect(unpairing.calls.count == 2, "never a day's wait for a 30 s pause")
+    }
+
     @Test("forced tries (launch, foreground, each Wi-Fi change) never lengthen the pause and never come in a burst")
     func eventTriesRateLimited() async throws {
         let h = try Harness()
