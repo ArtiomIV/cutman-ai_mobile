@@ -290,7 +290,7 @@ struct PairingFlowTests {
         #expect(PairingFailure.windowClosed.message.contains("2 minuti"))
     }
 
-    @Test("a wrong key while polling stops with the reason")
+    @Test("another key while polling: polled again; still there when the time is up, it says why")
     func identityWhilePolling() async throws {
         let clock = TestClock(t0)
         let service = ScriptedPairing(start: .success(try sent()), statuses: [.failure(.serverIdentityMismatch)])
@@ -298,6 +298,33 @@ struct PairingFlowTests {
         flow.begin(try invite())
         await flow.settle()
         #expect(flow.phase == .failed(PairingFailure.identityMismatch.message))
+        #expect(await service.polls > 1, "not the end at the first wrong key (§ 1)")
+        #expect(clock.now.timeIntervalSince(t0) >= 135, "only after the request's time and the grace")
+    }
+
+    @Test("another key for a moment, then the regia accepts: paired (§ 3, counts as no answer)")
+    func identityHiccupWhilePolling() async throws {
+        let clock = TestClock(t0)
+        let service = ScriptedPairing(
+            start: .success(try sent()),
+            statuses: [.failure(.serverIdentityMismatch), .failure(.serverIdentityMismatch),
+                .success(status(.accepted, device: "DEV" + String(repeating: "x", count: 19), label: "CAM2"))])
+        let flow = flow(service, clock: clock)
+        flow.onAccepted = { _ in true }
+        flow.begin(try invite())
+        await flow.settle()
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+    }
+
+    @Test("another key, then only silence until the time is up: expired, not «another computer»")
+    func identityThenSilence() async throws {
+        let clock = TestClock(t0)
+        let service = ScriptedPairing(
+            start: .success(try sent()), statuses: [.failure(.serverIdentityMismatch), .failure(.transport(.timedOut))])
+        let flow = flow(service, clock: clock)
+        flow.begin(try invite())
+        await flow.settle()
+        #expect(flow.phase == .expired)
     }
 
     @Test("dismiss only ends an outcome, never a pairing in progress")

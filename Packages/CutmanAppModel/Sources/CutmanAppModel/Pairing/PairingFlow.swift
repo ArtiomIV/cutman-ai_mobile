@@ -343,6 +343,11 @@ public final class PairingFlow {
         // server's `expires_at` is on the PC's clock and is not compared.
         let deadline = uptime() + Self.requestLifetime
         phase = .waiting(matchCode: sent.started.matchCode, expiresAt: now().addingTimeInterval(Self.requestLifetime))
+        // Another key at the regia's address (§ 1, § 3): that address does
+        // not answer for now (the phone may be on ANOTHER PC's hotspot
+        // meanwhile), polled again like any hiccup. Said only if it still
+        // holds when the time is up.
+        var lastWasOtherKey = false
         while isCurrent(mine) {
             await sleep(pollInterval)
             guard isCurrent(mine) else { return }
@@ -355,18 +360,17 @@ public final class PairingFlow {
                 case .api(let api) where api.code == .pairingNotFound:
                     phase = .expired
                     return
-                case .serverIdentityMismatch:
-                    phase = .failed(PairingFailure.identityMismatch.message)
-                    return
-                default:
+                case let other:
                     // The Wi-Fi hiccupped: poll again, until well past the end.
+                    lastWasOtherKey = other == .serverIdentityMismatch
                     if uptime() > deadline + grace {
-                        phase = .expired
+                        phase = lastWasOtherKey ? .failed(PairingFailure.identityMismatch.message) : .expired
                         return
                     }
                     continue
                 }
             }
+            lastWasOtherKey = false
             guard isCurrent(mine) else { return }
             switch status.status {
             case .pending:
