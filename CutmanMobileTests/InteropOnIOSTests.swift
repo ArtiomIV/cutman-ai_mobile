@@ -48,6 +48,24 @@ struct InteropOnIOSTests {
 
     @Test("a 20 MiB video through the app's queue and foreground transport: delivered, the same bytes in ingest/")
     func uploadThroughTheQueue() async throws {
+        try await deliverThroughTheQueue(evidence: "iOS queue", name: "IMG_0005.MOV") { endpoint, pin in
+            ForegroundPartTransport(endpoint: endpoint, pin: pin)
+        }
+    }
+
+    /// T16.13: the app's own background session (`LiveBackgroundSession`,
+    /// the one the app uses): its pin check, its task descriptions, its
+    /// completions, on iOS, against the real regia.
+    @Test("the same through the app's BACKGROUND session: delivered, the same bytes in ingest/")
+    func uploadThroughTheBackgroundSession() async throws {
+        try await deliverThroughTheQueue(evidence: "iOS background session", name: "IMG_0006.MOV") { endpoint, pin in
+            LiveBackgroundSession.shared.transport(endpoint: endpoint, pin: pin)
+        }
+    }
+
+    private func deliverThroughTheQueue(
+        evidence: String, name: String, transport makeTransport: (MobileEndpoint, String) -> any PartTransport
+    ) async throws {
         let key = try DeviceKeyStore.loadOrCreate(in: InMemorySecretStore())
         let label = RegiaHarness.uniqueLabel("IOS")
         let phone = try await regia.pair(key: key, deviceName: "Interop iOS upload", label: label)
@@ -59,7 +77,7 @@ struct InteropOnIOSTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         // The «recording»: a file on the phone, read by the app's file source.
         let data = Self.pseudoRandomBytes(count: 20 * 1024 * 1024 + 99)
-        let video = folder.appendingPathComponent("IMG_0005.MOV")
+        let video = folder.appendingPathComponent(name)
         try data.write(to: video)
         let sourceHash = Self.hex(SHA256.hash(data: data))
 
@@ -73,14 +91,14 @@ struct InteropOnIOSTests {
             store: TransferStore(
                 modelContainer: try TransferStore.makeContainer(url: folder.appendingPathComponent("queue.store"))),
             server: session,
-            transport: ForegroundPartTransport(endpoint: phone.endpoint, pin: phone.invite.spkiPin),
+            transport: makeTransport(phone.endpoint, phone.invite.spkiPin),
             staging: StagingArea(root: folder.appendingPathComponent("staging", isDirectory: true)),
             tokens: UploadTokenVault(store: secrets), scheduler: TaskStepScheduler(), configuration: configuration)
         await coordinator.attach()
 
         let item = try await coordinator.enqueue(
             NewTransfer(
-                recordingID: "pk1-interop-ios-upload", assetID: "asset-interop-ios", originalName: "IMG_0005.MOV",
+                recordingID: "pk1-interop-ios-\(name)", assetID: "asset-interop-ios", originalName: name,
                 creationDate: Date(), expectedSize: Int64(data.count), automatic: false))
         let ready = try await coordinator.prepare(item.id, from: FileChunkSource(url: video))
         try #require(ready.state == .queued, "prepared as \(ready.state)")
@@ -103,11 +121,11 @@ struct InteropOnIOSTests {
         let row = try await regia.upload(uploadID)
         #expect(row.status == "delivered" && row.deviceID == phone.deviceID)
         let finalName = try #require(row.finalName)
-        #expect(finalName == "\(label)_IMG_0005.MOV")
+        #expect(finalName == "\(label)_\(name)")
         let delivered = regia.ingestDirectory.appendingPathComponent(finalName)
         let deliveredHash = try RegiaHarness.sha256Hex(ofFileAt: delivered)
         #expect(deliveredHash == sourceHash, "the delivered file is the source")
-        RegiaHarness.evidence("iOS queue: source sha256 \(sourceHash), delivered \(finalName) sha256 \(deliveredHash)")
+        RegiaHarness.evidence("\(evidence): source sha256 \(sourceHash), delivered \(finalName) sha256 \(deliveredHash)")
         #expect(await session.sessionOpenings == 1)
     }
 

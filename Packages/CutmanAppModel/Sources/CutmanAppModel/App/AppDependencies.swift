@@ -60,12 +60,15 @@ public struct AppDependencies: Sendable {
     }
 
     /// The live app: secrets in `secrets` (the Keychain), the device key from
-    /// `DeviceKeyStore` (the Secure Enclave), the pinned regia, the
-    /// foreground transport («modalità serata»; the background one waits for
-    /// M0 on a real iPhone).
+    /// `DeviceKeyStore` (the Secure Enclave), the pinned regia, and the parts'
+    /// transport `makeTransport` makes for an address and its pin (the app:
+    /// the background session, T16.13; by default the foreground one).
     public static func live(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,
-        preferences: AppPreferences, device: DeviceDescription
+        preferences: AppPreferences, device: DeviceDescription,
+        makeTransport: @escaping @Sendable (MobileEndpoint, String) -> any PartTransport = {
+            ForegroundPartTransport(endpoint: $0, pin: $1)
+        }
     ) -> AppDependencies {
         AppDependencies(
             secrets: secrets, store: store, staging: staging, videos: videos, preferences: preferences,
@@ -80,7 +83,7 @@ public struct AppDependencies: Sendable {
                     api: api, deviceID: record.deviceID, key: key, store: secrets, tokenKey: record.sessionTokenKey)
                 let coordinator = TransferCoordinator(
                     store: store, server: session,
-                    transport: ForegroundPartTransport(endpoint: endpoint, pin: record.spkiPin), staging: staging,
+                    transport: makeTransport(endpoint, record.spkiPin), staging: staging,
                     tokens: UploadTokenVault(store: secrets))
                 return PairedRuntime(regia: session, engine: CoordinatorEngine(coordinator: coordinator))
             },

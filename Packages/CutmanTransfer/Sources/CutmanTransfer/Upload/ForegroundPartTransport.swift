@@ -127,18 +127,7 @@ public actor ForegroundPartTransport: PartTransport {
 
     /// The request of one part (internal for the tests).
     func makeRequest(_ part: PartUpload, token: Secret) -> URLRequest? {
-        guard Base64URLCheck.isID(part.uploadID), part.index >= 0,
-            let url = URL(string: baseURL.absoluteString + "/uploads/\(part.uploadID)/parts/\(part.index)")
-        else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "PUT"
-        request.httpShouldHandleCookies = false
-        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(part.sha256, forHTTPHeaderField: "X-Part-SHA256")
-        request.setValue(String(part.length), forHTTPHeaderField: "Content-Length")
-        request.setValue("Bearer \(token.revealed)", forHTTPHeaderField: "Authorization")
-        return request
+        PartRequest.make(baseURL: baseURL, part: part, token: token)
     }
 
     /// One part's request. An answer the regia gives before reading the
