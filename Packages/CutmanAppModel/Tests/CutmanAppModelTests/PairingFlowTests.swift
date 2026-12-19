@@ -106,6 +106,34 @@ struct PairingFlowTests {
         #expect(flow.phase.outcome?.message.contains("Nella serata sei CAM2.") == true)
     }
 
+    /// B5: the Swift 6.2 task-allocator abort («freed pointer was not the
+    /// last allocation») came from the production shape, which the other
+    /// tests replace: the default `sleep` (realSleep), the real clocks, the
+    /// default poll interval and the § 11.6 hook before the request. This
+    /// runs them all, through `begin` (as the app does, the model's flow).
+    @Test("the production defaults (realSleep, real clocks, default poll, the hook) carry a pairing to the end")
+    func productionDefaults() async throws {
+        let service = ScriptedPairing(
+            start: .success(try sent()),
+            statuses: [.success(status(.pending)),
+                .success(status(.accepted, device: "DEV" + String(repeating: "x", count: 19), label: "CAM2"))])
+        let flow = PairingFlow(service: service)
+        let hooked = Captured()
+        flow.beforeRequest = { _ in
+            await Task.yield()
+            await PairingFlow.realSleep(.milliseconds(5))
+        }
+        flow.onAccepted = {
+            hooked.record = $0
+            return true
+        }
+        flow.begin(try invite())
+        await flow.settle()
+        #expect(flow.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
+        #expect(hooked.record != nil)
+        #expect(await service.polls == 2)
+    }
+
     @Test("accepted without a label: the regia adds the phone later")
     func acceptedNoLabel() async throws {
         let clock = TestClock(t0)
