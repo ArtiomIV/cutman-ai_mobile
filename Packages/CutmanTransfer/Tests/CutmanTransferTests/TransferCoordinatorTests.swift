@@ -761,11 +761,22 @@ struct TransferCoordinatorTests {
 
         await transport.fail(uploadID, 1, with: refusal)  // attempts spent
         await env.settle()
+        // Only part 1's retries end: the other parts are still on their way.
         var now = try await item(coordinator, ready.id)
+        #expect(now.state == .sending)
+        #expect(await transport.cancelCalls.isEmpty, "the parts still travelling are not cancelled")
+        #expect(await transport.pending().map(\.index) == [0, 2])
+        await transport.deliver(uploadID, 0)
+        #expect(try await item(coordinator, ready.id).state == .sending)
+        await transport.deliver(uploadID, 2)
+        await env.settle()
+        // Nothing travels any more: the item waits for part 1.
+        now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped)
+        #expect(now.confirmedParts == [0, 2])
         #expect(now.stopReason == (code == .serverBusy ? .regiaNotReady : .regiaUnreachable))
         #expect(now.stopReason?.clearsByItself == true, "never a hard stop")
-        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2])
+        #expect(env.staging.existingParts(for: ready.id) == [1])
 
         try await coordinator.retryWaiting()
         await env.settle()
@@ -1309,6 +1320,7 @@ struct TransferCoordinatorTests {
             await transport.fail(uploadID, 1, with: .transport(.notConnectedToInternet))
             await env.settle()
         }
+        await transport.deliver(uploadID, 2)  // the last part travelling ends
         #expect(try await item(coordinator, ready.id).stopReason == .regiaUnreachable)
 
         await env.regia.set(eveningOnNextOpen: "evt_2")  // switched just as the POST arrives
@@ -1316,9 +1328,9 @@ struct TransferCoordinatorTests {
         await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .eventChanged)
-        #expect(now.uploadID == uploadID && now.eventID == "evt_1" && now.confirmedParts == [0])
+        #expect(now.uploadID == uploadID && now.eventID == "evt_1" && now.confirmedParts == [0, 2])
         #expect(await env.regia.openCalls.map(\.eventID) == ["evt_1", "evt_1"], "never a POST into evt_2")
-        #expect(env.staging.existingParts(for: ready.id) == [1, 2])
+        #expect(env.staging.existingParts(for: ready.id) == [1])
     }
 
     @Test("a reopening restarts the missing parts with the new token; the earlier token works until the end")

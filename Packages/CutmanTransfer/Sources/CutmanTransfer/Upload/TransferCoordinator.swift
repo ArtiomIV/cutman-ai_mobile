@@ -181,6 +181,12 @@ public actor TransferCoordinator: PartEventSink {
     /// their scheduled step sends them, nothing else sends them earlier.
     /// The value is the opening the step belongs to.
     private var backingOff: [PartKey: Int] = [:]
+    /// Parts with a resend step scheduled and not started yet.
+    private var resendPending: Set<PartKey> = []
+    /// Parts whose attempts ran out for a reason that clears by itself, and
+    /// that reason: the other parts go on, and the item waits with it once
+    /// nothing of the upload travels any more (`stopWhenOnlyGivenUpLeft`).
+    private var givenUp: [PartKey: StopReason] = [:]
     /// Items with a status check scheduled and not started yet.
     private var pollScheduled: Set<UUID> = []
     /// Status checks left in the current run of each item.
@@ -869,6 +875,31 @@ public actor TransferCoordinator: PartEventSink {
         case .failure(let failure):
             await partFailed(failure, item: item, key: key)
         }
+        await stopWhenOnlyGivenUpLeft(id, uploadID: event.uploadID, handling: key)
+    }
+
+    /// Parts given up (`givenUp`) and nothing else of the upload travelling,
+    /// arriving or scheduled: the item waits with their reason, its parts
+    /// kept; `retryWaiting` resumes it. `handling`: the event being handled
+    /// now (it still counts as arriving). Lane held.
+    private func stopWhenOnlyGivenUpLeft(_ id: UUID, uploadID: String, handling: PartKey?) async {
+        let mine = givenUp.filter { $0.key.itemID == id && $0.key.uploadID == uploadID }
+        guard let reason = mine.values.first else { return }
+        let ours = { (key: PartKey) in key.itemID == id && key.uploadID == uploadID }
+        guard !arriving.keys.contains(where: { ours($0) && $0 != handling }) else { return }
+        guard !resendPending.contains(where: ours) else { return }
+        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == uploadID else {
+            givenUp = givenUp.filter { !ours($0.key) }
+            return
+        }
+        // Given up, then sent again by a sibling's ask: it travels again.
+        guard (await transport.inFlight(uploadID: uploadID)).isEmpty else { return }
+        guard !item.missingParts.isEmpty else {
+            givenUp = givenUp.filter { !ours($0.key) }
+            requestPoll(id)
+            return
+        }
+        _ = try? await stop(id, reason, ifUploadID: uploadID)
     }
 
     private func partFailed(_ failure: PartFailure, item: TransferItem, key: PartKey) async {
@@ -934,8 +965,17 @@ public actor TransferCoordinator: PartEventSink {
     private func retryPart(_ item: TransferItem, key: PartKey, exhausted: StopReason, askFirst: Bool = false) async {
         let count = (failures[key] ?? 0) + 1
         guard count < configuration.maxPartAttempts else {
-            await transport.cancel(uploadID: key.uploadID)
-            _ = try? await stop(item.id, exhausted, cleanup: exhausted.needsNewParts, ifUploadID: key.uploadID)
+            guard exhausted.clearsByItself, !exhausted.needsNewParts else {
+                // The part itself is wrong (checksum): new parts for all.
+                await transport.cancel(uploadID: key.uploadID)
+                _ = try? await stop(item.id, exhausted, cleanup: exhausted.needsNewParts, ifUploadID: key.uploadID)
+                return
+            }
+            // Only this part's own retries end: the parts still travelling
+            // go on, and the item waits (a reason that clears by itself)
+            // once nothing of the upload travels.
+            givenUp[key] = exhausted
+            await stopWhenOnlyGivenUpLeft(item.id, uploadID: key.uploadID, handling: nil)
             return
         }
         failures[key] = count
@@ -946,6 +986,7 @@ public actor TransferCoordinator: PartEventSink {
         } else {
             backingOff[key] = epoch
         }
+        resendPending.insert(key)
         scheduler.schedule(after: configuration.retryDelay * count) { [self] in
             await resendStep(key, epoch: epoch, askFirst: askFirst, scheduledAt: scheduledAt)
         }
@@ -957,7 +998,11 @@ public actor TransferCoordinator: PartEventSink {
         await enterLane(id)
         defer { leaveLane(id) }
         if !askFirst, backingOff[key] == epoch { backingOff[key] = nil }
-        guard let item = await resendable(key, epoch: epoch) else { return }
+        resendPending.remove(key)
+        guard let item = await resendable(key, epoch: epoch) else {
+            await stopWhenOnlyGivenUpLeft(id, uploadID: key.uploadID, handling: nil)
+            return
+        }
         if askFirst {
             if let failed = askFailedAt[key.uploadID]?.at, failed > scheduledAt {
                 // A sibling part asked in this round and got no answer.
@@ -1251,6 +1296,8 @@ public actor TransferCoordinator: PartEventSink {
     private func forgetFailures(of id: UUID) {
         failures = failures.filter { $0.key.itemID != id }
         backingOff = backingOff.filter { $0.key.itemID != id }
+        resendPending = resendPending.filter { $0.itemID != id }
+        givenUp = givenUp.filter { $0.key.itemID != id }
         askFailedAt = askFailedAt.filter { $0.value.itemID != id }
     }
 

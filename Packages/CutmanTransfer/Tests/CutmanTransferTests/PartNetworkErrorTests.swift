@@ -203,6 +203,9 @@ struct PartNetworkErrorTests {
         await env.regia.set(meErrors: [.transport(.timedOut), .transport(.timedOut)])
         await transport.fail(uploadID, 1, with: Self.lost)
         await env.settle()
+        // Part 1's attempts are spent; part 2 still travels and goes on.
+        #expect(try await item(coordinator, ready.id).state == .sending)
+        await transport.deliver(uploadID, 2)
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .regiaUnreachable)
         #expect(now.stopReason?.clearsByItself == true)
