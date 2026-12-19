@@ -187,6 +187,8 @@ public actor TransferCoordinator: PartEventSink {
     /// that reason: the other parts go on, and the item waits with it once
     /// nothing of the upload travels any more (`stopWhenOnlyGivenUpLeft`).
     private var givenUp: [PartKey: StopReason] = [:]
+    /// Uploads with an `upload_not_found` step scheduled and not run yet.
+    private var lostPending: Set<String> = []
     /// Items with a status check scheduled and not started yet.
     private var pollScheduled: Set<UUID> = []
     /// Status checks left in the current run of each item.
@@ -899,10 +901,15 @@ public actor TransferCoordinator: PartEventSink {
         guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
-        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == uploadID,
+        lostPending.remove(uploadID)
+        if let item = try? await store.item(id), item.state == .sending, item.uploadID == uploadID,
             item.uploadEpoch == epoch
-        else { return }
-        await uploadLost(item, uploadID: uploadID)
+        {
+            await uploadLost(item, uploadID: uploadID)
+        }
+        // Still on that upload (another opening took over, say): the parts
+        // given up meanwhile decide, as after any event.
+        await stopWhenOnlyGivenUpLeft(id, uploadID: uploadID, handling: nil)
     }
 
     // MARK: - Transport events
@@ -919,6 +926,14 @@ public actor TransferCoordinator: PartEventSink {
         }
         await enterLane(id)
         defer { leaveLane(id) }
+        await handleInLane(event, key: key)
+        // Every way out, early ones included: a part given up earlier may
+        // now be all that is left of the upload.
+        await stopWhenOnlyGivenUpLeft(id, uploadID: event.uploadID, handling: key)
+    }
+
+    private func handleInLane(_ event: PartEvent, key: PartKey) async {
+        let id = event.itemID
         guard let item = try? await store.item(id), item.state == .sending, item.uploadID == event.uploadID,
             item.uploadEpoch == event.epoch
         else {
@@ -933,6 +948,7 @@ public actor TransferCoordinator: PartEventSink {
         switch event.result {
         case .success(let received):
             failures[key] = nil
+            givenUp[key] = nil
             closedSeen.remove(id)
             closedRechecks[id] = nil
             diskFullStops[id] = nil
@@ -946,7 +962,6 @@ public actor TransferCoordinator: PartEventSink {
         case .failure(let failure):
             await partFailed(failure, item: item, key: key)
         }
-        await stopWhenOnlyGivenUpLeft(id, uploadID: event.uploadID, handling: key)
     }
 
     /// Parts given up (`givenUp`) and nothing else of the upload travelling,
@@ -954,20 +969,35 @@ public actor TransferCoordinator: PartEventSink {
     /// kept; `retryWaiting` resumes it. `handling`: the event being handled
     /// now (it still counts as arriving). Lane held.
     private func stopWhenOnlyGivenUpLeft(_ id: UUID, uploadID: String, handling: PartKey?) async {
-        let mine = givenUp.filter { $0.key.itemID == id && $0.key.uploadID == uploadID }
-        guard let reason = mine.values.first else { return }
         let ours = { (key: PartKey) in key.itemID == id && key.uploadID == uploadID }
+        guard givenUp.keys.contains(where: ours) else { return }
+        // Its `upload_not_found` step decides first (a new upload, a wait
+        // for the evening): the given-up reason is no longer the item's.
+        guard !lostPending.contains(uploadID) else { return }
         guard !arriving.keys.contains(where: { ours($0) && $0 != handling }) else { return }
         guard !resendPending.contains(where: ours) else { return }
         guard let item = try? await store.item(id), item.state == .sending, item.uploadID == uploadID else {
             givenUp = givenUp.filter { !ours($0.key) }
             return
         }
+        // A given-up part the regia confirmed since (a status, an ask) is
+        // given up no more.
+        givenUp = givenUp.filter { !ours($0.key) || !item.confirmedParts.contains($0.key.index) }
         // Given up, then sent again by a sibling's ask: it travels again.
         guard (await transport.inFlight(uploadID: uploadID)).isEmpty else { return }
         guard !item.missingParts.isEmpty else {
             givenUp = givenUp.filter { !ours($0.key) }
             requestPoll(id)
+            return
+        }
+        guard let reason = givenUp.first(where: { ours($0.key) })?.value else {
+            // Every given-up part came in, others are missing and nothing
+            // sends them: send them now.
+            if let token = tokens.token(for: uploadID) {
+                await startParts(item, token: token)
+            } else {
+                await reopen(item, uploadID: uploadID)
+            }
             return
         }
         _ = try? await stop(id, reason, ifUploadID: uploadID)
@@ -990,6 +1020,7 @@ public actor TransferCoordinator: PartEventSink {
                 // must not wait for the network.
                 await transport.cancel(uploadID: key.uploadID)
                 let epoch = item.uploadEpoch
+                lostPending.insert(key.uploadID)
                 scheduler.schedule(after: .zero) { [self] in
                     await uploadLostStep(item.id, uploadID: key.uploadID, epoch: epoch)
                 }
@@ -1090,6 +1121,9 @@ public actor TransferCoordinator: PartEventSink {
             // The answers settle every missing part of the upload at once:
             // the other parts' steps find theirs started and stop.
             await askBeforeResending(item, key: key)
+            // Whatever the answers were («the part was in» included): a
+            // part given up earlier may be all that is left.
+            await stopWhenOnlyGivenUpLeft(id, uploadID: key.uploadID, handling: nil)
             return
         }
         guard let part = partUpload(item, index: key.index) else {
