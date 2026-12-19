@@ -601,12 +601,14 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let lost = try #require(try await coordinator.send(ready.id).uploadID)
         await env.regia.drop(lost)
+        let meBefore = await env.regia.meCalls
         // Every queued part fails at the same time with upload_not_found.
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<3 {
                 group.addTask { await transport.deliver(lost, index) }
             }
         }
+        #expect(await env.regia.meCalls == meBefore, "the events never wait for GET /me: it is a scheduled step")
         await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .sending)

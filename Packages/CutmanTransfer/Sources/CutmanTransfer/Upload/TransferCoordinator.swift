@@ -893,6 +893,18 @@ public actor TransferCoordinator: PartEventSink {
         }
     }
 
+    /// `uploadLost` for a part's `upload_not_found`, in the item's lane,
+    /// if the item still holds that opening of the upload.
+    private func uploadLostStep(_ id: UUID, uploadID: String, epoch: Int) async {
+        guard !isShutDown else { return }
+        await enterLane(id)
+        defer { leaveLane(id) }
+        guard let item = try? await store.item(id), item.state == .sending, item.uploadID == uploadID,
+            item.uploadEpoch == epoch
+        else { return }
+        await uploadLost(item, uploadID: uploadID)
+    }
+
     // MARK: - Transport events
 
     public func handle(_ event: PartEvent) async {
@@ -973,7 +985,14 @@ public actor TransferCoordinator: PartEventSink {
             case .tokenInvalid, .sessionExpired:
                 await reopen(item, uploadID: key.uploadID)
             case .uploadNotFound:
-                await uploadLost(item, uploadID: key.uploadID)
+                // Its GET /me is a scheduled step, never awaited here: the
+                // transport's events (one consumer for the whole session)
+                // must not wait for the network.
+                await transport.cancel(uploadID: key.uploadID)
+                let epoch = item.uploadEpoch
+                scheduler.schedule(after: .zero) { [self] in
+                    await uploadLostStep(item.id, uploadID: key.uploadID, epoch: epoch)
+                }
             case .deviceRevoked, .deviceUnknown:
                 _ = try? await revoked(item.id, message: api.bodyWasErrorShape ? api.message : nil)
             case .partOutOfRange:
