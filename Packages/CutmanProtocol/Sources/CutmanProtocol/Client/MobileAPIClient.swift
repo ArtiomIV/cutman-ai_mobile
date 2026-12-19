@@ -148,8 +148,11 @@ public final class MobileAPIClient: Sendable {
     }
 
     /// `GET /uploads/{upload_id}` with the upload token (or the session token).
-    public func uploadStatus(uploadID: String, token: Secret) async throws(MobileAPIError) -> UploadStatusOut {
-        try await send(.uploadStatus, pathID: uploadID, bearer: token, as: UploadStatusOut.self).value
+    /// `timeout`: seconds before giving up (default: the session's 15 s).
+    public func uploadStatus(uploadID: String, token: Secret, timeout: TimeInterval? = nil) async throws(MobileAPIError)
+        -> UploadStatusOut
+    {
+        try await send(.uploadStatus, pathID: uploadID, bearer: token, timeout: timeout, as: UploadStatusOut.self).value
     }
 
     /// `DELETE /uploads/{upload_id}` (session token).

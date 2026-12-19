@@ -85,4 +85,77 @@ struct CatchUpSendingTests {
         #expect(await env.regia.statusCalls == status)
         #expect(await transport.startCalls == [[0, 1, 2]])
     }
+
+    @Test("a status check already scheduled does the asking: no second chain next to it")
+    func noSecondChain() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, _) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await env.regia.set(verifyingPolls: 3)
+        await transport.deliverAll()  // the last part schedules the status check
+        let status = await env.regia.statusCalls
+        await wake(env, coordinator, within: .seconds(20))
+        #expect(try #require(try await coordinator.store.item(ready.id)).state == .delivered)
+        #expect(await env.regia.statusCalls == status + 4, "3 × verifying, then delivered: one chain")
+    }
+
+    @Test("the only missing part waits out its own delay: the wake waits for it, never asks next to it")
+    func waitsForTheBackoff() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await transport.deliver(uploadID, 0)
+        await transport.deliver(uploadID, 2)
+        await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.serverBusy)))
+        let status = await env.regia.statusCalls
+        await wake(env, coordinator, within: .seconds(20))
+        #expect(await env.regia.statusCalls == status, "its step resends it; nothing asked meanwhile")
+        #expect(await transport.pending().map(\.index) == [1])
+        await env.drive(transport)
+        #expect(try #require(try await coordinator.store.item(ready.id)).state == .delivered)
+    }
+
+    @Test("each status request of the wake ends by its deadline")
+    func requestsBounded() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, _, uploadID) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await transport.deliver(uploadID, 0)
+        await transport.dropEverything()
+        let before = await env.regia.statusTimeouts.count
+        await wake(env, coordinator, within: .seconds(10))
+        let asked = Array(await env.regia.statusTimeouts.dropFirst(before))
+        #expect(asked == [.seconds(10)], "the first ask gets what is left of the 10 s: \(asked)")
+    }
+}
+
+/// The foreground's safety net: an item «in invio» that nothing follows any
+/// more (a step lost to a path no rule foresaw) is asked about.
+@Suite("Foreground: uploads in flight with nothing following them", .timeLimit(.minutes(1)))
+struct FollowIdleSendingTests {
+    @Test("nothing travels and nothing is scheduled: a status check, and the missing parts go again")
+    func idleItemAsked() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let data = testBytes(count: catchUpFileSize)
+        let item = try await coordinator.enqueue(env.video(size: Int64(data.count)))
+        let ready = try await coordinator.prepare(item.id, from: MemoryChunkSource(data: data, chunkSize: 700_001))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        await transport.deliver(uploadID, 0)
+        await env.settle()
+
+        // Parts travelling: left alone.
+        await coordinator.followIdleSending()
+        #expect(env.scheduler.pendingSteps == 0)
+
+        await transport.dropEverything()
+        let status = await env.regia.statusCalls
+        await coordinator.followIdleSending()
+        #expect(env.scheduler.pendingSteps == 1, "one status check, scheduled")
+        await coordinator.followIdleSending()
+        #expect(env.scheduler.pendingSteps == 1, "never two")
+        await env.settle()
+        #expect(await env.regia.statusCalls == status + 1)
+        #expect(await transport.pending().map(\.index) == [1, 2])
+        await env.drive(transport)
+        #expect(try #require(try await coordinator.store.item(ready.id)).state == .delivered)
+        #expect(await env.regia.assembled(uploadID) == data)
+    }
 }

@@ -392,8 +392,8 @@ private actor RecordingServer: UploadServer {
         return result
     }
 
-    func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
-        let status = try await inner.uploadStatus(uploadID: uploadID)
+    func uploadStatus(uploadID: String, timeout: Duration?) async throws(MobileAPIError) -> UploadStatusOut {
+        let status = try await inner.uploadStatus(uploadID: uploadID, timeout: timeout)
         statuses.append(status)
         return status
     }

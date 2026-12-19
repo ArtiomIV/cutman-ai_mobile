@@ -451,7 +451,7 @@ public actor TransferCoordinator: PartEventSink {
                 regia = .cancelled
             } catch {
                 if case .api(let api) = error, api.code == .uploadClosed {
-                    if let status = try? await server.uploadStatus(uploadID: uploadID), status.status == .delivered {
+                    if let status = try? await server.uploadStatus(uploadID: uploadID, timeout: nil), status.status == .delivered {
                         let delivered = try await finishDelivered(id, uploadID: uploadID, partCount: status.partCount)
                         return CancelOutcome(item: delivered, regia: .alreadyDelivered)
                     }
@@ -626,8 +626,10 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     private func catchUp(_ id: UUID, deadline: Duration) async {
-        var asked = false
-        while !isShutDown {
+        // When this item may be asked again (on the scheduler's clock).
+        var nextAsk = scheduler.uptime
+        // A wake iOS ends early cancels it: what is left waits for the next.
+        while !isShutDown && !Task.isCancelled {
             guard let item = try? await store.item(id), item.state == .sending, let uploadID = item.uploadID else {
                 return
             }
@@ -635,13 +637,43 @@ public actor TransferCoordinator: PartEventSink {
             guard !arriving.keys.contains(where: { $0.itemID == id }),
                 (await transport.inFlight(uploadID: uploadID)).isEmpty
             else { return }
-            if asked {
-                guard scheduler.uptime + configuration.statusPollInterval <= deadline else { return }
-                await pause(configuration.statusPollInterval)
+            // A resend waiting out its delay, or a status check already
+            // scheduled, does the asking: wait for it, never ask next to it.
+            let scheduled =
+                pollScheduled.contains(id) || resendPending.contains(where: { $0.itemID == id && $0.uploadID == uploadID })
+            let wait = scheduled ? configuration.statusPollInterval : nextAsk - scheduler.uptime
+            if wait > .zero {
+                guard scheduler.uptime + wait <= deadline else { return }
+                await pause(wait)
+                continue
             }
-            asked = true
+            // The request itself ends by the deadline too.
+            let left = deadline - scheduler.uptime
+            guard left > .zero else { return }
+            nextAsk = scheduler.uptime + configuration.statusPollInterval
             if (pollBudget[id] ?? 0) < 1 { pollBudget[id] = 1 }
-            await pollStep(id)
+            await pollStep(id, timeout: min(left, Self.statusRequestTimeout))
+        }
+    }
+
+    /// The longest a status request waits for its answer (the client's own).
+    static let statusRequestTimeout: Duration = .seconds(15)
+
+    /// The foreground's safety net (called on the app's timer while it is
+    /// active): every item «in invio» with nothing of its upload travelling,
+    /// arriving or scheduled (a step lost to a path no rule foresaw) gets a
+    /// status check, scheduled, with the usual budget. Returns at once.
+    public func followIdleSending() async {
+        guard !isShutDown, let listed = try? await store.items(in: [.sending]) else { return }
+        for item in listed {
+            guard let uploadID = item.uploadID else { continue }
+            let ours = { (key: PartKey) in key.itemID == item.id && key.uploadID == uploadID }
+            guard !arriving.keys.contains(where: ours), !resendPending.contains(where: ours),
+                !pollScheduled.contains(item.id), !openScheduled.contains(item.id), !lostPending.contains(uploadID),
+                lanes[item.id] == nil
+            else { continue }
+            guard (await transport.inFlight(uploadID: uploadID)).isEmpty else { continue }
+            requestPoll(item.id)
         }
     }
 
@@ -1162,7 +1194,7 @@ public actor TransferCoordinator: PartEventSink {
         let uploadID = key.uploadID
         let status: UploadStatusOut
         do {
-            status = try await server.uploadStatus(uploadID: uploadID)
+            status = try await server.uploadStatus(uploadID: uploadID, timeout: nil)
         } catch {
             guard !isShutDown else { return }
             if Self.isTransient(error) {
@@ -1258,7 +1290,7 @@ public actor TransferCoordinator: PartEventSink {
     /// final (delivered, failed, cancelled), parts missing (started again),
     /// or still verifying (another check after `statusPollInterval`, within
     /// the budget).
-    private func pollStep(_ id: UUID) async {
+    private func pollStep(_ id: UUID, timeout: Duration? = nil) async {
         guard !isShutDown else { return }
         await enterLane(id)
         defer { leaveLane(id) }
@@ -1275,9 +1307,12 @@ public actor TransferCoordinator: PartEventSink {
         }
         let status: UploadStatusOut
         do {
-            status = try await server.uploadStatus(uploadID: uploadID)
+            status = try await server.uploadStatus(uploadID: uploadID, timeout: timeout)
         } catch {
             pollBudget[id] = nil
+            // A catch-up cut short (iOS ended the wake): the request was
+            // cancelled, it says nothing about the upload.
+            guard !Task.isCancelled else { return }
             await statusFailed(item, uploadID: uploadID, error: error)
             return
         }

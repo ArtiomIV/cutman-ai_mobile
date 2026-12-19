@@ -95,6 +95,8 @@ actor FakeRegia: UploadServer {
     private(set) var meCalls = 0
     private(set) var openCalls: [UploadCreate] = []
     private(set) var statusCalls = 0
+    /// The `timeout` of each status request, in order.
+    private(set) var statusTimeouts: [Duration?] = []
     private(set) var cancelCalls = 0
     private var nextID = 0
 
@@ -219,8 +221,9 @@ actor FakeRegia: UploadServer {
             isNew: true)
     }
 
-    func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
+    func uploadStatus(uploadID: String, timeout: Duration? = nil) async throws(MobileAPIError) -> UploadStatusOut {
         statusCalls += 1
+        statusTimeouts.append(timeout)
         statusInFlight += 1
         maxStatusInFlight = max(maxStatusInFlight, statusInFlight)
         defer { statusInFlight -= 1 }

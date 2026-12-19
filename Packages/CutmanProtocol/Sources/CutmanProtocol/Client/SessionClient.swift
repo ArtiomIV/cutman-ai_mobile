@@ -98,10 +98,14 @@ public actor SessionClient {
     }
 
     /// `GET /uploads/{upload_id}` with the session token (with the upload
-    /// token, call `MobileAPIClient.uploadStatus` directly).
-    public func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut {
-        try await withSession { [api] token throws(MobileAPIError) in
-            try await api.uploadStatus(uploadID: uploadID, token: token)
+    /// token, call `MobileAPIClient.uploadStatus` directly). `timeout`: for
+    /// the status request itself (not a session opened on the way).
+    public func uploadStatus(uploadID: String, timeout: Duration? = nil) async throws(MobileAPIError)
+        -> UploadStatusOut
+    {
+        let seconds = timeout.map { Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18 }
+        return try await withSession { [api] token throws(MobileAPIError) in
+            try await api.uploadStatus(uploadID: uploadID, token: token, timeout: seconds)
         }
     }
 

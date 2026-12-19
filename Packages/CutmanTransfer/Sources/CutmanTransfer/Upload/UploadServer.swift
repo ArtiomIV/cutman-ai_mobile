@@ -9,8 +9,9 @@ public protocol UploadServer: Sendable {
     func me() async throws(MobileAPIError) -> MeOut
     /// `POST /uploads`: opens or resumes an upload (idempotent per recording).
     func openUpload(_ request: UploadCreate) async throws(MobileAPIError) -> UploadOpenResult
-    /// `GET /uploads/{id}`: the truth about an upload.
-    func uploadStatus(uploadID: String) async throws(MobileAPIError) -> UploadStatusOut
+    /// `GET /uploads/{id}`: the truth about an upload. `timeout`: at most
+    /// this long for the request (nil: the client's own).
+    func uploadStatus(uploadID: String, timeout: Duration?) async throws(MobileAPIError) -> UploadStatusOut
     /// `DELETE /uploads/{id}`.
     func cancelUpload(uploadID: String) async throws(MobileAPIError) -> UploadCancelled
 }
