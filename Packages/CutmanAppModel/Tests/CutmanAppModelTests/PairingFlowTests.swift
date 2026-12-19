@@ -106,11 +106,14 @@ struct PairingFlowTests {
         #expect(flow.phase.outcome?.message.contains("Nella serata sei CAM2.") == true)
     }
 
-    /// B5: the Swift 6.2 task-allocator abort («freed pointer was not the
-    /// last allocation») came from the production shape, which the other
-    /// tests replace: the default `sleep` (realSleep), the real clocks, the
-    /// default poll interval and the § 11.6 hook before the request. This
-    /// runs them all, through `begin` (as the app does, the model's flow).
+    /// B5: the production shape the other tests replace (the default
+    /// `sleep`, realSleep; the real clocks; the default poll interval; the
+    /// § 11.6 hook before the request), all through `begin` as the app runs
+    /// it. Not a guard for the Swift 6.2.4 task-allocator abort: that came
+    /// from the code generated for `request` while `start` threw through
+    /// the existential, and this test passes on that code too. The abort's
+    /// own guards are `repairAfterUnpairUsesOneKey` (debug) and the
+    /// release package tests in scripts/mac-test.sh.
     @Test("the production defaults (realSleep, real clocks, default poll, the hook) carry a pairing to the end")
     func productionDefaults() async throws {
         let service = ScriptedPairing(
