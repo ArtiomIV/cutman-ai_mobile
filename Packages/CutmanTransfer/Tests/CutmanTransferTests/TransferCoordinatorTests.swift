@@ -1161,6 +1161,33 @@ struct TransferCoordinatorTests {
         #expect(try await states() == [.delivered, .delivered, .delivered])
     }
 
+    @Test("a video stopped «spazio insufficiente» with its parts kept counts toward the videos holding parts")
+    func keptPartsCount() async throws {
+        let env = TestEnvironment()
+        let (first, _) = try await env.launch()
+        let data = testBytes(count: fileSize)
+        let held = try await first.enqueue(env.video(recording: "pk1-held", size: Int64(fileSize)))
+        let cut = MemoryChunkSource(data: data, chunkSize: Int(mib), failAfter: (Int(9 * mib), .cancelled))
+        #expect(try await first.prepare(held.id, from: cut).state == .toPrepare)
+        var tight = env
+        tight.freeSpace = FixedFreeSpace(bytes: SpaceCheck.margin)
+        let (second, _) = try await tight.launch()
+        let stopped = try await second.prepare(held.id, from: MemoryChunkSource(data: data))
+        #expect(stopped.stopReason == .phoneSpaceLow && env.staging.bytesUsed(for: held.id) > 0)
+
+        var one = env
+        one.configuration.maxItemsWithParts = 1
+        let (third, _) = try await one.launch()
+        let other = try await third.enqueue(env.video(recording: "pk1-other", size: Int64(fileSize)))
+        try await third.runOnce { _ in MemoryChunkSource(data: data) }
+        #expect(try await item(third, other.id).state == .toPrepare, "the kept parts take the only place")
+
+        // Its parts gone, it holds no place any more.
+        env.staging.removeAll(for: held.id)
+        try await third.runOnce { _ in MemoryChunkSource(data: data) }
+        #expect(try await item(third, other.id).state != .toPrepare)
+    }
+
     // MARK: - Mapping
 
     // MARK: - Concurrency and cleanup

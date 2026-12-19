@@ -704,8 +704,15 @@ public actor TransferCoordinator: PartEventSink {
             waiting.forEach { $0.resume() }
         }
         for item in try await store.items(in: [.toPrepare]) {
-            // Counted again before each one: items prepared elsewhere count too.
-            let withParts = try await store.items(in: [.preparing, .queued, .sending]).count
+            // Counted again before each one: items prepared elsewhere count
+            // too, and so do those stopped «spazio insufficiente» that kept
+            // their parts («Riprova» resumes them). Other stopped items do
+            // not: one left waiting must never hold the whole queue.
+            let travelling = try await store.items(in: [.preparing, .queued, .sending]).count
+            let keeping = try await store.items(in: [.stopped]).filter {
+                $0.stopReason == .phoneSpaceLow && staging.bytesUsed(for: $0.id) > 0
+            }.count
+            let withParts = travelling + keeping
             guard withParts < configuration.maxItemsWithParts else { break }
             guard let chunks = source(item) else {
                 // Decided in the lane, on the item as it is now: the list
