@@ -37,7 +37,6 @@
         case toastWorking
         case removeConfirm
         case unpairing
-        case hotspotJoining
         case hotspotByHand
         case hotspotUnreachable
         case hotspotRescan
@@ -60,7 +59,7 @@
         private var regia: Regia {
             switch self {
             case .notPaired, .scanner, .scannerRefused, .cameraDenied, .pairingWaiting, .pairingAccepted,
-                .pairingRejected, .pairingExpired, .videosEmpty, .hotspotJoining, .hotspotByHand, .hotspotRescan:
+                .pairingRejected, .pairingExpired, .videosEmpty, .hotspotByHand, .hotspotRescan:
                 .none
             case .pairedNotAssigned:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: Self.evening)))
@@ -97,7 +96,6 @@
             case .pairingAccepted: .accepted(regiaName: "PC di regia", label: "CAM2")
             case .pairingRejected: .rejected
             case .pairingExpired: .expired
-            case .hotspotJoining: .joiningNetwork(ssid: "Regia CutManAI")
             case .hotspotByHand: .joinNetworkByHand(ssid: "Regia CutManAI")
             default: .idle
             }

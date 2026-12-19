@@ -157,14 +157,6 @@ private struct PairingPanel: View {
             .padding(.vertical, 24)
             Button("Annulla") { model.cancelPairing() }
                 .buttonStyle(.ghost)
-        case .joiningNetwork(let ssid):
-            HStack(spacing: 12) {
-                ProgressView().tint(Palette.yellow)
-                Text("Mi collego alla rete «\(ssid)»…").foregroundStyle(Palette.text)
-            }
-            .padding(.vertical, 24)
-            Button("Annulla") { model.cancelPairing() }
-                .buttonStyle(.ghost)
         case .joinNetworkByHand(let ssid):
             JoinByHandPanel(model: model, ssid: ssid)
         case .waiting(let code, let expiresAt):

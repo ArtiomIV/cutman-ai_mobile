@@ -8,11 +8,9 @@ public enum PairingPhase: Sendable, Hashable {
     case idle
     /// Looking for the regia at the QR's addresses and sending the request.
     case connecting
-    /// No address answered; iOS is asked to join the regia's hotspot
-    /// (PROTOCOL.md § 3, contract v1.2).
-    case joiningNetwork(ssid: String)
-    /// iOS did not join it: the user joins `ssid` in Settings › Wi-Fi; the
-    /// phone keeps looking for the regia meanwhile.
+    /// No address answered (PROTOCOL.md § 3, contract v1.2): the user joins
+    /// the regia's hotspot `ssid` in Settings › Wi-Fi while iOS is asked to
+    /// join it too; the phone keeps looking for the regia meanwhile.
     case joinNetworkByHand(ssid: String)
     /// The regia has the request: both screens show `matchCode`; the
     /// operator presses «Accetta» before `expiresAt` (2 minutes).
@@ -27,7 +25,7 @@ public enum PairingPhase: Sendable, Hashable {
     /// Still in progress (the screen offers «Annulla»).
     public var isActive: Bool {
         switch self {
-        case .connecting, .waiting, .joiningNetwork, .joinNetworkByHand: true
+        case .connecting, .waiting, .joinNetworkByHand: true
         default: false
         }
     }
@@ -44,7 +42,7 @@ public enum PairingPhase: Sendable, Hashable {
             return ("Tempo scaduto", "In regia non hanno premuto «Accetta» in tempo (2 minuti). Inquadra un QR nuovo.", .stopped)
         case .failed(let message):
             return ("Collegamento non riuscito", message, .stopped)
-        case .idle, .connecting, .waiting, .joiningNetwork, .joinNetworkByHand:
+        case .idle, .connecting, .waiting, .joinNetworkByHand:
             return nil
         }
     }
