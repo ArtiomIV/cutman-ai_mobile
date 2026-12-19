@@ -22,7 +22,8 @@
 # 1. pushes the current branch to the `mac` remote (refuses a dirty tree, so the
 #    commit that is tested is exactly the local HEAD);
 # 2. over SSH, on the Mac: fast-forwards the working copy to that commit,
-#    `xcodegen generate`, `swift test` for every package, the simulator's
+#    `xcodegen generate`, `swift test` for every package (debug, then again
+#    with `-c release`), the simulator's
 #    photo library (test videos written with AVFoundation, added once with
 #    `simctl addmedia`, photo access granted), `xcodebuild test` on the
 #    simulator (unit + UI tests, PhotoKit tests included and required to
@@ -428,6 +429,17 @@ for package in $packages; do
         swift test --package-path "Packages/$package"
     counts="$(grep -E 'Test run with [0-9]+ tests?' "$log" | tail -n 1 | sed -E 's/^.*(Test run with [0-9]+ tests?).*(passed|failed).*$/\1 \2/')"
     record "swift test $package" "$step_rc" "$step_seconds" "${counts:-no test count found}"
+done
+# The same tests built with optimizations: an optimizer-only miscompile or
+# runtime crash (B5: Swift 6.2's task allocator) must not reach a Release
+# app unseen. `-enable-testing` keeps `@testable import` working; no harness
+# here, so the interop suites skip themselves (they ran above).
+for package in $packages; do
+    log="$run_dir/swift-release-$package.log"
+    step "release test $package" "$log" \
+        swift test -c release -Xswiftc -enable-testing --package-path "Packages/$package"
+    counts="$(grep -E 'Test run with [0-9]+ tests?' "$log" | tail -n 1 | sed -E 's/^.*(Test run with [0-9]+ tests?).*(passed|failed).*$/\1 \2/')"
+    record "release test $package" "$step_rc" "$step_seconds" "${counts:-no test count found}"
 done
 
 # --- 4. the simulator's photo library, for the PhotoKit tests ---
