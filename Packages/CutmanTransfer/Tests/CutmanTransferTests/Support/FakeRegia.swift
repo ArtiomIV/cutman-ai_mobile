@@ -76,6 +76,8 @@ actor FakeRegia: UploadServer {
     var eveningOnNextOpen: String?
     /// `GET /me` throws this (e.g. `device_revoked`).
     var meError: MobileAPIError?
+    /// The next `GET /me` opens `reached`, then waits for `release`.
+    var meHold: (reached: Gate, release: Gate)?
     /// Errors `GET /me` throws once each, in order (before `meError`).
     var meErrors: [MobileAPIError] = []
     /// Errors `DELETE /uploads/{id}` throws before doing anything, in order.
@@ -114,6 +116,7 @@ actor FakeRegia: UploadServer {
     func set(statusHold: (reached: Gate, release: Gate)?) { self.statusHold = statusHold }
     func set(eveningOnNextOpen: String?) { self.eveningOnNextOpen = eveningOnNextOpen }
     func set(meError: MobileAPIError?) { self.meError = meError }
+    func set(meHold: (reached: Gate, release: Gate)?) { self.meHold = meHold }
     func set(meErrors: [MobileAPIError]) { self.meErrors = meErrors }
     func set(cancelErrors: [MobileAPIError]) { self.cancelErrors = cancelErrors }
     func set(cancelHold: (reached: Gate, release: Gate)?) { self.cancelHold = cancelHold }
@@ -164,6 +167,13 @@ actor FakeRegia: UploadServer {
 
     func me() async throws(MobileAPIError) -> MeOut {
         meCalls += 1
+        if let hold = meHold {
+            meHold = nil
+            hold.reached.open()
+            await hold.release.wait()
+            // As URLSession does: the caller's cancel ends the request.
+            if Task.isCancelled { throw .transport(.cancelled) }
+        }
         if !meErrors.isEmpty { throw meErrors.removeFirst() }
         if let meError { throw meError }
         return meAnswer
@@ -175,6 +185,8 @@ actor FakeRegia: UploadServer {
             openHold = nil
             hold.reached.open()
             await hold.release.wait()
+            // As URLSession does: the caller's cancel ends the request.
+            if Task.isCancelled { throw .transport(.cancelled) }
         }
         if let next = eveningOnNextOpen {
             eveningOnNextOpen = nil

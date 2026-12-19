@@ -551,6 +551,8 @@ public actor TransferCoordinator: PartEventSink {
         guard !isShutDown else { return }
         eventID = nil
         for item in try await store.items(in: [.stopped]) where item.stopReason?.clearsByItself == true {
+            // iOS ended the wake: the rest waits for the next one.
+            if Task.isCancelled { return }
             if item.stopReason == .regiaDiskFull, let wait = diskFullWaits[item.id], scheduler.uptime < wait.due {
                 // Its timed retry comes later: a full disk is not asked again sooner.
                 continue
@@ -711,6 +713,8 @@ public actor TransferCoordinator: PartEventSink {
             waiting.forEach { $0.resume() }
         }
         for item in try await store.items(in: [.toPrepare]) {
+            // iOS ended the wake: the rest waits for the next one.
+            if Task.isCancelled { return }
             // Counted again before each one: items prepared elsewhere count
             // too, and so do those stopped «spazio insufficiente» that kept
             // their parts («Riprova» resumes them). Other stopped items do
@@ -735,6 +739,7 @@ public actor TransferCoordinator: PartEventSink {
             _ = try? await prepare(item.id, from: chunks)
         }
         for item in try await store.items(in: [.queued]) {
+            if Task.isCancelled { return }
             _ = try? await send(item.id)
         }
     }
@@ -767,7 +772,9 @@ public actor TransferCoordinator: PartEventSink {
             let event: String
             switch await currentEvent() {
             case .success(let value): event = value
-            case .failure(let error): return try await stopForError(id, error)
+            case .failure(let error):
+                if let unchanged = try await leftAsItIs(id) { return unchanged }
+                return try await stopForError(id, error)
             }
             if isShutDown, let current = try await store.item(id) { return current }
             if let bound = item.eventID, bound != event {
@@ -783,6 +790,11 @@ public actor TransferCoordinator: PartEventSink {
                 openedIn = event
                 break
             } catch {
+                // Cancelled while `POST /uploads` travelled: the regia may
+                // have opened the upload; the next opening resumes it (the
+                // request is idempotent per recording, PROTOCOL.md § 10), or
+                // the regia lets it expire.
+                if let unchanged = try await leftAsItIs(id) { return unchanged }
                 if case .api(let api) = error, api.code == .eventChanged || api.code == .noEventOpen {
                     eventID = nil
                     if api.code == .eventChanged { continue }
@@ -1638,6 +1650,15 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     /// The evening to upload into: cached, or read from `GET /me`.
+    /// The caller was cancelled (iOS ended the wake) while a request of the
+    /// opening travelled: its failure says nothing about the regia, so the
+    /// item stays as it is (still «in coda») for the next pass. nil: not
+    /// cancelled, the failure counts.
+    private func leftAsItIs(_ id: UUID) async throws -> TransferItem? {
+        guard Task.isCancelled else { return nil }
+        return try await store.item(id)
+    }
+
     private func currentEvent() async -> Result<String, MobileAPIError> {
         if let eventID { return .success(eventID) }
         do {
