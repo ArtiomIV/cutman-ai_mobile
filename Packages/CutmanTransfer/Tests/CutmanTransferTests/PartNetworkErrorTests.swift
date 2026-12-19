@@ -41,9 +41,12 @@ struct PartNetworkErrorTests {
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .sending)
         #expect(now.confirmedParts.contains(1), "the status says the regia has it")
-        #expect(await env.regia.statusCalls == status + 1)
-        #expect(await env.regia.meCalls == me, "the status settled it: no /me")
-        #expect(await transport.startCalls == [[0, 1, 2]], "part 1 never sent twice")
+        let seen1 = await env.regia.statusCalls
+        #expect(seen1 == status + 1)
+        let seen2 = await env.regia.meCalls
+        #expect(seen2 == me, "the status settled it: no /me")
+        let seen3 = await transport.startCalls
+        #expect(seen3 == [[0, 1, 2]], "part 1 never sent twice")
         #expect(!env.staging.existingParts(for: ready.id).contains(1), "its file is gone from the phone")
 
         await env.drive(transport)
@@ -56,11 +59,15 @@ struct PartNetworkErrorTests {
         let (coordinator, transport, ready, uploadID) = try await sending(env)
         let (status, me) = (await env.regia.statusCalls, await env.regia.meCalls)
         await transport.fail(uploadID, 1, with: Self.lost)
-        #expect(await env.regia.statusCalls == status, "nothing asked before the wait")
+        let seen4 = await env.regia.statusCalls
+        #expect(seen4 == status, "nothing asked before the wait")
         await env.settle()
-        #expect(await env.regia.statusCalls == status + 1)
-        #expect(await env.regia.meCalls == me + 1)
-        #expect(await transport.startCalls == [[0, 1, 2], [1]])
+        let seen5 = await env.regia.statusCalls
+        #expect(seen5 == status + 1)
+        let seen6 = await env.regia.meCalls
+        #expect(seen6 == me + 1)
+        let seen7 = await transport.startCalls
+        #expect(seen7 == [[0, 1, 2], [1]])
         #expect(env.scheduler.waits == [env.configuration.retryDelay])
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
@@ -73,8 +80,10 @@ struct PartNetworkErrorTests {
         let status = await env.regia.statusCalls
         await transport.deliverLosingAnswer(uploadID, 1, with: .invalidResponse)
         await env.settle()
-        #expect(await env.regia.statusCalls == status + 1)
-        #expect(await transport.startCalls == [[0, 1, 2]])
+        let seen8 = await env.regia.statusCalls
+        #expect(seen8 == status + 1)
+        let seen9 = await transport.startCalls
+        #expect(seen9 == [[0, 1, 2]])
     }
 
     @Test("an answer that came (408) is not a lost one: no status asked, the part again")
@@ -84,9 +93,12 @@ struct PartNetworkErrorTests {
         let (status, me) = (await env.regia.statusCalls, await env.regia.meCalls)
         await transport.fail(uploadID, 1, with: .api(ContractFixtures.error(.requestTimeout)))
         await env.settle()
-        #expect(await env.regia.statusCalls == status)
-        #expect(await env.regia.meCalls == me)
-        #expect(await transport.startCalls == [[0, 1, 2], [1]])
+        let seen10 = await env.regia.statusCalls
+        #expect(seen10 == status)
+        let seen11 = await env.regia.meCalls
+        #expect(seen11 == me)
+        let seen12 = await transport.startCalls
+        #expect(seen12 == [[0, 1, 2], [1]])
     }
 
     @Test("taken out of the evening meanwhile: the item waits «non nella serata», parts kept, nothing resent")
@@ -102,7 +114,8 @@ struct PartNetworkErrorTests {
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .notAssigned)
         #expect(now.stopReason?.clearsByItself == true)
-        #expect(await transport.startCalls == [[0, 1, 2]], "no part sent to be refused")
+        let seen13 = await transport.startCalls
+        #expect(seen13 == [[0, 1, 2]], "no part sent to be refused")
         #expect(await transport.pending().isEmpty, "part 2 taken back too")
         #expect(env.staging.existingParts(for: ready.id) == [1, 2])
 
@@ -130,8 +143,10 @@ struct PartNetworkErrorTests {
         await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .cancelledByRegia)
-        #expect(await env.regia.meCalls == me)
-        #expect(await transport.startCalls == [[0, 1, 2]])
+        let seen14 = await env.regia.meCalls
+        #expect(seen14 == me)
+        let seen15 = await transport.startCalls
+        #expect(seen15 == [[0, 1, 2]])
         #expect(env.staging.itemIDsOnDisk().isEmpty)
     }
 
@@ -142,7 +157,8 @@ struct PartNetworkErrorTests {
         await env.regia.set(statusErrors: [.api(ContractFixtures.error(.uploadNotFound))])
         await transport.fail(uploadID, 1, with: Self.lost)
         await env.settle()
-        #expect(await env.regia.openCalls.count == 2, "reopened, as § 8 says")
+        let seen16 = await env.regia.openCalls.count
+        #expect(seen16 == 2, "reopened, as § 8 says")
         #expect(await env.regia.meCalls >= 1)
     }
 
@@ -155,7 +171,8 @@ struct PartNetworkErrorTests {
         await env.settle()
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .pairingLost)
-        #expect(await transport.startCalls == [[0, 1, 2]])
+        let seen17 = await transport.startCalls
+        #expect(seen17 == [[0, 1, 2]])
     }
 
     @Test("the regia still out of reach for the status: tried again later, within the same attempts")
@@ -166,7 +183,8 @@ struct PartNetworkErrorTests {
         await transport.fail(uploadID, 1, with: Self.lost)
         await env.settle()
         #expect(env.scheduler.waits == [env.configuration.retryDelay, env.configuration.retryDelay * 2])
-        #expect(await transport.startCalls == [[0, 1, 2], [1]], "sent once the regia answered")
+        let seen18 = await transport.startCalls
+        #expect(seen18 == [[0, 1, 2], [1]], "sent once the regia answered")
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
@@ -181,7 +199,8 @@ struct PartNetworkErrorTests {
         let now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .regiaUnreachable)
         #expect(now.stopReason?.clearsByItself == true)
-        #expect(await transport.startCalls == [[0, 1, 2]])
+        let seen19 = await transport.startCalls
+        #expect(seen19 == [[0, 1, 2]])
         #expect(env.staging.existingParts(for: ready.id).contains(1), "the unsent part stays on the phone")
         #expect(
             env.scheduler.waits == [env.configuration.retryDelay, env.configuration.retryDelay * 2],
