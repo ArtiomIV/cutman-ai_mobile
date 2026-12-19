@@ -97,6 +97,9 @@ public final class AppModel {
     @ObservationIgnored private var wakeRun: Task<Void, Never>?
     /// Which wake `wakeRun` is (a finished run clears only its own).
     @ObservationIgnored private var wakeGeneration = 0
+    /// When `wakeRun` started (`deps.now`): a run older than any grant of
+    /// iOS is stale, never joined.
+    @ObservationIgnored private var wakeStartedAt: Date?
 
     static let failoverAfter = 3
     static let cancelFlushInterval: TimeInterval = 60
@@ -225,11 +228,18 @@ public final class AppModel {
     /// and the next wake goes on from there. A joiner's cancel cancels the
     /// shared run too (iOS ends both grants at once in practice; the work
     /// resumes at the next wake).
-    public func backgroundWake() async {
+    ///
+    /// `timeLeft`: what is left of the time iOS gave (its grant); the
+    /// catch-up never runs past it.
+    public func backgroundWake(timeLeft: (@MainActor @Sendable () -> Duration)? = nil) async {
         // Single flight: a wake that comes while one runs joins it (iOS may
         // wake the app for its session and for a refresh at once). A run
-        // already cancelled is let end, then a new one starts.
+        // already cancelled, or older than any grant (its own time ended
+        // without the cancel reaching it), is let end, then a new one starts.
         while let running = wakeRun {
+            if let started = wakeStartedAt, abs(deps.now().timeIntervalSince(started)) > Self.wakeStaleAfter {
+                running.cancel()
+            }
             if !running.isCancelled {
                 await withTaskCancellationHandler {
                     await running.value
@@ -245,10 +255,11 @@ public final class AppModel {
         // Cleared by the run itself, in the same step as its end: a wake
         // that comes after never joins a run that is over.
         let run = Task {
-            await self.oneBackgroundWake()
+            await self.oneBackgroundWake(timeLeft: timeLeft)
             if self.wakeGeneration == mine { self.wakeRun = nil }
         }
         wakeRun = run
+        wakeStartedAt = deps.now()
         await withTaskCancellationHandler {
             await run.value
         } onCancel: {
@@ -259,10 +270,14 @@ public final class AppModel {
     /// How long one background wake may take: iOS gives about 30 s (a
     /// refresh, `beginBackgroundTask`, a wake of the background session).
     public static let wakeBudget: Duration = .seconds(25)
-    /// The least time the catch-up of a wake gets.
+    /// The least time the catch-up of a wake gets, within the grant.
     public static let wakeCatchUpFloor: Duration = .seconds(5)
+    /// Kept free at the end of iOS's grant (the wake's last writes).
+    public static let wakeGrantMargin: Duration = .seconds(2)
+    /// A wake still running this long after it started is stale (seconds).
+    nonisolated static let wakeStaleAfter: TimeInterval = 60
 
-    private func oneBackgroundWake() async {
+    private func oneBackgroundWake(timeLeft: (@MainActor @Sendable () -> Duration)?) async {
         let started = ContinuousClock.now
         await start(loop: true)
         await catchUpRecordings()
@@ -272,11 +287,12 @@ public final class AppModel {
             await runtime.engine.runOnce(source: deps.videos)
             // The uploads iOS left with nothing travelling: asked, resent,
             // followed to «consegnato», in the time left; at least
-            // `wakeCatchUpFloor` (a long pass must not skip it: iOS ending
-            // the wake cancels it anyway).
+            // `wakeCatchUpFloor` (a long pass must not skip it), but never
+            // past what is left of iOS's grant.
             if !Task.isCancelled {
-                let left = max(Self.wakeBudget - (ContinuousClock.now - started), Self.wakeCatchUpFloor)
-                await runtime.engine.catchUpSending(within: left)
+                var left = max(Self.wakeBudget - (ContinuousClock.now - started), Self.wakeCatchUpFloor)
+                if let timeLeft { left = min(left, timeLeft() - Self.wakeGrantMargin) }
+                if left > .zero { await runtime.engine.catchUpSending(within: left) }
             }
         }
         await reloadItems()

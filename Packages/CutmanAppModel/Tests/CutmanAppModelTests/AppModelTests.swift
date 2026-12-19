@@ -105,6 +105,8 @@ actor FakeEngine: QueueEngine {
     let name: String
     let log: EventLog?
     private(set) var calls: [String] = []
+    /// The `within` of every `catchUpSending`.
+    private(set) var catchUpLimits: [Duration] = []
     /// What the regia «did» on cancel; `nil`: what the offline engine says.
     var cancelRegia: RegiaCancel?
     /// `runOnce` waits for this gate (a slow preparation).
@@ -141,7 +143,10 @@ actor FakeEngine: QueueEngine {
         }
     }
     func retryWaiting() async { note("retryWaiting") }
-    func catchUpSending(within limit: Duration) async { note("catchUpSending") }
+    func catchUpSending(within limit: Duration) async {
+        catchUpLimits.append(limit)
+        note("catchUpSending")
+    }
     func followIdleSending() async { note("followIdleSending") }
     func shutdown() async { note("shutdown") }
 

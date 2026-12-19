@@ -231,4 +231,44 @@ struct AutoSendCatchUpTests {
         await first.value
         #expect(await h.engine.calls.contains("runOnce cancelled"))
     }
+
+    @Test("the catch-up keeps to what is left of iOS's grant, its floor included")
+    func catchUpWithinTheGrant() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        let model = h.model()
+        model.setActive(false)
+        defer { model.stop() }
+        await model.backgroundWake(timeLeft: { .seconds(4) })
+        #expect(await h.engine.catchUpLimits == [.seconds(2)], "4 s left, 2 kept free: under the 5 s floor")
+        await model.backgroundWake(timeLeft: { .seconds(1) })
+        #expect(await h.engine.catchUpLimits == [.seconds(2)], "no time left: no catch-up")
+        await model.backgroundWake()
+        let limits = await h.engine.catchUpLimits
+        #expect(limits.count == 2 && limits[1] > .seconds(20), "no grant given: the wake's own budget")
+    }
+
+    @Test("a run older than any grant (its cancel never came) is not joined: cancelled, then a new run")
+    func staleRunNotJoined() async throws {
+        let h = try Harness(access: .full)
+        try h.savePairing()
+        let clock = TestClock(Date(timeIntervalSince1970: 2_000_000_000))
+        var deps = h.dependencies()
+        deps.now = { clock.now }
+        await h.engine.set(runUntilCancelled: true)
+        let model = AppModel(dependencies: deps)
+        model.setActive(false)
+        defer { model.stop() }
+        let first = Task { await model.backgroundWake() }
+        try await waitUntil { await h.engine.calls.contains("runOnce") }
+        await h.engine.set(runUntilCancelled: false)
+        // The app was suspended with the run in the middle; minutes later:
+        clock.advance(AppModel.wakeStaleAfter + 1)
+        await model.backgroundWake()
+        let calls = await h.engine.calls
+        #expect(calls.contains("runOnce cancelled"), "\(calls)")
+        #expect(calls.filter { $0 == "runOnce" }.count == 2, "a new run: \(calls)")
+        #expect(calls.last == "catchUpSending")
+        await first.value
+    }
 }
