@@ -902,7 +902,7 @@ public actor TransferCoordinator: PartEventSink {
         defer { leaveLane(id) }
         guard let item = await resendable(key, epoch: epoch) else { return }
         if askFirst {
-            if let failed = askFailedAt[key.uploadID], failed >= scheduledAt {
+            if let failed = askFailedAt[key.uploadID], failed > scheduledAt {
                 // A sibling part asked in this round and got no answer.
                 await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
                 return
