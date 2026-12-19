@@ -637,10 +637,13 @@ public actor TransferCoordinator: PartEventSink {
             guard !arriving.keys.contains(where: { $0.itemID == id }),
                 (await transport.inFlight(uploadID: uploadID)).isEmpty
             else { return }
-            // A resend waiting out its delay, or a status check already
-            // scheduled, does the asking: wait for it, never ask next to it.
+            // A resend waiting out its delay, a status check already
+            // scheduled, or a step in the item's lane (running or queued: a
+            // status check clears its mark as it enters the lane) does the
+            // asking: wait for it, never ask next to it.
             let scheduled =
-                pollScheduled.contains(id) || resendPending.contains(where: { $0.itemID == id && $0.uploadID == uploadID })
+                pollScheduled.contains(id) || lanes[id] != nil
+                || resendPending.contains(where: { $0.itemID == id && $0.uploadID == uploadID })
             let wait = scheduled ? configuration.statusPollInterval : nextAsk - scheduler.uptime
             if wait > .zero {
                 guard scheduler.uptime + wait <= deadline else { return }

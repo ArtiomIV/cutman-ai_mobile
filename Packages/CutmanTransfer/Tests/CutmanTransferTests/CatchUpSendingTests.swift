@@ -183,6 +183,39 @@ struct CatchUpSendingTests {
             #expect(now.state == .sending && now.stopReason == nil)
         }
     }
+
+    @Test("a status check running in the item's lane does the asking: the wake never starts a chain next to it")
+    func runningStepIsScheduled() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, _) = try await sending(env, data: testBytes(count: catchUpFileSize))
+        await env.regia.set(verifyingPolls: 3)
+        let hold = (reached: Gate(), release: Gate())
+        await env.regia.set(statusHold: hold)
+        let before = await env.regia.statusCalls
+        await transport.deliverAll()  // schedules the status check
+        // It runs and waits for its answer, holding the lane (its mark is gone).
+        let held = Task { await env.scheduler.runNext() }
+        await hold.reached.wait()
+        let done = Gate()
+        let run = Task {
+            await coordinator.catchUpSending(within: .seconds(30))
+            done.open()
+        }
+        // The wake waits (one pause), it does not ask.
+        for _ in 0..<400 where env.scheduler.pendingSteps == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await env.regia.statusCalls == before + 1)
+        hold.release.open()
+        _ = await held.value
+        // Nothing driven yet: a wake asking next to the step would ask now.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await env.regia.statusCalls == before + 1, "the wake did not ask next to the step")
+        while !done.isOpen {
+            if !(await env.scheduler.runNext()) { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        await run.value
+        #expect(try #require(try await coordinator.store.item(ready.id)).state == .delivered)
+        #expect(await env.regia.statusCalls == before + 4, "3 × verifying, then delivered: one chain")
+    }
 }
 
 /// The foreground's safety net: an item «in invio» that nothing follows any
