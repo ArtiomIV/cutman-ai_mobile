@@ -151,9 +151,12 @@ public enum UnpairOutcome: Sendable, Equatable {
                 default:
                     self = api.httpStatus == 404 || api.httpStatus == 405 ? .giveUp : .retryLater
                 }
-            // The regia regenerated its identity (§ 1): another key answers.
+            // Another key answers at the regia's address: maybe it regenerated
+            // its identity, but just as well ANOTHER regia on the same
+            // address (every Windows hotspot is 192.168.137.1). Never a
+            // reason to drop the record: later (the 180-day lifetime bounds it).
             case .serverIdentityMismatch:
-                self = .giveUp
+                self = .retryLater
             // The kept key or id cannot be used: it never will.
             case .invalidArgument:
                 self = .giveUp

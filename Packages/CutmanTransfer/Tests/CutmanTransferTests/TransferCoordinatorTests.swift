@@ -378,6 +378,41 @@ struct TransferCoordinatorTests {
         #expect(env.secrets.keys.isEmpty)
     }
 
+    @Test("another key at the regia's address (another regia's hotspot on the same IP): a wait, resumed by itself")
+    func anotherKeyIsAWait() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        await env.regia.set(openErrors: [.serverIdentityMismatch])
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let stopped = try await coordinator.send(ready.id)
+        #expect(stopped.state == .stopped && stopped.stopReason == .serverIdentityChanged)
+        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2], "the parts stay")
+        try await coordinator.retryWaiting()  // the pinned regia answers again
+        await env.settle()
+        #expect(try await item(coordinator, ready.id).state == .sending)
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
+    @Test("a part refused by the pin: the item waits with its parts, and resumes by itself")
+    func partPinRefusedIsAWait() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let sending = try await coordinator.send(ready.id)
+        let uploadID = try #require(sending.uploadID)
+        await transport.fail(uploadID, 0, with: .serverIdentityMismatch)
+        await env.settle()
+        let now = try await item(coordinator, ready.id)
+        #expect(now.state == .stopped && now.stopReason == .serverIdentityChanged)
+        #expect(now.stopReason?.clearsByItself == true)
+        #expect(env.staging.existingParts(for: ready.id) == [0, 1, 2])
+        try await coordinator.retryWaiting()
+        await env.settle()
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
     @Test("no evening open (from GET /me): the item waits, then goes when the evening opens")
     func noEveningThenEvening() async throws {
         let env = TestEnvironment()

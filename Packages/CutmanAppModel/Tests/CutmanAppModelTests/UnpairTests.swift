@@ -67,7 +67,9 @@ struct UnpairTests {
         #expect(UnpairOutcome(.failure(apiError(404, .notFound))) == .giveUp, "a regia older than v1.1")
         #expect(UnpairOutcome(.failure(apiError(405, .methodNotAllowed))) == .giveUp)
         #expect(UnpairOutcome(.failure(apiError(404, .unknown("")))) == .giveUp, "a 404 that is not the error shape")
-        #expect(UnpairOutcome(.failure(.serverIdentityMismatch)) == .giveUp, "the regia regenerated its identity")
+        #expect(
+            UnpairOutcome(.failure(.serverIdentityMismatch)) == .retryLater,
+            "another key at the address: maybe another regia on the same IP (a Windows hotspot), never a give-up")
         #expect(UnpairOutcome(.failure(.invalidArgument("device key"))) == .giveUp)
         // The session renewal already happened inside SessionClient: a second refusal waits.
         #expect(UnpairOutcome(.failure(apiError(401, .tokenInvalid))) == .retryLater)
@@ -168,6 +170,27 @@ struct UnpairTests {
         #expect(!h.memorySecrets.keys.contains { $0.hasPrefix(PendingUnpair.storagePrefix) }, "the old key is gone too")
     }
 
+    @Test("ANOTHER regia answers at the same address (its own key): the record stays, tried again later")
+    func anotherRegiaAtTheSameAddress() async throws {
+        let h = try Harness()
+        _ = try paired(h)
+        let clock = TestClock(t0)
+        let unpairing = ScriptedUnpairing([.failure(.serverIdentityMismatch), .success(revoked)])
+        let model = model(h, clock: clock, unpairing: unpairing)
+        await model.start(loop: false)
+        h.regia.set(unpair: .failure(.serverIdentityMismatch))
+        await model.unpair()
+        #expect(model.pendingUnpairings.count == 1, "kept")
+        #expect(model.pendingUnpairings.first?.attempts == 1)
+        clock.advance(31)
+        await model.retryUnpairings(force: false)
+        #expect(unpairing.calls.count == 1)
+        #expect(model.pendingUnpairings.first?.attempts == 2, "still kept")
+        clock.advance(61)
+        await model.retryUnpairings(force: false)
+        #expect(model.pendingUnpairings.isEmpty, "the pinned regia, back: done")
+    }
+
     @Test("a regia that answers device_revoked to the held session: done at once")
     func heldSessionRevoked() async throws {
         let h = try Harness()
@@ -183,10 +206,9 @@ struct UnpairTests {
     }
 
     @Test(
-        "give up: signature_invalid, an old regia (404/405), another server key: the record goes, the toast says so",
+        "give up: signature_invalid, an old regia (404/405): the record goes, the toast says so",
         arguments: [
             apiError(401, .signatureInvalid), apiError(404, .notFound), apiError(405, .methodNotAllowed),
-            MobileAPIError.serverIdentityMismatch,
         ])
     func giveUp(error: MobileAPIError) async throws {
         let h = try Harness()

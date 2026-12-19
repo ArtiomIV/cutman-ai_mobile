@@ -137,8 +137,9 @@ public struct StopPresentation: Sendable, Hashable {
             advice = "La regia non riconosce più questo telefono. In Connessione inquadra un QR nuovo: poi riparte."
             actions = [.remove]
         case .serverIdentityChanged:
-            headline = "Fermo: la regia è cambiata"
-            advice = "La regia ha una chiave nuova. In Connessione inquadra il suo QR nuovo: poi riparte."
+            headline = "Fermo: risponde un'altra regia"
+            advice =
+                "All'indirizzo della regia risponde un'altra chiave. Riprovo da solo; se la regia è stata reinstallata, in Connessione inquadra il suo QR nuovo."
             actions = [.remove]
         case .refused:
             headline = "Fermo: la regia ha rifiutato l'invio"

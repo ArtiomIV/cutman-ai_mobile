@@ -441,6 +441,33 @@ struct AppModelReviewTests {
         #expect(await h.engine.calls.contains("shutdown"))
     }
 
+    @Test("another regia's key at the current address (a hotspot on the same IP): pairing kept, other addresses tried")
+    func anotherKeyAtTheAddress() async throws {
+        let h = try Harness()
+        try PairingRecordStore(store: h.secrets).save(
+            PairingRecord(
+                deviceID: "DEV1", hosts: ["192.168.137.1", "10.0.0.9"], port: 8711,
+                spkiPin: String(repeating: "A", count: 43), regiaName: "PC di regia", pairedAt: Date()))
+        _ = try storedSoftwareKey(in: h.secrets)
+        let opened = EventLog()
+        var deps = h.dependencies(me: .failure(.serverIdentityMismatch))
+        let engine = h.engine
+        let regia = h.regia
+        deps.makeRuntime = { record in
+            opened.add(record.hosts.first ?? "-")
+            return PairedRuntime(regia: regia, engine: engine)
+        }
+        deps.probeHosts = { _ in "10.0.0.9" }
+        let model = AppModel(dependencies: deps)
+        await model.start(loop: false)
+        #expect(model.connection == .identityChanged)
+        #expect(model.record != nil, "never forgotten for another key")
+        await model.refresh()
+        await model.refresh()
+        #expect(opened.all == ["192.168.137.1", "10.0.0.9"], "the pinned regia's other address is tried")
+        #expect(PairingRecordStore(store: h.secrets).load() != nil)
+    }
+
     // MARK: 12. Smaller items
 
     @Test("device_revoked: the pairing is forgotten, the phone says to scan a new QR")

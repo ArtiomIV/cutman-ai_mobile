@@ -136,7 +136,7 @@ struct TransferStateTests {
     func waits() {
         #expect(Set(StopReason.allCases.filter(\.clearsByItself)) == [
             .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable,
-            .regiaDiskFull,
+            .regiaDiskFull, .serverIdentityChanged,
         ])
         #expect(StopReason.allCases.filter { $0.clearsByItself && $0.needsNewParts }.isEmpty)
     }

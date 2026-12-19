@@ -101,7 +101,7 @@ public enum ConnectionStatus: Sendable, Hashable {
         case .pairingLost:
             "La regia non riconosce più questo telefono. Inquadra un QR nuovo della regia."
         case .identityChanged:
-            "La regia ha cambiato la sua chiave di sicurezza. Inquadra il QR nuovo della regia."
+            "All'indirizzo della regia risponde un'altra chiave: un'altra regia sulla stessa rete, o la regia reinstallata. Riprovo da solo; se non torna, inquadra il QR nuovo della regia."
         }
     }
 

@@ -371,7 +371,10 @@ public final class AppModel {
         case .failure(.api(let api)) where api.code == .deviceRevoked || api.code == .deviceUnknown:
             // PROTOCOL.md § 5: the regia removed or forgot this phone.
             await forgetRevokedPairing()
-        case .failure(.transport):
+        // Another key at this address (another regia's hotspot on the same
+        // IP, or ours regenerated): never destructive, the pairing stays; the
+        // other saved addresses are tried as for silence.
+        case .failure(.transport), .failure(.serverIdentityMismatch):
             connection = ConnectionStatus(me: result)
             unreachableInARow += 1
             if unreachableInARow >= Self.failoverAfter {

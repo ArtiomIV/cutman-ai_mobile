@@ -141,7 +141,10 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     case cancelledByRegia = "cancelled_by_regia"
     /// `401 device_revoked` / `device_unknown`: pair the phone again.
     case pairingLost = "pairing_lost"
-    /// The server's TLS key is not the paired one: scan a new QR.
+    /// The server's TLS key is not the paired one: the regia regenerated it
+    /// (scan a new QR) or ANOTHER regia answers at the same address (a
+    /// Windows hotspot is always 192.168.137.1). A wait: tried again by
+    /// itself, the parts stay.
     case serverIdentityChanged = "server_identity_changed"
     /// Any other refusal (a bug or a newer server): see the message.
     case refused
@@ -150,7 +153,7 @@ public enum StopReason: String, Sendable, Codable, CaseIterable {
     public var clearsByItself: Bool {
         switch self {
         case .noEventOpen, .notAssigned, .regiaUnreachable, .regiaNotReady, .eventChanged, .keychainUnavailable,
-            .regiaDiskFull:
+            .regiaDiskFull, .serverIdentityChanged:
             true
         default: false
         }
