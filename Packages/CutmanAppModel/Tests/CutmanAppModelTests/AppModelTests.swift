@@ -109,6 +109,9 @@ actor FakeEngine: QueueEngine {
     var cancelRegia: RegiaCancel?
     /// `runOnce` waits for this gate (a slow preparation).
     var runGate: TestGate?
+    /// `runOnce` runs until its task is cancelled (a preparation iOS cuts short).
+    var runUntilCancelled = false
+    func set(runUntilCancelled: Bool) { self.runUntilCancelled = runUntilCancelled }
 
     init(store: TransferStore, staging: StagingArea, name: String = "E", log: EventLog? = nil) {
         offline = OfflineEngine(store: store, staging: staging)
@@ -132,9 +135,14 @@ actor FakeEngine: QueueEngine {
     func runOnce(source: any VideoSource) async {
         note("runOnce")
         if let runGate { await runGate.wait() }
+        if runUntilCancelled {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
+            note("runOnce cancelled")
+        }
     }
     func retryWaiting() async { note("retryWaiting") }
     func catchUpSending(within limit: Duration) async { note("catchUpSending") }
+    func followIdleSending() async { note("followIdleSending") }
     func shutdown() async { note("shutdown") }
 
     func enqueue(_ new: NewTransfer) async throws -> TransferItem {

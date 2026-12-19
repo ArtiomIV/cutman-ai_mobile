@@ -369,6 +369,8 @@ public final class AppModel {
             repeating(timing.retry) { model in
                 guard let runtime = model.runtime else { return }
                 await runtime.engine.retryWaiting()
+                // The safety net: an upload «in invio» nothing follows.
+                await runtime.engine.followIdleSending()
             },
         ]
     }

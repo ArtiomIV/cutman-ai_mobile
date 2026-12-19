@@ -157,6 +157,22 @@ struct AppModelReviewTests {
         await gate.open()
     }
 
+    @Test("in the foreground the retry loop also follows the uploads «in invio» nothing follows")
+    func foregroundSafetyNet() async throws {
+        let h = try Harness()
+        try h.savePairing()
+        let model = h.model()
+        await model.start(
+            loop: true,
+            timing: LoopTiming(reload: .seconds(60), run: .seconds(60), check: .seconds(60), retry: .milliseconds(20)))
+        defer { model.stop() }
+        try await waitUntil { await h.engine.calls.contains("followIdleSending") }
+        let calls = await h.engine.calls
+        let retry = try #require(calls.firstIndex(of: "retryWaiting"))
+        let follow = try #require(calls.firstIndex(of: "followIdleSending"))
+        #expect(retry < follow, "\(calls)")
+    }
+
     @Test("a background launch (T16.13): no loop acts until the app comes to the foreground, then they all do")
     func backgroundLaunchWaitsForTheForeground() async throws {
         let h = try Harness()

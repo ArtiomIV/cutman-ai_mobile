@@ -332,6 +332,7 @@
         func runOnce(source: any VideoSource) async {}
         func retryWaiting() async {}
         func catchUpSending(within limit: Duration) async {}
+        func followIdleSending() async {}
         func shutdown() async {}
 
         func enqueue(_ new: NewTransfer) async throws -> TransferItem {
