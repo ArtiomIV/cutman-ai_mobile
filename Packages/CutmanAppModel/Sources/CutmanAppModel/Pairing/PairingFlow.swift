@@ -169,9 +169,10 @@ public final class PairingFlow {
         current = invite
         let beforeRequest = beforeRequest
         task = Task { [weak self] in
-            // Awaited here, not inside `run`: an extra await at the top of
-            // `run` crashed the Swift 6.2 task allocator ("freed pointer was
-            // not the last allocation") at its later `sleep`.
+            // Before the request (PROTOCOL.md § 11.6). Here rather than in
+            // `run`: while chasing a Swift 6.2 task-allocator abort ("freed
+            // pointer was not the last allocation", cause not identified;
+            // the default `sleep` closure was involved) this shape passed.
             if let beforeRequest { await beforeRequest(invite) }
             await self?.run(invite, generation: mine)
         }
@@ -248,6 +249,8 @@ public final class PairingFlow {
                     if joined == .joined {
                         quickLooks = looksAfterJoin
                         phase = .connecting
+                        await onTheRegiaNetwork(invite)
+                        guard isCurrent(mine) else { return nil }
                         continue
                     }
                 }
@@ -266,6 +269,8 @@ public final class PairingFlow {
                 phase = .joinNetworkByHand(ssid: network.ssid)
                 await wakeup.wait(upTo: lookAgainEvery, sleep: sleep)
                 guard isCurrent(mine) else { return nil }
+                await onTheRegiaNetwork(invite)
+                guard isCurrent(mine) else { return nil }
                 continue
             }
             if viaHotspot && (failure == .codeInvalid || failure == .windowClosed) {
@@ -282,6 +287,14 @@ public final class PairingFlow {
             }
             return nil
         }
+    }
+
+    /// Maybe on the regia's network now: what must reach the regia before
+    /// the request (an unpairing still to tell it, § 11.6) gets another try,
+    /// so the phone never pairs again without it once the regia is reachable.
+    private func onTheRegiaNetwork(_ invite: PairingInvite) async {
+        guard let beforeRequest else { return }
+        await beforeRequest(invite)
     }
 
     private func run(_ invite: PairingInvite, generation mine: Int) async {

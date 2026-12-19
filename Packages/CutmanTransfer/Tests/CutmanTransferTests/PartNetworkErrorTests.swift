@@ -228,4 +228,38 @@ struct PartNetworkErrorTests {
         await env.drive(transport)
         #expect(try await item(coordinator, ready.id).state == .delivered)
     }
+
+    @Test("a burst of network errors (iOS reports them together): one status and one /me for the upload")
+    func burstAsksOnce() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env)
+        let (status, me) = (await env.regia.statusCalls, await env.regia.meCalls)
+        await transport.fail(uploadID, 1, with: Self.lost)
+        await transport.fail(uploadID, 2, with: Self.lost)
+        await env.settle()
+        let statusAsked = await env.regia.statusCalls - status
+        let meAsked = await env.regia.meCalls - me
+        #expect(statusAsked == 1 && meAsked == 1, "status \(statusAsked), me \(meAsked)")
+        let starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2], [1, 2]], "both parts again, in one start")
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
+
+    @Test("a burst while the regia is out of reach: one ask per round, not one timeout per part")
+    func burstUnreachable() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport, ready, uploadID) = try await sending(env)
+        let status = await env.regia.statusCalls
+        await env.regia.set(statusErrors: [.transport(.timedOut)])
+        await transport.fail(uploadID, 1, with: Self.lost)
+        await transport.fail(uploadID, 2, with: Self.lost)
+        await env.settle()
+        let statusAsked = await env.regia.statusCalls - status
+        #expect(statusAsked == 2, "one failed ask in the first round, one good ask in the next: \(statusAsked)")
+        let starts = await transport.startCalls
+        #expect(starts == [[0, 1, 2], [1, 2]])
+        await env.drive(transport)
+        #expect(try await item(coordinator, ready.id).state == .delivered)
+    }
 }

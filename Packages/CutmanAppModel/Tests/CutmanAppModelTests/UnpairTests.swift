@@ -242,6 +242,39 @@ struct UnpairTests {
         #expect(model.pairing.phase == .accepted(regiaName: "PC di regia", label: "CAM2"))
     }
 
+    @Test("§ 11.6 on the hotspot (T16.22): told again once on the regia's network, before the request")
+    func beforePairingOnTheHotspot() async throws {
+        let h = try Harness()
+        let log = EventLog()
+        try PendingUnpairStore(store: h.secrets).save(
+            PendingUnpair(record: Harness.record(deviceID: "OLD1"), keyBlob: Data([2, 1]), since: t0))
+        // Off the regia's network first: the unpairing cannot reach it.
+        let unpairing = ScriptedUnpairing([.failure(.transport(.cannotConnectToHost)), .success(revoked)], log: log)
+        let sent = PairingRequestSent(
+            started: PairingStarted(
+                pairingID: Secret("P" + String(repeating: "a", count: 21)), matchCode: "4821", status: .pending,
+                expiresAt: t0.addingTimeInterval(120)),
+            endpoint: try #require(MobileEndpoint(host: "192.168.137.1", port: 8711)))
+        let service = SequencedPairing(
+            [.failure(.noAnswer), .success(sent)],
+            status: PairingStatusOut(status: .accepted, deviceID: "DEV2", label: "CAM1"))
+        var deps = h.dependencies()
+        deps.now = { TestClock(self.t0).now }
+        deps.unpairAtRegia = { pending, extra in unpairing.call(pending, extra) }
+        deps.makePairingService = {
+            log.add("pairingStart")
+            return service
+        }
+        deps.hotspot = FakeHotspot(.joined) { log.add("join") }
+        let model = AppModel(dependencies: deps)
+        model.scanned(hotspotInviteURI())
+        await model.pairing.settle()
+        #expect(log.all == ["unpairAtRegia", "pairingStart", "join", "unpairAtRegia", "pairingStart"], "\(log.all)")
+        #expect(await service.posts == 1)
+        #expect(model.pendingUnpairings.isEmpty, "told before the request went out")
+        #expect(model.pairing.phase == .accepted(regiaName: "PC di regia", label: "CAM1"))
+    }
+
     @Test("§ 11.6 only for the same regia (pin); another regia's QR pairs at once")
     func otherRegiaPairsAtOnce() async throws {
         let h = try Harness()

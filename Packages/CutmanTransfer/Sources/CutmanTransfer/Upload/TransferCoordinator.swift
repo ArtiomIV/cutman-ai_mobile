@@ -169,6 +169,10 @@ public actor TransferCoordinator: PartEventSink {
     private var cancelsWaiting: [UUID: Int] = [:]
     /// Failures of each part (kept across reopenings of the same upload).
     private var failures: [PartKey: Int] = [:]
+    /// When asking the regia about an upload last failed (no answer), on
+    /// the scheduler's clock: the other parts of the same burst wait for
+    /// the next round instead of each waiting out its own timeout.
+    private var askFailedAt: [String: Duration] = [:]
     /// Items with a status check scheduled and not started yet.
     private var pollScheduled: Set<UUID> = []
     /// Status checks left in the current run of each item.
@@ -885,20 +889,28 @@ public actor TransferCoordinator: PartEventSink {
         }
         failures[key] = count
         let epoch = item.uploadEpoch
+        let scheduledAt = scheduler.uptime
         scheduler.schedule(after: configuration.retryDelay * count) { [self] in
-            await resendStep(key, epoch: epoch, askFirst: askFirst)
+            await resendStep(key, epoch: epoch, askFirst: askFirst, scheduledAt: scheduledAt)
         }
     }
 
-    private func resendStep(_ key: PartKey, epoch: Int, askFirst: Bool) async {
+    private func resendStep(_ key: PartKey, epoch: Int, askFirst: Bool, scheduledAt: Duration) async {
         guard !isShutDown else { return }
         let id = key.itemID
         await enterLane(id)
         defer { leaveLane(id) }
-        guard var item = await resendable(key, epoch: epoch) else { return }
+        guard let item = await resendable(key, epoch: epoch) else { return }
         if askFirst {
-            guard let checked = await askBeforeResending(item, key: key) else { return }
-            item = checked
+            if let failed = askFailedAt[key.uploadID], failed >= scheduledAt {
+                // A sibling part asked in this round and got no answer.
+                await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
+                return
+            }
+            // The answers settle every missing part of the upload at once:
+            // the other parts' steps find theirs started and stop.
+            await askBeforeResending(item, key: key)
+            return
         }
         guard let part = partUpload(item, index: key.index) else {
             // A part file is gone (storage cleaned up): write them again.
@@ -924,46 +936,49 @@ public actor TransferCoordinator: PartEventSink {
     }
 
     /// After a network error on a part (PROTOCOL.md § 1): `GET /uploads/{id}`
-    /// first, then `GET /me` if the upload is still receiving. Returns the
-    /// item when the part is to be sent again, nil when the answers settled
-    /// it (the part was in, the upload ended or was lost, the phone was taken
-    /// out of the evening, or the regia is still out of reach: another try
-    /// is scheduled, within the same attempt count). Lane held.
-    private func askBeforeResending(_ item: TransferItem, key: PartKey) async -> TransferItem? {
+    /// first, then `GET /me` if the upload is still receiving, then every
+    /// part the regia lacks again (not only this one: one ask per upload).
+    /// The answers may settle it otherwise: the part was in, the upload
+    /// ended or was lost, the phone was taken out of the evening, or the
+    /// regia is still out of reach (another try is scheduled, within the
+    /// same attempt count). Lane held.
+    private func askBeforeResending(_ item: TransferItem, key: PartKey) async {
         let id = item.id
         let uploadID = key.uploadID
         let status: UploadStatusOut
         do {
             status = try await server.uploadStatus(uploadID: uploadID)
         } catch {
-            guard !isShutDown else { return nil }
+            guard !isShutDown else { return }
             if Self.isTransient(error) {
+                askFailedAt[uploadID] = scheduler.uptime
                 await retryPart(item, key: key, exhausted: .regiaUnreachable, askFirst: true)
             } else {
                 await statusFailed(item, uploadID: uploadID, error: error)
             }
-            return nil
+            return
         }
+        askFailedAt[uploadID] = nil
         guard !isShutDown, status.status == .receiving else {
             // Verifying (every part is in) or final: the status check reads
             // it again and acts on it, as after the last part.
             if !isShutDown { requestPoll(id) }
-            return nil
+            return
         }
         var patch = TransferPatch()
         patch.confirm = status.receivedParts
-        guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else { return nil }
+        guard let updated = try? await store.update(id, patch, ifUploadID: uploadID) else { return }
         for index in status.receivedParts {
             staging.removePart(for: id, index: index)
         }
         if updated.confirmedParts.contains(key.index) {
             // The part was in: only its answer was lost.
             failures[key] = nil
-            return nil
+            return
         }
         do {
             let me = try await server.me()
-            guard !isShutDown else { return nil }
+            guard !isShutDown else { return }
             guard me.event != nil, me.assigned else {
                 // Taken out of the evening (or no evening open): every part
                 // would be refused. The item waits; the queue resumes it.
@@ -974,21 +989,29 @@ public actor TransferCoordinator: PartEventSink {
                 _ = try? await stopForError(
                     id, .api(APIError(httpStatus: code.documentedHTTPStatus ?? 403, code: code, message: reason.label)),
                     ifUploadID: uploadID)
-                return nil
+                return
             }
         } catch {
-            guard !isShutDown else { return nil }
+            guard !isShutDown else { return }
             if Self.isTransient(error) {
+                askFailedAt[uploadID] = scheduler.uptime
                 await retryPart(updated, key: key, exhausted: .regiaUnreachable, askFirst: true)
             } else {
                 await transport.cancel(uploadID: uploadID)
                 _ = try? await stopForError(id, error, ifUploadID: uploadID)
             }
-            return nil
+            return
         }
-        // The answers took time: the part may have been started or confirmed
-        // meanwhile (an event, a status check), or the upload reopened.
-        return await resendable(key, epoch: updated.uploadEpoch)
+        // The answers took time: read the item again (an event or a status
+        // check may have confirmed or started parts, or the upload reopened).
+        guard let current = try? await store.item(id), current.state == .sending, current.uploadID == uploadID,
+            current.uploadEpoch == item.uploadEpoch
+        else { return }
+        guard let token = tokens.token(for: uploadID) else {
+            await reopen(current, uploadID: uploadID)
+            return
+        }
+        await startParts(current, token: token)
     }
 
     /// A failure that says nothing about the upload: the regia was out of
