@@ -151,13 +151,13 @@ final class LazyPairingService: PairingService, @unchecked Sendable {
         self.make = make
     }
 
-    func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
+    func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure> {
         let service: (any PairingService)? = lock.withLock {
             current = try? make()
             return current
         }
-        guard let service else { throw PairingFailure.keyUnavailable }
-        return try await service.start(invite)
+        guard let service else { return .failure(.keyUnavailable) }
+        return await service.start(invite)
     }
 
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut {

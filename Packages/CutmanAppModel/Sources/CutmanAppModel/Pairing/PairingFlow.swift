@@ -221,10 +221,9 @@ public final class PairingFlow {
         var byHandSince: TimeInterval?
         while true {
             let failure: PairingFailure
-            do {
-                return try await service.start(invite)
-            } catch {
-                failure = error as? PairingFailure ?? .other("Collegamento non riuscito: riprova con un QR nuovo.")
+            switch await service.start(invite) {
+            case .success(let sent): return sent
+            case .failure(let error): failure = error
             }
             guard isCurrent(mine) else { return nil }
             // No address answered and nothing was sent: the QR names the

@@ -20,11 +20,11 @@ actor SequencedPairing: PairingService {
 
     func set(_ answers: [Result<PairingRequestSent, PairingFailure>]) { self.answers = answers }
 
-    func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
+    func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure> {
         starts += 1
         let answer = answers.count > 1 ? answers.removeFirst() : answers[0]
         if answer != .failure(.noAnswer) { posts += 1 }
-        return try answer.get()
+        return answer
     }
 
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut { statusAnswer }

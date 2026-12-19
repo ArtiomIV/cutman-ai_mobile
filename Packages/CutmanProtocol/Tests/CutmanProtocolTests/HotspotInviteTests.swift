@@ -114,7 +114,7 @@ struct HotspotInviteTests {
     @Test(
         "passwords that are refused",
         arguments: [
-            "", "1234567", String(repeating: "a", count: 64),  // 64 but not hex
+            "", "1234567", String(repeating: "g", count: 64),  // 64 but not hex
             String(repeating: "0", count: 65), "password%0A", "password%C3%A8", "tab%09tab12",
         ])
     func invalidPassphrase(pass: String) {

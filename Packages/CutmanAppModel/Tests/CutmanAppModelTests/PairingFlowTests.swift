@@ -16,9 +16,9 @@ actor ScriptedPairing: PairingService {
         self.statuses = statuses
     }
 
-    func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
+    func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure> {
         starts += 1
-        return try startResult.get()
+        return startResult
     }
 
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut {

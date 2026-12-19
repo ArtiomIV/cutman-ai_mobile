@@ -94,7 +94,7 @@ struct PairingServiceTests {
         let service = LivePairingService(key: TestKey(), device: device, makeClient: book.make)
         let clock = ContinuousClock()
         let started = clock.now
-        let sent = try await service.start(try invite(hosts: ["10.0.0.1", "10.0.0.2", "10.0.0.3"]))
+        let sent = try await service.start(try invite(hosts: ["10.0.0.1", "10.0.0.2", "10.0.0.3"])).get()
         #expect(started.duration(to: clock.now) < .seconds(1), "not one after the other")
         #expect(sent.endpoint.host == "10.0.0.2")
         #expect(book.all.map(\.pairings).reduce(0, +) == 1, "the code is sent once")
@@ -114,7 +114,7 @@ struct PairingServiceTests {
                 (answers[Int(host.split(separator: ".").last!)! - 1], .zero)
             }
             let service = LivePairingService(key: TestKey(), device: device, makeClient: book.make)
-            await #expect(throws: expected) { try await service.start(try invite(hosts: hosts)) }
+            await #expect(throws: expected) { try await service.start(try invite(hosts: hosts)).get() }
             #expect(book.all.map(\.pairings).reduce(0, +) == 0)
         }
     }
@@ -126,9 +126,9 @@ struct PairingServiceTests {
         let book = AddressBook { _, pin in (pin == newPin ? .regia : .identityMismatch, .zero) }
         let service = LivePairingService(key: TestKey(), device: device, makeClient: book.make)
         await #expect(throws: PairingFailure.identityMismatch) {
-            try await service.start(try invite(hosts: ["192.168.1.20"], pin: oldPin))
+            try await service.start(try invite(hosts: ["192.168.1.20"], pin: oldPin)).get()
         }
-        let sent = try await service.start(try invite(hosts: ["192.168.1.20"], pin: newPin))
+        let sent = try await service.start(try invite(hosts: ["192.168.1.20"], pin: newPin)).get()
         #expect(sent.endpoint.host == "192.168.1.20")
         #expect(book.all.map(\.pin) == [oldPin, newPin], "one client per (address, pin)")
         _ = try await service.status(of: sent, pin: newPin)

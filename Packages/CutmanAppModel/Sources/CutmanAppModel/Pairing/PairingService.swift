@@ -82,8 +82,10 @@ public enum PairingFailure: Error, Sendable, Equatable {
 public protocol PairingService: Sendable {
     /// Finds the regia at the QR's addresses and sends `POST /pairing` ONCE,
     /// to the first address that is a compatible regia (never repeated, never
-    /// to a second address: the code is single-use, § 10). Throws `PairingFailure`.
-    func start(_ invite: PairingInvite) async throws -> PairingRequestSent
+    /// to a second address: the code is single-use, § 10). A result, not
+    /// `throws`: awaited a few frames down (the hotspot, T16.22) the
+    /// throwing form aborted the Swift 6.2 task allocator too.
+    func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure>
     /// `GET /pairing/{id}` at the address that took the request. Throws `MobileAPIError`.
     func status(of request: PairingRequestSent, pin: String) async throws -> PairingStatusOut
 }
@@ -220,7 +222,7 @@ public actor LivePairingService: PairingService {
         return client
     }
 
-    public func start(_ invite: PairingInvite) async throws -> PairingRequestSent {
+    public func start(_ invite: PairingInvite) async -> Result<PairingRequestSent, PairingFailure> {
         var byEndpoint: [MobileEndpoint: any PairingAPI] = [:]
         for endpoint in invite.endpoints {
             byEndpoint[endpoint] = client(endpoint, pin: invite.spkiPin)
@@ -232,15 +234,15 @@ public actor LivePairingService: PairingService {
         let endpoint: MobileEndpoint
         switch found {
         case .success(let value): endpoint = value
-        case .failure(let failure): throw failure == .unreachable ? PairingFailure.noAnswer : failure
+        case .failure(let failure): return .failure(failure == .unreachable ? .noAnswer : failure)
         }
         let request = PairingRequest(
             code: invite.code, deviceName: Self.safeName(device.name), publicKey: key.publicKeyBase64,
             platform: .ios, osVersion: device.osVersion, appVersion: device.appVersion)
         // Once, to that address only: the code is single-use (§ 10).
         switch await client(endpoint, pin: invite.spkiPin).requestPairing(request) {
-        case .success(let started): return PairingRequestSent(started: started, endpoint: endpoint)
-        case .failure(let error): throw PairingFailure(error)
+        case .success(let started): return .success(PairingRequestSent(started: started, endpoint: endpoint))
+        case .failure(let error): return .failure(PairingFailure(error))
         }
     }
 
