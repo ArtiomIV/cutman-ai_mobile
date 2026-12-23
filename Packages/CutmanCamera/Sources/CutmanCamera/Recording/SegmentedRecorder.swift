@@ -66,6 +66,9 @@ public final class SegmentedRecorder: @unchecked Sendable {
 
     var isReady: Bool { current.isReady }
 
+    /// Frames the file being written could not take.
+    var dropped: Int { current.dropped }
+
     /// Bytes of the file being written.
     public var currentBytes: Int64 { current.bytes }
 

@@ -60,7 +60,13 @@ public final class MovieWriter: @unchecked Sendable {
     private(set) var firstTime: CMTime?
     private var lastTime = CMTime.zero
     private var frames = 0
-    private var dropped = 0
+    private(set) var dropped = 0
+    /// Frames the encoder was not ready for: on an iPhone it stops for a
+    /// moment when the first fragment goes to disk.
+    private var waiting: [(frame: CVPixelBuffer, time: CMTime)] = []
+    static let maxWaiting = 8
+    /// Tests stop the encoder with this: on a Mac it never pauses by itself.
+    var paused = false
 
     public init(url: URL, format: Format) throws {
         self.url = url
@@ -110,7 +116,7 @@ public final class MovieWriter: @unchecked Sendable {
 
     /// Whether the next frame would be taken. The camera cannot wait for it;
     /// tests, which run faster than the encoder, do.
-    var isReady: Bool { videoInput.isReadyForMoreMediaData }
+    var isReady: Bool { !paused && videoInput.isReadyForMoreMediaData }
 
     /// The first frame starts the movie.
     public func append(_ frame: CVPixelBuffer, at time: CMTime) throws {
@@ -119,16 +125,24 @@ public final class MovieWriter: @unchecked Sendable {
             writer.startSession(atSourceTime: time)
             firstTime = time
         }
-        guard videoInput.isReadyForMoreMediaData else {
+        waiting.append((frame, time))
+        try writeWaiting()
+        if waiting.count > Self.maxWaiting {
+            waiting.removeFirst()
             dropped += 1
-            return
         }
-        guard adaptor.append(frame, withPresentationTime: time) else {
-            try check()
-            throw MovieWriterError.failed("append")
+    }
+
+    private func writeWaiting() throws {
+        while let next = waiting.first, isReady {
+            guard adaptor.append(next.frame, withPresentationTime: next.time) else {
+                try check()
+                throw MovieWriterError.failed("append")
+            }
+            waiting.removeFirst()
+            frames += 1
+            lastTime = next.time
         }
-        frames += 1
-        lastTime = time
     }
 
     /// Sound from before the first frame is left out.
@@ -148,6 +162,14 @@ public final class MovieWriter: @unchecked Sendable {
     }
 
     public func finish() async throws -> RecordedFile {
+        // The last frames may still be waiting: two seconds at most.
+        for _ in 0..<400 where !waiting.isEmpty {
+            try check()
+            try writeWaiting()
+            if !waiting.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        dropped += waiting.count
+        waiting = []
         guard let firstTime, frames > 0 else {
             writer.cancelWriting()
             throw MovieWriterError.empty

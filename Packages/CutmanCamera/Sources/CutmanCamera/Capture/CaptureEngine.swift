@@ -454,6 +454,7 @@
             stats.renderSeconds += spent
             stats.slowestRender = max(stats.slowestRender, spent)
             record { try $0.append(self.lutInVideo ? shown : original, at: time) }
+            stats.fileDropped = recorder?.dropped ?? 0
             show(shown, at: time)
             let whole = CACurrentMediaTime() - started
             stats.frameSeconds += whole

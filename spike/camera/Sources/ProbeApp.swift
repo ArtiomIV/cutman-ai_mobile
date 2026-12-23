@@ -115,6 +115,10 @@ final class Probe {
     func start() async {
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
+        // Movies of earlier measures, killed ones included: gigabytes nobody
+        // needs any more (the ones to look at were copied to the Mac).
+        for file in (try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil)) ?? []
+        where file.pathExtension == "mov" { try? FileManager.default.removeItem(at: file) }
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             line = "Fotocamera non permessa"
             return

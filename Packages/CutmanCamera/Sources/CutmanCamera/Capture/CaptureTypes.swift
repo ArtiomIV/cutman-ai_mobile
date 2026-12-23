@@ -14,6 +14,8 @@ public struct CaptureStats: Codable, Sendable, Equatable {
     public var lateFrames = 0
     /// The same ones by the reason iOS gives.
     public var lateReasons: [String: Int] = [:]
+    /// Reached the app, but the file being written could not take them.
+    public var fileDropped = 0
     /// Frames the LUT failed on: they went on without it.
     public var renderErrors = 0
     public var renderSeconds = 0.0

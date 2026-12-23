@@ -148,6 +148,29 @@ private func temporary() -> URL {
         #expect(Swift.abs(files.map(\.seconds).reduce(0, +) - 10) < 0.001)
     }
 
+    /// The encoder pauses now and then: the frames of a short pause wait for
+    /// it, those that still wait at the stop are written, and only a long
+    /// pause loses some (the oldest).
+    @Test(arguments: [(pause: 5, lost: 0), (pause: 8, lost: 0), (pause: 11, lost: 3)])
+    func aPauseOfTheEncoder(pause: Int, lost: Int) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try MovieWriter(url: url, format: .init(width: 640, height: 360, fps: 30, rotation: 0))
+        let buffer = try frame(SIMD3(0.5, 0.4, 0.3))
+        for i in 0..<20 {
+            try await waitUntil { writer.isReady }
+            try writer.append(buffer, at: CMTime(value: CMTimeValue(i), timescale: 30))
+        }
+        writer.paused = true
+        for i in 20..<20 + pause { try writer.append(buffer, at: CMTime(value: CMTimeValue(i), timescale: 30)) }
+        #expect(writer.dropped == lost)
+        writer.paused = false
+        let file = try await writer.finish()
+        #expect(file.frames == 20 + pause - lost)
+        #expect(file.dropped == lost)
+        #expect(Swift.abs(file.seconds - Double(20 + pause) / 30) < 0.001)
+    }
+
     /// At the encoder's pace: this is not a speed test.
     private func write(_ writer: MovieWriter, frames: Int) async throws {
         let buffer = try frame(SIMD3(0.5, 0.4, 0.3))
