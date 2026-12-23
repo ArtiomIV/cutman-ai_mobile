@@ -9,13 +9,18 @@ public final class SegmentedRecorder: @unchecked Sendable {
     // @unchecked: see above, one queue owns it.
     public static let maxFileBytes: Int64 = 19 * 1000 * 1000 * 1000
 
+    public struct Outcome: Sendable {
+        public let url: URL
+        public let result: Result<RecordedFile, any Error>
+    }
+
     private let limit: Int64
     private let checkEvery: Int
     private let makeWriter: (_ index: Int) throws -> MovieWriter
     private var current: MovieWriter
     /// The file before, open until its last sound has arrived.
     private var previous: (writer: MovieWriter, framesSince: Int)?
-    private var closing: [Task<RecordedFile, any Error>] = []
+    private var closing: [Task<Outcome, Never>] = []
     private var index = 0
     private var count = 0
 
@@ -66,12 +71,11 @@ public final class SegmentedRecorder: @unchecked Sendable {
 
     /// Closes everything. One result per file, in order: a file that failed
     /// does not hide the others.
-    public func finish() async -> [Result<RecordedFile, any Error>] {
+    public func finish() async -> [Outcome] {
         closePrevious()
-        let last = current
-        closing.append(Task { try await last.finish() })
-        var files: [Result<RecordedFile, any Error>] = []
-        for task in closing { files.append(await task.result) }
+        close(current)
+        var files: [Outcome] = []
+        for task in closing { files.append(await task.value) }
         closing = []
         return files
     }
@@ -79,6 +83,17 @@ public final class SegmentedRecorder: @unchecked Sendable {
     private func closePrevious() {
         guard let writer = previous?.writer else { return }
         previous = nil
-        closing.append(Task { try await writer.finish() })
+        close(writer)
+    }
+
+    private func close(_ writer: MovieWriter) {
+        closing.append(
+            Task {
+                do {
+                    return Outcome(url: writer.url, result: .success(try await writer.finish()))
+                } catch {
+                    return Outcome(url: writer.url, result: .failure(error))
+                }
+            })
     }
 }

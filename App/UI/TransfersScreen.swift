@@ -27,12 +27,17 @@ struct TransfersScreen: View {
                 .confirmationDialog(
                     model.pendingRemoval?.text ?? "", isPresented: removalAsked(for: row.id), titleVisibility: .visible
                 ) {
-                    Button("Togli", role: .destructive) {
-                        Task { await model.confirmRemoval(row.id) }
+                    // Read now: the dialog clears `pendingRemoval` as it closes.
+                    let deletes = model.pendingRemoval?.deletesVideo ?? false
+                    Button(deletes ? "Elimina il video" : "Togli", role: .destructive) {
+                        Task { await model.confirmRemoval(row.id, deletesVideo: deletes) }
                     }
                     Button("Annulla", role: .cancel) {}
                 } message: {
-                    Text("In regia l'invio a metà viene annullato. Il video resta in galleria.")
+                    Text(
+                        model.pendingRemoval?.deletesVideo ?? false
+                            ? "Non si può tornare indietro. Per tenerlo, permetti all'app di salvare in galleria e riprova."
+                            : "In regia l'invio a metà viene annullato. Il video resta in galleria.")
                 }
             }
         }

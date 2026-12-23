@@ -29,13 +29,14 @@ enum LiveComposition {
             name: UIDevice.current.name, osVersion: UIDevice.current.systemVersion, appVersion: appVersion)
         var deps = AppDependencies.live(
             secrets: secrets, store: TransferStore(modelContainer: container), staging: staging,
-            videos: PhotoVideoSource(), preferences: AppPreferences(store: UserDefaultsStore()), device: device,
+            videos: PhotoVideoSource(camera: CameraArchive.live), preferences: AppPreferences(store: UserDefaultsStore()), device: device,
             makeTransport: { endpoint, pin in
                 // Parts go on while the app is suspended or killed (T16.13).
                 LiveBackgroundSession.shared.transport(endpoint: endpoint, pin: pin)
             })
         deps.hotspot = LiveHotspotJoining()
         deps.pasteboard = LivePasswordPasteboard()
+        if let camera = CameraArchive.live { deps.camera = camera }
         return (deps, warning)
     }
 

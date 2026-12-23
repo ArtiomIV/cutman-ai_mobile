@@ -55,6 +55,17 @@ struct RootView: View {
             }
         }
         .task {
+            // A recording cut by a crash is a normal video before the queue
+            // looks for what to send.
+            if isLive, let camera = CameraArchive.live {
+                let recovered = await camera.store.recover()
+                await model.start(loop: true)
+                if let last = recovered.last {
+                    model.toast.show("Registrazione recuperata dopo un'interruzione: \(last.originalName)", .done)
+                }
+                await camera.finishCopies()
+                return
+            }
             await model.start(loop: isLive)
         }
     }

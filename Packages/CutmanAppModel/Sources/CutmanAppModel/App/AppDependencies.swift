@@ -34,6 +34,8 @@ public struct AppDependencies: Sendable {
     public var hotspot: any HotspotJoining
     /// «Copia password» for the hotspot.
     public var pasteboard: any PasswordPasteboard
+    /// What the camera recorded (T16.18); nothing by default.
+    public var camera: any CameraRecordings = NoCameraRecordings()
 
     public init(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,

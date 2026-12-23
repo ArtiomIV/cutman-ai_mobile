@@ -1,4 +1,6 @@
+import AVFoundation
 import CutmanAppModel
+import CutmanCamera
 import Photos
 import PhotosUI
 import SwiftUI
@@ -137,7 +139,23 @@ struct Thumbnail: View {
 
 @MainActor
 enum ThumbnailLoader {
-    static func image(for localIdentifier: String, side: CGFloat) async -> UIImage? {
+    /// The first frame of a camera recording, upright.
+    private static func frame(of file: URL, side: CGFloat) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: side, height: side)
+        guard let image = try? await generator.image(at: .zero).image else { return nil }
+        return UIImage(cgImage: image)
+    }
+
+    static func image(for assetID: String, side: CGFloat) async -> UIImage? {
+        var localIdentifier = assetID
+        if let id = StoredRecording.id(assetID: assetID) {
+            guard let camera = CameraArchive.live else { return nil }
+            if camera.store.hasMovie(id) { return await frame(of: camera.store.movieURL(id), side: side) }
+            guard let copy = camera.copyInGallery(id) else { return nil }
+            localIdentifier = copy
+        }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else { return nil }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject

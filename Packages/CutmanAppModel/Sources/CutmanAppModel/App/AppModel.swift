@@ -27,6 +27,8 @@ public struct LoopTiming: Sendable {
 public struct RemovalQuestion: Sendable, Hashable, Identifiable {
     public let id: UUID
     public let text: String
+    /// Saying yes also deletes the only copy of a camera recording.
+    public var deletesVideo = false
 }
 
 /// Everything the four screens show and do. The views only read it and call
@@ -179,6 +181,7 @@ public final class AppModel {
         if let record {
             await openRuntime(record)
         }
+        await queueCameraRecordings()
         await refresh()
         // PROTOCOL.md § 11.5: an unpairing still to tell the regia, at every launch.
         await retryUnpairings(force: true)
@@ -309,6 +312,7 @@ public final class AppModel {
     /// - Returns: how many were queued.
     @discardableResult
     public func catchUpRecordings() async -> Int {
+        await queueCameraRecordings()
         guard let since = autoSendSince, deps.videos.access() == .full else { return 0 }
         // The store read ONCE per catch-up (not once per recording).
         var present = await recordingsInTheStore()
@@ -320,6 +324,24 @@ public final class AppModel {
                 queued += 1
                 present.insert(new.recordingID)
             }
+        }
+        if queued > 0 { await reloadItems() }
+        return queued
+    }
+
+    /// Queues what the camera recorded, paired or not and whatever
+    /// «Invio automatico» says (that one is about the gallery). Called when a
+    /// recording is closed and at every wake: one left behind by a crash or
+    /// by a failed save is found again.
+    @discardableResult
+    public func queueCameraRecordings() async -> Int {
+        let ready = deps.camera.toSend()
+        guard !ready.isEmpty else { return 0 }
+        var present = await recordingsInTheStore()
+        var queued = 0
+        for new in ready where await autoEnqueue(new, present: present) {
+            queued += 1
+            present.insert(new.recordingID)
         }
         if queued > 0 { await reloadItems() }
         return queued
@@ -474,6 +496,9 @@ public final class AppModel {
     public func reloadItems() async {
         let all = (try? await deps.store.items()) ?? []
         items = all.filter { $0.state != .cancelled }.sorted { $0.createdAt > $1.createdAt }
+        for item in all where item.state == .delivered && CameraRecordingID.isCamera(item.recordingID) {
+            deps.camera.delivered(recordingID: item.recordingID)
+        }
     }
 
     /// `GET /me`: the connection status; it is also what makes the phone
@@ -805,6 +830,11 @@ public final class AppModel {
             do {
                 _ = try await offline.cancel(item.id)
                 try await deps.store.remove(item.id)
+                if CameraRecordingID.isCamera(item.recordingID) {
+                    // To the gallery if possible; if not, the file stays.
+                    _ = await deps.camera.secure(recordingID: item.recordingID)
+                    deps.camera.removed(recordingID: item.recordingID, deletingVideo: false)
+                }
             } catch {
                 videosLeft += 1
             }
@@ -1237,6 +1267,18 @@ public final class AppModel {
     /// regia asks first; any other goes at once.
     public func requestRemove(_ id: UUID) async {
         guard let item = items.first(where: { $0.id == id }), !busy.contains(id) else { return }
+        // The regia has a delivered one: nothing can be lost.
+        if item.state != .delivered, CameraRecordingID.isCamera(item.recordingID) {
+            busy.insert(id)
+            let safe = await deps.camera.secure(recordingID: item.recordingID)
+            busy.remove(id)
+            if !safe {
+                pendingRemoval = RemovalQuestion(
+                    id: id, text: "Questo video è solo qui: non è in galleria né in regia. Eliminarlo per sempre?",
+                    deletesVideo: true)
+                return
+            }
+        }
         if item.uploadID != nil && !item.state.isFinal {
             pendingRemoval = RemovalQuestion(
                 id: id, text: "Il video è a metà invio (\(ItalianFormat.percent(item.progress))). Toglierlo?")
@@ -1247,12 +1289,13 @@ public final class AppModel {
 
     /// «Togli» confirmed in the question (the id is the question's: the
     /// dialog may already have cleared `pendingRemoval` when this runs).
-    public func confirmRemoval(_ id: UUID) async {
+    /// `deletesVideo`: the question's, for the same reason.
+    public func confirmRemoval(_ id: UUID, deletesVideo: Bool = false) async {
         if pendingRemoval?.id == id { pendingRemoval = nil }
-        await perform(.remove, on: id)
+        await perform(.remove, on: id, deletesVideo: deletesVideo)
     }
 
-    public func perform(_ action: TransferAction, on id: UUID) async {
+    public func perform(_ action: TransferAction, on id: UUID, deletesVideo: Bool = false) async {
         guard !busy.contains(id), let item = items.first(where: { $0.id == id }) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
@@ -1296,6 +1339,13 @@ public final class AppModel {
                         PendingCancel(uploadID: uploadID, registration: record.sessionTokenKey, since: deps.now()))
                 }
                 try await deps.store.remove(id)
+                if CameraRecordingID.isCamera(item.recordingID) {
+                    deps.camera.removed(recordingID: item.recordingID, deletingVideo: deletesVideo)
+                }
+                if deletesVideo {
+                    toast.show("Video eliminato.", .done)
+                    break
+                }
                 switch regia {
                 case .alreadyDelivered:
                     toast.show("Era già arrivato in regia: tolto solo dalla lista.", .done)

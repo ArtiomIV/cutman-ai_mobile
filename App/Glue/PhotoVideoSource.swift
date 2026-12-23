@@ -1,15 +1,23 @@
 import CutmanAppModel
+import CutmanCamera
 import CutmanLibrary
 import CutmanTransfer
 import Foundation
 
 /// The library as `AppModel` sees it, over PhotoKit (CutmanLibrary). Read
-/// only: the app never writes to nor deletes from the gallery (rule 7).
+/// only. A video that is the copy of a camera recording is that recording:
+/// never sent by itself, and picked by hand it is `cam1-…`, not a new video.
 struct PhotoVideoSource: VideoSource {
     let library: VideoLibrary
+    let camera: CameraArchive?
 
-    init(library: VideoLibrary = VideoLibrary()) {
+    init(library: VideoLibrary = VideoLibrary(), camera: CameraArchive? = nil) {
         self.library = library
+        self.camera = camera
+    }
+
+    private func isCameraCopy(_ localIdentifier: String) -> Bool {
+        camera?.store.recording(copiedAs: localIdentifier) != nil
     }
 
     func access() -> LibraryAccess {
@@ -30,10 +38,14 @@ struct PhotoVideoSource: VideoSource {
     }
 
     func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer? {
-        library.video(localIdentifier: id).map { NewTransfer($0, automatic: automatic) }
+        if let camera, let recording = camera.store.recording(copiedAs: id) {
+            return camera.transfer(recording)
+        }
+        return library.video(localIdentifier: id).map { NewTransfer($0, automatic: automatic) }
     }
 
     func chunkSource(for item: TransferItem) -> (any ChunkSource)? {
+        if StoredRecording.id(assetID: item.assetID) != nil { return camera?.chunkSource(assetID: item.assetID) }
         guard library.video(localIdentifier: item.assetID) != nil else { return nil }
         return PhotoChunkSource(localIdentifier: item.assetID, library: library)
     }
@@ -41,7 +53,7 @@ struct PhotoVideoSource: VideoSource {
     func recordings(since: Date) -> [NewTransfer] {
         let cutoff = AutoSendCutoff(enabledAt: since)
         return library.videos(createdSince: since)
-            .filter { cutoff.allowsAutomaticSend(creationDate: $0.creationDate) }
+            .filter { cutoff.allowsAutomaticSend(creationDate: $0.creationDate) && !isCameraCopy($0.localIdentifier) }
             .map { NewTransfer($0, automatic: true) }
     }
 
@@ -50,7 +62,7 @@ struct PhotoVideoSource: VideoSource {
         let videos = watcher.videos()
         return AsyncStream { continuation in
             let task = Task {
-                for await video in videos {
+                for await video in videos where !isCameraCopy(video.localIdentifier) {
                     continuation.yield(NewTransfer(video, automatic: true))
                 }
                 continuation.finish()

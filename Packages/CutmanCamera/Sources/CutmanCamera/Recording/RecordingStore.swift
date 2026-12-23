@@ -1,0 +1,241 @@
+import AVFoundation
+import Foundation
+
+/// One recording of the camera, as kept next to its file.
+public struct StoredRecording: Codable, Sendable, Equatable, Identifiable {
+    public enum State: String, Codable, Sendable {
+        /// Being written, or left like this by a crash.
+        case recording
+        case finished
+        /// Nothing in it can be played. Kept: it is not ours to delete.
+        case broken
+    }
+
+    public enum GalleryCopy: Codable, Sendable, Equatable {
+        case off
+        case wanted
+        /// The copy's PhotoKit identifier. Written BEFORE the copy is
+        /// confirmed, so that «Invio automatico» never sees a stranger.
+        case started(localIdentifier: String)
+        case saved(localIdentifier: String)
+        case failed
+    }
+
+    public let id: UUID
+    public let originalName: String
+    public let startedAt: Date
+    public var state: State
+    public var gallery: GalleryCopy
+    /// The regia confirmed it (its SHA-256).
+    public var delivered = false
+
+    /// The queue's reference to this recording.
+    public var assetID: String { Self.assetPrefix + id.uuidString }
+    /// What the regia sees: its own prefix, never one of the gallery's.
+    public var recordingID: String { "cam1-" + id.uuidString }
+
+    static let assetPrefix = "cam:"
+
+    public static func id(assetID: String) -> UUID? {
+        assetID.hasPrefix(assetPrefix) ? UUID(uuidString: String(assetID.dropFirst(assetPrefix.count))) : nil
+    }
+
+    public static func id(recordingID: String) -> UUID? {
+        recordingID.hasPrefix("cam1-") ? UUID(uuidString: String(recordingID.dropFirst(5))) : nil
+    }
+
+    var copyIdentifier: String? {
+        switch gallery {
+        case .started(let id), .saved(let id): id
+        case .off, .wanted, .failed: nil
+        }
+    }
+}
+
+public enum RecordingStoreError: Error, Sendable, Equatable {
+    case notFound
+}
+
+/// The recordings on disk: `<id>.mov` and `<id>.json`. The files are the
+/// truth: there is no database. The small `.json` stays after the movie is
+/// gone, because the gallery copy must be recognised for ever.
+public final class RecordingStore: @unchecked Sendable {
+    // @unchecked: `items` and `active` are touched only under `lock`.
+    public let root: URL
+    private let lock = NSLock()
+    private var items: [UUID: StoredRecording] = [:]
+    /// Being written by this process.
+    private var active: Set<UUID> = []
+
+    public init(root: URL) throws {
+        self.root = root
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // Big, and already on their way elsewhere: never in the iCloud backup.
+        var folder = root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+        for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        where file.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: file),
+                let item = try? JSONDecoder().decode(StoredRecording.self, from: data)
+            else { continue }
+            items[item.id] = item
+        }
+    }
+
+    public func movieURL(_ id: UUID) -> URL {
+        root.appendingPathComponent("\(id.uuidString).mov")
+    }
+
+    public func hasMovie(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: movieURL(id).path)
+    }
+
+    public var all: [StoredRecording] {
+        lock.withLock { items.values.sorted { $0.startedAt < $1.startedAt } }
+    }
+
+    public func recording(_ id: UUID) -> StoredRecording? {
+        lock.withLock { items[id] }
+    }
+
+    /// The recording a gallery video is the copy of.
+    public func recording(copiedAs localIdentifier: String) -> StoredRecording? {
+        lock.withLock { items.values.first { $0.copyIdentifier == localIdentifier } }
+    }
+
+    // MARK: - A recording's life
+
+    /// Written before the first frame: a crash leaves a trace to recover.
+    public func begin(at date: Date, galleryCopy: Bool, timeZone: TimeZone = .current) throws -> StoredRecording {
+        let item = StoredRecording(
+            id: UUID(), originalName: Self.name(date, timeZone: timeZone), startedAt: date, state: .recording,
+            gallery: galleryCopy ? .wanted : .off)
+        try lock.withLock {
+            try write(item)
+            active.insert(item.id)
+        }
+        return item
+    }
+
+    public func finish(_ id: UUID) throws {
+        try change(id) { $0.state = .finished }
+        lock.withLock { _ = active.remove(id) }
+    }
+
+    /// Not one frame was written: no trace is kept.
+    public func discardEmpty(_ id: UUID) {
+        lock.withLock {
+            active.remove(id)
+            items[id] = nil
+            try? FileManager.default.removeItem(at: movieURL(id))
+            try? FileManager.default.removeItem(at: sidecar(id))
+        }
+    }
+
+    /// At launch: what a crash left half-written becomes a normal recording,
+    /// if it plays.
+    /// - Returns: the recovered ones, to say so.
+    public func recover(
+        isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable
+    ) async -> [StoredRecording] {
+        let left = lock.withLock { items.values.filter { $0.state == .recording && !active.contains($0.id) } }
+        var recovered: [StoredRecording] = []
+        for item in left.sorted(by: { $0.startedAt < $1.startedAt }) {
+            let url = movieURL(item.id)
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64 ?? 0
+            guard size > 0 else {
+                discardEmpty(item.id)
+                continue
+            }
+            let playable = await isPlayable(url)
+            guard let changed = try? change(item.id, { $0.state = playable ? .finished : .broken }) else { continue }
+            if playable { recovered.append(changed) }
+        }
+        return recovered
+    }
+
+    public static let isPlayable: @Sendable (URL) async -> Bool = { url in
+        guard let duration = try? await AVURLAsset(url: url).load(.duration) else { return false }
+        return duration.isNumeric && duration.seconds > 0
+    }
+
+    public func setGallery(_ id: UUID, _ copy: StoredRecording.GalleryCopy) throws {
+        try change(id) { $0.gallery = copy }
+    }
+
+    // MARK: - Freeing the phone
+
+    /// The regia has it. The movie goes, unless it is the only copy the
+    /// operator asked for (a gallery copy still missing).
+    public func markDelivered(_ id: UUID) throws {
+        try change(id) { $0.delivered = true }
+        freeIfSafe(id)
+    }
+
+    /// Deletes the movie when the regia has it and the gallery copy, if
+    /// wanted, is there. Called again after a late gallery copy.
+    @discardableResult
+    public func freeIfSafe(_ id: UUID) -> Bool {
+        lock.withLock {
+            guard let item = items[id], item.delivered, item.state == .finished else { return false }
+            switch item.gallery {
+            case .off, .saved: break
+            case .wanted, .started, .failed: return false
+            }
+            return removeMovie(id)
+        }
+    }
+
+    /// Taken off the queue: the movie goes only if the gallery has it.
+    @discardableResult
+    public func freeIfInGallery(_ id: UUID) -> Bool {
+        lock.withLock {
+            guard case .saved = items[id]?.gallery else { return false }
+            return removeMovie(id)
+        }
+    }
+
+    /// Only after the operator said yes to losing it.
+    public func deleteMovie(_ id: UUID) {
+        lock.withLock { _ = removeMovie(id) }
+    }
+
+    // MARK: -
+
+    /// `CUT_20261223_213005.MOV`, in local time.
+    static func name(_ date: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return String(
+            format: "CUT_%04d%02d%02d_%02d%02d%02d.MOV", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0,
+            c.minute ?? 0, c.second ?? 0)
+    }
+
+    private func sidecar(_ id: UUID) -> URL {
+        root.appendingPathComponent("\(id.uuidString).json")
+    }
+
+    /// Under `lock`.
+    private func write(_ item: StoredRecording) throws {
+        try JSONEncoder().encode(item).write(to: sidecar(item.id), options: .atomic)
+        items[item.id] = item
+    }
+
+    /// Under `lock`.
+    private func removeMovie(_ id: UUID) -> Bool {
+        (try? FileManager.default.removeItem(at: movieURL(id))) != nil
+    }
+
+    @discardableResult
+    private func change(_ id: UUID, _ edit: (inout StoredRecording) -> Void) throws -> StoredRecording {
+        try lock.withLock {
+            guard var item = items[id] else { throw RecordingStoreError.notFound }
+            edit(&item)
+            try write(item)
+            return item
+        }
+    }
+}

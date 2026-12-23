@@ -26,6 +26,8 @@ packages:
     path: Packages/CutmanTransfer
   CutmanLibrary:
     path: Packages/CutmanLibrary
+  CutmanCamera:
+    path: Packages/CutmanCamera
   CutmanAppModel:
     path: Packages/CutmanAppModel
 
@@ -41,6 +43,7 @@ targets:
       - package: CutmanProtocol
       - package: CutmanTransfer
       - package: CutmanLibrary
+      - package: CutmanCamera
       - package: CutmanAppModel
     settings:
       base:
@@ -70,7 +73,8 @@ targets:
           CutManAI usa la fotocamera per inquadrare il codice QR della regia e, più avanti,
           per registrare i video.
         NSPhotoLibraryUsageDescription: >-
-          CutManAI accede alla galleria per scegliere i video da inviare alla regia.
+          CutManAI accede alla galleria per scegliere i video da inviare alla regia e per salvarci
+          una copia di quelli che registri qui.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # T16.13: background refresh (Info.plist keys, no capability: the

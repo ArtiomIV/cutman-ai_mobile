@@ -141,7 +141,7 @@ private func temporary() -> URL {
             try await waitUntil { recorder.isReady }
             try recorder.append(buffer, at: CMTime(value: CMTimeValue(i), timescale: 30))
         }
-        let files = try await recorder.finish().map { try $0.get() }
+        let files = try await recorder.finish().map { try $0.result.get() }
         #expect(files.count >= 2)
         #expect(files.map(\.frames).reduce(0, +) == 300)
         #expect(files.map(\.dropped).reduce(0, +) == 0)

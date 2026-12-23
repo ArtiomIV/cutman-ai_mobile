@@ -1,0 +1,501 @@
+#if os(iOS)
+    import AVFoundation
+    import Foundation
+
+    public enum CaptureError: Error, Sendable, Equatable {
+        case noLens(String)
+        case notSupported
+        case cannotConfigure(String)
+        case alreadyRecording
+    }
+
+    /// What the pipeline has done since the last `resetStats`.
+    public struct CaptureStats: Codable, Sendable, Equatable {
+        public var frames = 0
+        /// Lost before reaching the app (it was late).
+        public var lateFrames = 0
+        /// Lost because the LUT failed on them.
+        public var renderErrors = 0
+        public var renderSeconds = 0.0
+        public var slowestRender = 0.0
+
+        public init() {}
+    }
+
+    public struct ActiveCapture: Codable, Sendable, Equatable {
+        public var lensID: String
+        public var fps: Int
+        public var resolution: VideoResolution
+        /// What iOS really turned on.
+        public var stabilization: StabilizationMode
+        public var hasAudio: Bool
+    }
+
+    public enum CaptureEvent: Sendable, Equatable {
+        case interrupted(InterruptionCause)
+        case interruptionEnded
+        case pressure(HeatLevel)
+        /// A file of the running recording failed: the recording must stop.
+        case recordingFailed(String)
+        case sessionFailed(String)
+    }
+
+    public enum HeatLevel: String, Codable, Sendable {
+        case normal, serious, critical, shutdown
+    }
+
+    /// The camera itself: session, LUT, screen, file.
+    ///
+    /// Two queues. `control` owns the session and the device; `frames` owns
+    /// the recorder, the statistics and everything per frame. Neither ever
+    /// waits for the other from inside a frame.
+    public final class CaptureEngine: NSObject, @unchecked Sendable {
+        // @unchecked: every stored property belongs to one of the two queues,
+        // as written next to it.
+        public let session = AVCaptureSession()
+        public let events: AsyncStream<CaptureEvent>
+
+        private let send: AsyncStream<CaptureEvent>.Continuation
+        private let control = DispatchQueue(label: "cutman.camera.control")
+        private let frames = DispatchQueue(label: "cutman.camera.frames", qos: .userInteractive)
+        private let catalog = LensCatalog()
+        private let lut: LUTRenderer
+        private let videoOutput = AVCaptureVideoDataOutput()
+        private let audioOutput = AVCaptureAudioDataOutput()
+
+        // control
+        private var videoInput: AVCaptureDeviceInput?
+        private var audioInput: AVCaptureDeviceInput?
+        private var active: ActiveCapture?
+        private var servo: ExposureServo?
+        private var servoTimer: (any DispatchSourceTimer)?
+        private var pressure: NSKeyValueObservation?
+        private var outputsAdded = false
+
+        // frames
+        private var recorder: SegmentedRecorder?
+        private var screen: AVSampleBufferVideoRenderer?
+        private var lutInVideo = true
+        private var stats = CaptureStats()
+        private var failureSent = false
+
+        public override init() {
+            fatalError("use make()")
+        }
+
+        private init(lut: LUTRenderer) {
+            self.lut = lut
+            (events, send) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
+            super.init()
+            observe()
+        }
+
+        public static func make() throws -> CaptureEngine {
+            CaptureEngine(lut: try LUTRenderer())
+        }
+
+        public var capabilities: CameraCapabilities { catalog.capabilities }
+
+        // MARK: - Session
+
+        /// Applies lens, format, rate, stabilization and the manual values.
+        /// The rate must be one the lens has (`CameraCapabilities.resolve`).
+        public func configure(
+            lens id: String, settings: CameraSettings, fps: Int, audio: Bool
+        ) async throws -> ActiveCapture {
+            try await onControl { engine in
+                try engine.configureNow(lens: id, settings: settings, fps: fps, audio: audio)
+            }
+        }
+
+        public func start() async {
+            _ = try? await onControl { engine in
+                if !engine.session.isRunning { engine.session.startRunning() }
+            }
+        }
+
+        public func stop() async {
+            _ = try? await onControl { engine in
+                engine.servoTimer?.cancel()
+                engine.servoTimer = nil
+                if engine.session.isRunning { engine.session.stopRunning() }
+            }
+        }
+
+        private func onControl<T: Sendable>(_ work: @escaping @Sendable (CaptureEngine) throws -> T) async throws -> T {
+            try await withCheckedThrowingContinuation { continuation in
+                control.async { continuation.resume(with: Result { try work(self) }) }
+            }
+        }
+
+        private func configureNow(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) throws
+            -> ActiveCapture
+        {
+            guard let entry = catalog.entry(id) else { throw CaptureError.noLens(id) }
+            guard
+                let index = entry.lens.formats.firstIndex(where: {
+                    $0.resolution == settings.resolution && $0.supports(fps: fps)
+                })
+            else { throw CaptureError.notSupported }
+            let capability = entry.lens.formats[index]
+            let fitted = settings.fitted(to: capability, fps: fps)
+            let device = entry.device
+
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
+            session.sessionPreset = .inputPriority
+            session.automaticallyConfiguresCaptureDeviceForWideColor = false
+            if videoInput?.device.uniqueID != device.uniqueID {
+                let input = try AVCaptureDeviceInput(device: device)
+                let old = videoInput
+                if let old { session.removeInput(old) }
+                guard session.canAddInput(input) else {
+                    if let old { session.addInput(old) }
+                    throw CaptureError.cannotConfigure("video input")
+                }
+                session.addInput(input)
+                videoInput = input
+                watchPressure(of: device)
+            }
+            try configureAudio(audio)
+            try addOutputs()
+
+            do {
+                try device.lockForConfiguration()
+            } catch {
+                throw CaptureError.cannotConfigure("lock")
+            }
+            device.activeFormat = entry.formats[index]
+            // 1/30 exactly may fall a hair outside «...30.00003»: the range's own end then.
+            let duration = Self.frameDuration(fps: fps, in: entry.formats[index])
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.activeColorSpace = .sRGB
+            if entry.formats[index].isVideoHDRSupported {
+                device.automaticallyAdjustsVideoHDREnabled = false
+                device.isVideoHDREnabled = false
+            }
+            device.videoZoomFactor = min(
+                max(entry.deviceZoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+            applyFocusAndWhite(fitted, to: device)
+            device.unlockForConfiguration()
+
+            if let connection = videoOutput.connection(with: .video), connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = fitted.stabilization.av
+            }
+            applyExposure(ExposureServo(settings: settings, format: capability, fps: fps), to: device)
+            let result = ActiveCapture(
+                lensID: id, fps: fps, resolution: settings.resolution, stabilization: fitted.stabilization,
+                hasAudio: audioInput != nil)
+            active = result
+            return result
+        }
+
+        /// What iOS turned on, once the session runs.
+        public func activeStabilization() async -> StabilizationMode {
+            (try? await onControl { engine in
+                engine.videoOutput.connection(with: .video).map { StabilizationMode($0.activeVideoStabilizationMode) }
+                    ?? .off
+            }) ?? .off
+        }
+
+        /// ISO, shutter in seconds and distance from the metered target (EV).
+        public func exposure() async -> (iso: Float, shutter: Double, offset: Float)? {
+            let read = try? await onControl { engine -> [Double]? in
+                guard let device = engine.videoInput?.device else { return nil }
+                return [Double(device.iso), device.exposureDuration.seconds, Double(device.exposureTargetOffset)]
+            }
+            guard let values = read ?? nil else { return nil }
+            return (Float(values[0]), values[1], Float(values[2]))
+        }
+
+        private static func frameDuration(fps: Int, in format: AVCaptureDevice.Format) -> CMTime {
+            let exact = CMTime(value: 1, timescale: CMTimeScale(fps))
+            let ranges = format.videoSupportedFrameRateRanges
+            if ranges.contains(where: { $0.minFrameDuration <= exact && exact <= $0.maxFrameDuration }) { return exact }
+            return ranges.map(\.minFrameDuration).min { abs($0.seconds - exact.seconds) < abs($1.seconds - exact.seconds) }
+                ?? exact
+        }
+
+        private func configureAudio(_ wanted: Bool) throws {
+            if !wanted {
+                if let audioInput { session.removeInput(audioInput) }
+                audioInput = nil
+                return
+            }
+            guard audioInput == nil, let microphone = AVCaptureDevice.default(for: .audio),
+                let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input)
+            else { return }
+            session.addInput(input)
+            audioInput = input
+        }
+
+        private func addOutputs() throws {
+            guard !outputsAdded else { return }
+            videoOutput.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            ]
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.setSampleBufferDelegate(self, queue: frames)
+            audioOutput.setSampleBufferDelegate(self, queue: frames)
+            guard session.canAddOutput(videoOutput) else { throw CaptureError.cannotConfigure("video output") }
+            session.addOutput(videoOutput)
+            if session.canAddOutput(audioOutput) { session.addOutput(audioOutput) }
+            outputsAdded = true
+        }
+
+        // MARK: - Focus, exposure, white
+
+        /// The device must be locked.
+        private func applyFocusAndWhite(_ settings: CameraSettings, to device: AVCaptureDevice) {
+            switch settings.focus {
+            case .fixed(let position) where device.isLockingFocusWithCustomLensPositionSupported:
+                device.setFocusModeLocked(lensPosition: position)
+            default:
+                if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            }
+            switch settings.whiteBalance {
+            case .fixed(let white) where device.isLockingWhiteBalanceWithCustomDeviceGainsSupported:
+                let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                    temperature: Float(white.kelvin), tint: Float(white.tint))
+                var gains = device.deviceWhiteBalanceGains(for: values)
+                // Out of range is an exception, not an error.
+                let top = device.maxWhiteBalanceGain
+                gains.redGain = gains.redGain.clamped(to: 1...top)
+                gains.greenGain = gains.greenGain.clamped(to: 1...top)
+                gains.blueGain = gains.blueGain.clamped(to: 1...top)
+                device.setWhiteBalanceModeLocked(with: gains)
+            default:
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+            }
+        }
+
+        private func applyExposure(_ servo: ExposureServo?, to device: AVCaptureDevice) {
+            self.servo = servo
+            servoTimer?.cancel()
+            servoTimer = nil
+            guard servo != nil, device.isExposureModeSupported(.custom) else {
+                guard device.isExposureModeSupported(.continuousAutoExposure), (try? device.lockForConfiguration()) != nil
+                else { return }
+                device.exposureMode = .continuousAutoExposure
+                device.unlockForConfiguration()
+                return
+            }
+            let timer = DispatchSource.makeTimerSource(queue: control)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(100))
+            timer.setEventHandler { [weak self] in self?.exposureStep() }
+            servoTimer = timer
+            timer.resume()
+        }
+
+        private func exposureStep() {
+            guard let servo, let device = videoInput?.device, session.isRunning else { return }
+            let now = device.exposureDuration.seconds
+            guard now > 0, device.iso > 0 else { return }
+            let next = servo.step(iso: device.iso, shutter: now, offset: device.exposureTargetOffset)
+            guard let target = next ?? (device.exposureMode == .custom ? nil : (iso: device.iso, shutter: now)),
+                (try? device.lockForConfiguration()) != nil
+            else { return }
+            // The format's own limits: a hair outside is an exception.
+            let format = device.activeFormat
+            let duration = CMTime(seconds: target.shutter, preferredTimescale: 1_000_000_000)
+            device.setExposureModeCustom(
+                duration: min(max(duration, format.minExposureDuration), format.maxExposureDuration),
+                iso: target.iso.clamped(to: format.minISO...format.maxISO), completionHandler: nil)
+            device.unlockForConfiguration()
+        }
+
+        // MARK: - Screen and LUT
+
+        /// The layer's renderer: it gets the same frames as the file.
+        public func show(on renderer: AVSampleBufferVideoRenderer?) {
+            let box = Unchecked(renderer)
+            frames.async { self.screen = box.value }
+        }
+
+        public func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
+            try lut.setLUT(table, intensity: intensity)
+            frames.async { self.lutInVideo = inVideo }
+        }
+
+        // MARK: - Recording
+
+        /// - Parameters:
+        ///   - rotation: clockwise degrees to show the frame upright.
+        ///   - newFile: the URL of the next file (more than one only past the
+        ///     regia's size limit); called on the frames' queue.
+        public func startRecording(
+            rotation: Int, limit: Int64 = SegmentedRecorder.maxFileBytes,
+            newFile: @escaping @Sendable (_ index: Int) throws -> URL
+        ) async throws {
+            try await onControl { engine in
+                guard let active = engine.active else { throw CaptureError.notSupported }
+                let video = engine.videoOutput.recommendedVideoSettings(
+                    forVideoCodecType: .hevc, assetWriterOutputFileType: .mov)
+                let audio =
+                    active.hasAudio ? engine.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov) : nil
+                let format = MovieWriter.Format(
+                    width: active.resolution.width, height: active.resolution.height, fps: active.fps,
+                    rotation: rotation, video: video, audio: audio)
+                try engine.frames.sync {
+                    guard engine.recorder == nil else { throw CaptureError.alreadyRecording }
+                    engine.failureSent = false
+                    engine.recorder = try SegmentedRecorder(limit: limit) { index in
+                        try MovieWriter(url: try newFile(index), format: format)
+                    }
+                }
+            }
+        }
+
+        /// Closes the files. Empty when nothing was being recorded.
+        public func stopRecording() async -> [SegmentedRecorder.Outcome] {
+            let recorder: SegmentedRecorder? = await withCheckedContinuation { continuation in
+                frames.async {
+                    let running = self.recorder
+                    self.recorder = nil
+                    continuation.resume(returning: running)
+                }
+            }
+            // Out of `frames` now: nobody else touches it.
+            return await recorder?.finish() ?? []
+        }
+
+        public func currentStats(reset: Bool = false) async -> CaptureStats {
+            await withCheckedContinuation { continuation in
+                frames.async {
+                    continuation.resume(returning: self.stats)
+                    if reset { self.stats = CaptureStats() }
+                }
+            }
+        }
+
+        // MARK: - System
+
+        private func observe() {
+            let center = NotificationCenter.default
+            center.addObserver(
+                self, selector: #selector(wasInterrupted), name: AVCaptureSession.wasInterruptedNotification,
+                object: session)
+            center.addObserver(
+                self, selector: #selector(interruptionEnded), name: AVCaptureSession.interruptionEndedNotification,
+                object: session)
+            center.addObserver(
+                self, selector: #selector(runtimeError), name: AVCaptureSession.runtimeErrorNotification,
+                object: session)
+        }
+
+        @objc private func wasInterrupted(_ note: Notification) {
+            let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+            let cause: InterruptionCause
+            switch raw.flatMap(AVCaptureSession.InterruptionReason.init(rawValue:)) {
+            case .audioDeviceInUseByAnotherClient: cause = .phoneCall
+            case .videoDeviceNotAvailableInBackground: cause = .background
+            case .videoDeviceNotAvailableDueToSystemPressure: cause = .heat
+            default: cause = .otherApp
+            }
+            send.yield(.interrupted(cause))
+        }
+
+        @objc private func interruptionEnded(_ note: Notification) {
+            send.yield(.interruptionEnded)
+        }
+
+        @objc private func runtimeError(_ note: Notification) {
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            send.yield(.sessionFailed("\(error?.domain ?? "?") \(error?.code ?? 0)"))
+        }
+
+        private func watchPressure(of device: AVCaptureDevice) {
+            pressure = device.observe(\.systemPressureState, options: [.initial, .new]) { [send] device, _ in
+                let level: HeatLevel
+                switch device.systemPressureState.level {
+                case .serious: level = .serious
+                case .critical: level = .critical
+                case .shutdown: level = .shutdown
+                default: level = .normal
+                }
+                send.yield(.pressure(level))
+            }
+        }
+    }
+
+    // MARK: - Frames
+
+    extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate
+    {
+        public func captureOutput(
+            _ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection
+        ) {
+            if output === audioOutput {
+                record { try $0.append(audio: sample) }
+                return
+            }
+            guard let original = CMSampleBufferGetImageBuffer(sample) else { return }
+            let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            let started = CACurrentMediaTime()
+            var shown = original
+            do {
+                shown = try lut.render(original)
+            } catch {
+                // The original goes on: a video without the LUT is better than none.
+                stats.renderErrors += 1
+            }
+            let spent = CACurrentMediaTime() - started
+            stats.frames += 1
+            stats.renderSeconds += spent
+            stats.slowestRender = max(stats.slowestRender, spent)
+            record { try $0.append(self.lutInVideo ? shown : original, at: time) }
+            show(shown, at: time)
+        }
+
+        public func captureOutput(
+            _ output: AVCaptureOutput, didDrop sample: CMSampleBuffer, from connection: AVCaptureConnection
+        ) {
+            if output === videoOutput { stats.lateFrames += 1 }
+        }
+
+        private func record(_ append: (SegmentedRecorder) throws -> Void) {
+            guard let recorder, !failureSent else { return }
+            do {
+                try append(recorder)
+            } catch {
+                // Once: whoever listens stops the recording and keeps the file.
+                failureSent = true
+                send.yield(.recordingFailed("\(error)"))
+            }
+        }
+
+        private func show(_ frame: CVPixelBuffer, at time: CMTime) {
+            guard let screen else { return }
+            if screen.requiresFlushToResumeDecoding { screen.flush() }
+            guard screen.isReadyForMoreMediaData else { return }
+            var description: CMVideoFormatDescription?
+            CMVideoFormatDescriptionCreateForImageBuffer(
+                allocator: nil, imageBuffer: frame, formatDescriptionOut: &description)
+            guard let description else { return }
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+            var sample: CMSampleBuffer?
+            CMSampleBufferCreateReadyWithImageBuffer(
+                allocator: nil, imageBuffer: frame, formatDescription: description, sampleTiming: &timing,
+                sampleBufferOut: &sample)
+            guard let sample else { return }
+            if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+                CFArrayGetCount(attachments) > 0
+            {
+                let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+                CFDictionarySetValue(
+                    first, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                    Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+            }
+            screen.enqueue(sample)
+        }
+    }
+
+    /// Hands a reference to the queue that will own it.
+    private struct Unchecked<Value>: @unchecked Sendable {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+#endif
