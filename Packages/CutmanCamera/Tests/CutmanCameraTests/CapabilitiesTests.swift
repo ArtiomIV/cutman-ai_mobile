@@ -56,6 +56,16 @@ struct CapabilitiesTests {
         #expect(Antiflicker50Hz.shutters(fps: 120).isEmpty)
     }
 
+    @Test func noStabilizationAbove60() {
+        let format = FormatCapability(
+            resolution: .hd1080, frameRates: [1...120], iso: 50...3200, exposure: 0.0001...1,
+            stabilization: [.off, .standard, .cinematic])
+        var settings = CameraSettings()
+        settings.stabilization = .cinematic
+        #expect(settings.fitted(to: format, fps: 60).stabilization == .cinematic)
+        #expect(settings.fitted(to: format, fps: 120).stabilization == .off)
+    }
+
     @Test func valuesOutsideTheLimitsAreFittedNotStored() {
         var settings = CameraSettings()
         settings.iso = .fixed(9000)

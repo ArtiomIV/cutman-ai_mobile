@@ -25,7 +25,8 @@ private final class FakeDriver: CaptureDriving, @unchecked Sendable {
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
         lock.withLock { log.append("\(id) \(fps)") }
         return ActiveCapture(
-            lensID: id, fps: fps, resolution: settings.resolution, stabilization: .off, hasAudio: audio)
+            lensID: id, fps: fps, resolution: settings.resolution,
+            stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio)
     }
     func start() async { lock.withLock { log.append("start") } }
     func stop() async { lock.withLock { log.append("stop") } }
@@ -160,6 +161,8 @@ struct CameraControllerTests {
         await camera.handle(event)
         #expect(outside.recorded.count == 1)
         #expect(camera.state.isInterrupted)
+        // After a heat stop the phone must cool first.
+        await camera.handle(.pressure(.normal))
         await camera.record(rotation: 90)
         #expect(camera.state == .recording, "«Riprendi»: a second file")
         await camera.stop()
@@ -219,6 +222,36 @@ struct CameraControllerTests {
         #expect(again.book.current.iso == .fixed(800))
         #expect(again.book.isModified)
         #expect(again.book.active?.settings.iso == .auto)
+    }
+
+    @Test func at120TheStabilizationGoesOffAndComesBack() async throws {
+        let camera = try await opened()
+        #expect(camera.active?.stabilization == .standard && !camera.isStabilizationOffForRate)
+        await camera.change { $0.wantedFPS = 120 }
+        #expect(camera.isStabilizationOffForRate)
+        #expect(camera.book.current.stabilization == .standard, "the choice stays")
+        await camera.change { $0.wantedFPS = 60 }
+        #expect(camera.active?.stabilization == .standard && !camera.isStabilizationOffForRate)
+        await camera.change { $0.stabilization = .off; $0.wantedFPS = 120 }
+        #expect(!camera.isStabilizationOffForRate, "nothing to say: it was off already")
+    }
+
+    @Test(arguments: [(fps: 60, stops: false), (fps: 120, stops: true)])
+    func criticalHeatEndsOnlyTheFastRates(fps: Int, stops: Bool) async throws {
+        let camera = try await opened()
+        await camera.change { $0.wantedFPS = fps }
+        await camera.record(rotation: 90)
+        await camera.handle(.pressure(.serious))
+        #expect(camera.state == .recording)
+        await camera.handle(.pressure(.critical))
+        #expect(camera.state == (stops ? .interrupted(.heat) : .recording))
+        #expect(outside.recorded.count == (stops ? 1 : 0))
+        guard stops else { return }
+        await camera.record(rotation: 90)
+        #expect(camera.state == .interrupted(.heat), "not until it cools")
+        await camera.handle(.pressure(.serious))
+        await camera.record(rotation: 90)
+        #expect(camera.state == .recording)
     }
 
     @Test func aDeletedLUTIsSaidAndRecordingGoesOn() async throws {

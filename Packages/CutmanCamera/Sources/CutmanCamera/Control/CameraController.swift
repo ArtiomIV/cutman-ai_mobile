@@ -126,6 +126,20 @@ public final class CameraController {
         if state != .off { apply(.closedScreen) }
     }
 
+    /// The rate turned the wanted stabilization off: said on the screen.
+    public var isStabilizationOffForRate: Bool {
+        guard let active else { return false }
+        return book.current.stabilization != .off && active.fps > CameraSettings.topStabilizedFPS
+    }
+
+    /// The slow-motion rates bring the phone to `critical` in minutes: there
+    /// the recording ends by itself, and does not start again until it cools.
+    public var isTooHotForRate: Bool { Self.isTooHot(heat, fps: active?.fps ?? 0) }
+
+    private static func isTooHot(_ heat: HeatLevel, fps: Int) -> Bool {
+        heat == .shutdown || heat == .critical && fps > CameraSettings.topStabilizedFPS
+    }
+
     // MARK: - Choices
 
     public var frameRates: [Int] {
@@ -210,7 +224,7 @@ public final class CameraController {
     public func record(rotation: Int) async {
         guard state == .ready || state.isInterrupted else { return }
         checkSpace()
-        guard space != .stop else { return }
+        guard space != .stop, !isTooHotForRate else { return }
         let store = store
         let wantsCopy = galleryCopy
         let now = environment.now
@@ -245,7 +259,7 @@ public final class CameraController {
             if state.isInterrupted, !wasRecordingCut { apply(.opened) }
         case .pressure(let level):
             heat = level
-            if level == .shutdown { await perform(.interrupted(.heat)) }
+            if isTooHotForRate { await perform(.interrupted(.heat)) }
         case .recordingFailed: await perform(.interrupted(.failure))
         case .sessionFailed: await perform(.failed(.cameraFailed))
         }

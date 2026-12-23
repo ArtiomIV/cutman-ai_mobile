@@ -43,6 +43,8 @@ public struct CameraSettings: Codable, Sendable, Equatable {
 
     public init() {}
 
+    static let topStabilizedFPS = 60
+
     /// The values to give to the sensor: inside the limits of the format. The
     /// stored settings do not change.
     public func fitted(to format: FormatCapability, fps: Int) -> CameraSettings {
@@ -57,6 +59,9 @@ public struct CameraSettings: Codable, Sendable, Equatable {
         if !format.stabilization.contains(stabilization) {
             fitted.stabilization = format.stabilization.contains(.standard) ? .standard : .off
         }
+        // iOS offers it above 60 fps too, but loses frames (measured on an
+        // iPhone 16 Pro Max, 4K and 1080p, LUT or not).
+        if fps > Self.topStabilizedFPS { fitted.stabilization = .off }
         return fitted
     }
 }
