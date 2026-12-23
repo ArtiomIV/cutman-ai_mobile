@@ -1,0 +1,84 @@
+import AVFoundation
+import Foundation
+
+/// A recording that never grows a file past the regia's limit (20 GB): near
+/// it, the next frame opens a new file. No frame is lost or written twice.
+///
+/// Confined to the frames' queue.
+public final class SegmentedRecorder: @unchecked Sendable {
+    // @unchecked: see above, one queue owns it.
+    public static let maxFileBytes: Int64 = 19 * 1000 * 1000 * 1000
+
+    private let limit: Int64
+    private let checkEvery: Int
+    private let makeWriter: (_ index: Int) throws -> MovieWriter
+    private var current: MovieWriter
+    /// The file before, open until its last sound has arrived.
+    private var previous: (writer: MovieWriter, framesSince: Int)?
+    private var closing: [Task<RecordedFile, any Error>] = []
+    private var index = 0
+    private var count = 0
+
+    /// - Parameter makeWriter: a writer on a new file; called for file 0 at once.
+    public init(
+        limit: Int64 = SegmentedRecorder.maxFileBytes, checkEvery: Int = 30,
+        makeWriter: @escaping (_ index: Int) throws -> MovieWriter
+    ) throws {
+        self.limit = limit
+        self.checkEvery = max(1, checkEvery)
+        self.makeWriter = makeWriter
+        current = try makeWriter(0)
+    }
+
+    public func append(_ frame: CVPixelBuffer, at time: CMTime) throws {
+        if count > 0, count % checkEvery == 0, current.bytes >= limit {
+            closePrevious()
+            let next = try makeWriter(index + 1)
+            index += 1
+            previous = (current, 0)
+            current = next
+        }
+        count += 1
+        try current.append(frame, at: time)
+        if let open = previous {
+            previous = (open.writer, open.framesSince + 1)
+            // No sound at all: do not wait for it for ever.
+            if open.framesSince >= checkEvery { closePrevious() }
+        }
+    }
+
+    public func append(audio sample: CMSampleBuffer) throws {
+        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+        if let open = previous, let start = current.firstTime {
+            if time < start {
+                try open.writer.append(audio: sample)
+                return
+            }
+            closePrevious()
+        }
+        try current.append(audio: sample)
+    }
+
+    var isReady: Bool { current.isReady }
+
+    /// Bytes of the file being written.
+    public var currentBytes: Int64 { current.bytes }
+
+    /// Closes everything. One result per file, in order: a file that failed
+    /// does not hide the others.
+    public func finish() async -> [Result<RecordedFile, any Error>] {
+        closePrevious()
+        let last = current
+        closing.append(Task { try await last.finish() })
+        var files: [Result<RecordedFile, any Error>] = []
+        for task in closing { files.append(await task.result) }
+        closing = []
+        return files
+    }
+
+    private func closePrevious() {
+        guard let writer = previous?.writer else { return }
+        previous = nil
+        closing.append(Task { try await writer.finish() })
+    }
+}

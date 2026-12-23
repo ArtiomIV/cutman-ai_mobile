@@ -110,7 +110,7 @@ logs_root="$HOME/dev/logs/mac-test"
 lock="$HOME/dev/logs/mac-test.lock"
 server_repo="$HOME/dev/cutman-ai"
 uv="$HOME/.local/bin/uv"
-packages="CutmanProtocol CutmanTransfer CutmanLibrary CutmanAppModel"
+packages="CutmanProtocol CutmanTransfer CutmanLibrary CutmanCamera CutmanAppModel"
 
 mkdir -p "$logs_root"
 
