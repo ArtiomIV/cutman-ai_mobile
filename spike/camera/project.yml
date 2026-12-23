@@ -1,0 +1,46 @@
+# T16.18.C measuring app, THROWAWAY. It measures the REAL engine (package
+# CutmanCamera) on the phone. `xcodegen generate` in this folder.
+name: CutmanCameraProbe
+options:
+  bundleIdPrefix: com.artiomivanov
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: it
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  CutmanCamera:
+    path: ../../Packages/CutmanCamera
+targets:
+  CutmanCameraProbe:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    dependencies:
+      - package: CutmanCamera
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.artiomivanov.cutmanai.cameraprobe
+        PRODUCT_NAME: CutmanCameraProbe
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Misura Camera
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: Misura la camera per CutManAI.
+        NSMicrophoneUsageDescription: Misura l'audio dei video per CutManAI.
+    scheme: {}
