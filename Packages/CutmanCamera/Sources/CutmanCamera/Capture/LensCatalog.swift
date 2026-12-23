@@ -43,6 +43,9 @@
                     Entry(
                         lens: LensCapability(id: name, zoom: zoom, formats: usable.map(\.1)), device: device,
                         deviceZoom: 1, formats: usable.map(\.0)))
+                // The ultra-wide declares one too (0.89x, seen on an iPhone 16
+                // Pro Max): next to the 1x it is of no use to anybody.
+                guard name != "ultrawide" else { continue }
                 // Every other zoom at which the sensor still has all its pixels.
                 let crops = Set(usable.flatMap { $0.0.secondaryNativeResolutionZoomFactors.map { Double($0) } })
                 for crop in crops.sorted() where crop > 1 {

@@ -1,0 +1,666 @@
+{
+  "lenses" : [
+    {
+      "formats" : [
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            15,
+            3600
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            15,
+            3600
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            15,
+            3600
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            2.3e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            15,
+            3600
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            15,
+            3600
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            15,
+            1200
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            2.3e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              240
+            ]
+          ],
+          "iso" : [
+            15,
+            750
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard"
+          ]
+        }
+      ],
+      "id" : "ultrawide",
+      "zoom" : 0.5
+    },
+    {
+      "formats" : [
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            2.3e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            54,
+            3456
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            54,
+            3456
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            2.3e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              240
+            ]
+          ],
+          "iso" : [
+            54,
+            2160
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard"
+          ]
+        }
+      ],
+      "id" : "wide",
+      "zoom" : 1
+    },
+    {
+      "formats" : [
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            54,
+            5184
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            54,
+            3456
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.4e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            54,
+            3456
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        }
+      ],
+      "id" : "wide@2.0",
+      "zoom" : 2
+    },
+    {
+      "formats" : [
+        {
+          "exposure" : [
+            1.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            34,
+            8704
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              30
+            ]
+          ],
+          "iso" : [
+            34,
+            8704
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            34,
+            8704
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            2.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            34,
+            8704
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              60
+            ]
+          ],
+          "iso" : [
+            34,
+            8704
+          ],
+          "resolution" : "uhd4K",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.2e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              120
+            ]
+          ],
+          "iso" : [
+            34,
+            1088
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard",
+            "cinematic",
+            "cinematicExtended"
+          ]
+        },
+        {
+          "exposure" : [
+            1.5e-05,
+            1
+          ],
+          "frameRates" : [
+            [
+              1,
+              240
+            ]
+          ],
+          "iso" : [
+            34,
+            1088
+          ],
+          "resolution" : "hd1080",
+          "stabilization" : [
+            "off",
+            "standard"
+          ]
+        }
+      ],
+      "id" : "tele",
+      "zoom" : 5
+    }
+  ]
+}

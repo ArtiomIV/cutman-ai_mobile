@@ -198,7 +198,9 @@
             videoOutput.videoSettings = [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             ]
-            videoOutput.alwaysDiscardsLateVideoFrames = true
+            // A frame that finds the previous one still at work waits its turn:
+            // at 120 fps the time left is short, and a recording wants them all.
+            videoOutput.alwaysDiscardsLateVideoFrames = false
             videoOutput.setSampleBufferDelegate(self, queue: frames)
             audioOutput.setSampleBufferDelegate(self, queue: frames)
             guard session.canAddOutput(videoOutput) else { throw CaptureError.cannotConfigure("video output") }
@@ -325,7 +327,7 @@
         /// - Parameters:
         ///   - rotation: clockwise degrees to show the frame upright.
         ///   - newFile: the URL of the next file (more than one only past the
-        ///     regia's size limit); called on the frames' queue.
+        ///     regia's size limit); never called on the main thread.
         public func startRecording(
             rotation: Int, limit: Int64,
             newFile: @escaping @Sendable (_ index: Int) throws -> URL
@@ -339,12 +341,17 @@
                 let format = MovieWriter.Format(
                     width: active.resolution.width, height: active.resolution.height, fps: active.fps,
                     rotation: rotation, video: video, audio: audio)
-                try engine.frames.sync {
-                    guard engine.recorder == nil else { throw CaptureError.alreadyRecording }
+                guard engine.frames.sync(execute: { engine.recorder == nil }) else {
+                    throw CaptureError.alreadyRecording
+                }
+                // Opening a file takes longer than a frame lasts: here, where
+                // no frame waits. `control` is serial, so no second start.
+                let recorder = try SegmentedRecorder(limit: limit) { index in
+                    try MovieWriter(url: try newFile(index), format: format)
+                }
+                engine.frames.sync {
                     engine.failureSent = false
-                    engine.recorder = try SegmentedRecorder(limit: limit) { index in
-                        try MovieWriter(url: try newFile(index), format: format)
-                    }
+                    engine.recorder = recorder
                 }
             }
         }
@@ -448,12 +455,19 @@
             stats.slowestRender = max(stats.slowestRender, spent)
             record { try $0.append(self.lutInVideo ? shown : original, at: time) }
             show(shown, at: time)
+            let whole = CACurrentMediaTime() - started
+            stats.frameSeconds += whole
+            stats.slowestFrame = max(stats.slowestFrame, whole)
         }
 
         public func captureOutput(
             _ output: AVCaptureOutput, didDrop sample: CMSampleBuffer, from connection: AVCaptureConnection
         ) {
-            if output === videoOutput { stats.lateFrames += 1 }
+            guard output === videoOutput else { return }
+            stats.lateFrames += 1
+            let reason = CMGetAttachment(
+                sample, key: kCMSampleBufferAttachmentKey_DroppedFrameReason, attachmentModeOut: nil)
+            stats.lateReasons[(reason as? String) ?? "unknown", default: 0] += 1
         }
 
         private func record(_ append: (SegmentedRecorder) throws -> Void) {

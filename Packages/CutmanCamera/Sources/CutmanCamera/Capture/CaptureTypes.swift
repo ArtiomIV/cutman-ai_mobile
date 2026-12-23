@@ -12,10 +12,15 @@ public struct CaptureStats: Codable, Sendable, Equatable {
     public var frames = 0
     /// Lost before reaching the app (it was late).
     public var lateFrames = 0
+    /// The same ones by the reason iOS gives.
+    public var lateReasons: [String: Int] = [:]
     /// Frames the LUT failed on: they went on without it.
     public var renderErrors = 0
     public var renderSeconds = 0.0
     public var slowestRender = 0.0
+    /// The whole work on a frame: LUT, file and screen.
+    public var frameSeconds = 0.0
+    public var slowestFrame = 0.0
 
     public init() {}
 }

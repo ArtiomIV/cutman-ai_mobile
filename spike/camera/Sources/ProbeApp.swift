@@ -43,6 +43,8 @@ struct Job: Codable {
     var shutter: Double?
     var antiflicker = true
     var keep = false
+    /// `-screen NO`: only the file, to see what the screen costs.
+    var screen = true
 
     init(seconds: Int) { self.seconds = seconds }
 
@@ -60,6 +62,7 @@ struct Job: Codable {
         shutter = d.object(forKey: "shutter") == nil ? nil : d.double(forKey: "shutter")
         antiflicker = d.object(forKey: "antiflicker") == nil ? antiflicker : d.bool(forKey: "antiflicker")
         keep = d.bool(forKey: "keep")
+        screen = d.object(forKey: "screen") == nil ? screen : d.bool(forKey: "screen")
     }
 }
 
@@ -156,6 +159,7 @@ final class Probe {
             if let shutter = job.shutter { settings.shutter = .fixed(shutter) }
             try engine.setLUT(job.lut.flatMap(BuiltInLUT.init)?.table, intensity: 1, inVideo: true)
             report.active = try await engine.configure(lens: job.lens, settings: settings, fps: job.fps, audio: true)
+            if !job.screen { engine.show(on: nil) }
             await engine.start()
             try await Task.sleep(for: .seconds(2))
             report.stabilizationInUse = await engine.activeStabilization()
