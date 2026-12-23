@@ -44,6 +44,29 @@ private func color(of buffer: CVPixelBuffer, x: Int, y: Int) throws -> SIMD3<Flo
     return SIMD3(l + 1.5748 * cr, l - 0.187324 * cb - 0.468124 * cr, l + 1.8556 * cb)
 }
 
+/// A chart: `colours` in cells, row by row.
+private func fill(_ buffer: CVPixelBuffer, columns: Int, colours: [SIMD3<Float>]) throws {
+    CVPixelBufferLockBaseAddress(buffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let luma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
+    let chroma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(to: UInt8.self)
+    let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
+    let (lumaRow, chromaRow) = (
+        CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+    )
+    let rows = colours.count / columns
+    for y in 0..<height {
+        for x in 0..<width {
+            let rgb = colours[min(y * rows / height, rows - 1) * columns + x * columns / width]
+            let l = rgb.x * 0.2126 + rgb.y * 0.7152 + rgb.z * 0.0722
+            luma[y * lumaRow + x] = UInt8((l * 219 + 16).rounded())
+            guard x % 2 == 0, y % 2 == 0 else { continue }
+            chroma[y / 2 * chromaRow + x] = UInt8(((rgb.z - l) / 1.8556 * 224 + 128).rounded())
+            chroma[y / 2 * chromaRow + x + 1] = UInt8(((rgb.x - l) / 1.5748 * 224 + 128).rounded())
+        }
+    }
+}
+
 private let patches: [SIMD3<Float>] = [
     SIMD3(0, 0, 0), SIMD3(1, 1, 1), SIMD3(0.5, 0.5, 0.5), SIMD3(0.8, 0.6, 0.5), SIMD3(0.7, 0.2, 0.2),
     SIMD3(0.2, 0.6, 0.3), SIMD3(0.2, 0.3, 0.7), SIMD3(0.8, 0.7, 0.2),
@@ -81,6 +104,52 @@ private func temporary() -> URL {
         #expect(abs(try color(of: renderer.render(source), x: 0, y: 0) - half).max() <= 3.0 / 255)
         try renderer.setLUT(nil)
         #expect(try renderer.render(source) === source)
+    }
+
+    /// 24 colours through the LUT, the encoder and back: what is in the file
+    /// is what the table says (T16.18.C, measure 6).
+    @Test func theFileKeepsTheColours() async throws {
+        let colours: [SIMD3<Float>] = (0..<24).map { i in
+            i < 6
+                ? SIMD3(repeating: 0.05 + Float(i) * 0.18)
+                : SIMD3([0.2, 0.5, 0.8][i % 3], [0.25, 0.55, 0.75][(i / 3) % 3], i < 15 ? 0.3 : 0.65)
+        }
+        let source = try frame(.zero, width: 1920, height: 1080)
+        try fill(source, columns: 6, colours: colours)
+        let renderer = try LUTRenderer()
+        let table = BuiltInLUT.contrast.table
+        try renderer.setLUT(table)
+        let kept = ProcessInfo.processInfo.environment["CUTMAN_COLOUR_FILE"].map { URL(fileURLWithPath: $0) }
+        let url = kept ?? temporary()
+        defer { if kept == nil { try? FileManager.default.removeItem(at: url) } }
+        if kept != nil { try? FileManager.default.removeItem(at: url) }
+        let writer = try MovieWriter(url: url, format: .init(width: 1920, height: 1080, fps: 30, rotation: 0))
+        let graded = try renderer.render(source)
+        for i in 0..<90 {
+            try await waitUntil { writer.isReady }
+            try writer.append(graded, at: CMTime(value: CMTimeValue(i), timescale: 30))
+        }
+        _ = try await writer.finish()
+
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(
+            track: track,
+            outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            ])
+        reader.add(output)
+        #expect(reader.startReading())
+        var last: CVPixelBuffer?
+        while let sample = output.copyNextSampleBuffer() { last = CMSampleBufferGetImageBuffer(sample) ?? last }
+        let read = try #require(last)
+        for i in colours.indices {
+            let (x, y) = (i % 6 * 320 + 160, i / 6 * 270 + 134)
+            let wanted = table.color(for: try color(of: source, x: x, y: y))
+            let difference = abs(try color(of: read, x: x, y: y) - wanted).max()
+            #expect(difference <= 3.0 / 255, "colour \(i): \(difference * 255)")
+        }
     }
 
     @Test(arguments: [0, 90, 180, 270]) func writesAMovie(rotation: Int) async throws {

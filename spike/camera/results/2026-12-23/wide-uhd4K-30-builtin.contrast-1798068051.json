@@ -1,0 +1,5261 @@
+{
+  "active" : {
+    "fps" : 30,
+    "hasAudio" : true,
+    "lensID" : "wide",
+    "resolution" : "uhd4K",
+    "stabilization" : "cinematic"
+  },
+  "events" : [
+    "2026-12-23T23:20:51Z pressure(CutmanCamera.HeatLevel.normal)"
+  ],
+  "files" : [
+    {
+      "audioRange" : [
+        0,
+        25.090833333333332
+      ],
+      "bytes" : 71890880,
+      "dropped" : 0,
+      "frames" : 753,
+      "name" : "wide-uhd4K-30-builtin.contrast-1798068051-0.mov",
+      "seconds" : 25.090847628,
+      "videoRange" : [
+        0,
+        25.091666666666665
+      ]
+    }
+  ],
+  "job" : {
+    "antiflicker" : true,
+    "fps" : 30,
+    "keep" : false,
+    "lens" : "wide",
+    "limit" : 19000000000,
+    "lut" : "builtin.contrast",
+    "resolution" : "uhd4K",
+    "rotation" : 90,
+    "screen" : true,
+    "seconds" : 25,
+    "stabilization" : "cinematic"
+  },
+  "model" : "iPhone17,2",
+  "samples" : [
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.586552,
+      "offset" : -0.046542585,
+      "second" : 0.10957098007202148,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.022114541665359866,
+        "frames" : 5,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.01669729166678735,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.003459458333963994
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.570168,
+      "offset" : -0.046542585,
+      "second" : 0.21736204624176025,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.03937791666248813,
+        "frames" : 8,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.02822020833264105,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.0041024583333637565
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.3232109546661377,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.05682229166268371,
+        "frames" : 11,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.040280833334691124,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.004322458335082047
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.42709195613861084,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.07346333333043731,
+        "frames" : 14,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.051445708333631046,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.004322458335082047
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.5343250036239624,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.08798724999724072,
+        "frames" : 17,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.061816041667043464,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.004322458335082047
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.6441969871520996,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.11199754166227649,
+        "frames" : 21,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.07726729166824953,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.004322458335082047
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.7506899833679199,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.13052383332978934,
+        "frames" : 24,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.0892312916694209,
+        "slowestFrame" : 0.006837624998297542,
+        "slowestRender" : 0.004322458335082047
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.8577760457992554,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.149911249995057,
+        "frames" : 27,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.10174887499670149,
+        "slowestFrame" : 0.006850083333119983,
+        "slowestRender" : 0.004400124998937827
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 0.9630080461502075,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.1694176249911834,
+        "frames" : 30,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.11264716665755259,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004400124998937827
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 94.750392,
+      "offset" : -0.046542585,
+      "second" : 1.0698200464248657,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.18882729165852652,
+        "frames" : 33,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.12435541665399796,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004400124998937827
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.40748,
+      "offset" : -0.046542585,
+      "second" : 1.1766469478607178,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.2154711666626099,
+        "frames" : 37,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.13981641666032374,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004400124998937827
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.40748,
+      "offset" : -0.046542585,
+      "second" : 1.2834680080413818,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.23548183333332418,
+        "frames" : 40,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.15233449999504955,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.40748,
+      "offset" : -0.046542585,
+      "second" : 1.3888909816741943,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.2532116250040417,
+        "frames" : 43,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.16434262500115437,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 1.4945240020751953,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.27114962500490947,
+        "frames" : 46,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.17562600000019302,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 1.6010500192642212,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.29043145833929884,
+        "frames" : 49,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.18720745833343244,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 1.711426019668579,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.31343695833857055,
+        "frames" : 53,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.20288391666690586,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 1.8160499334335327,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.33400020834596944,
+        "frames" : 56,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.21497375000399188,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 1.9226930141448975,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.354801250014134,
+        "frames" : 59,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.22625054166928749,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.276408,
+      "offset" : -0.046542585,
+      "second" : 2.0270830392837524,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.37450237501616357,
+        "frames" : 62,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.23777662500287988,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.40748,
+      "offset" : -0.046542585,
+      "second" : 2.1288509368896484,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.3919907500203408,
+        "frames" : 65,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.2484264583363256,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.40748,
+      "offset" : -0.046542585,
+      "second" : 2.235487937927246,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.4117042500183743,
+        "frames" : 68,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.25950020833988674,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.358328,
+      "offset" : -0.046542585,
+      "second" : 2.3440200090408325,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.4385352083518228,
+        "frames" : 72,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.27520391666985233,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.309176,
+      "offset" : -0.046542585,
+      "second" : 2.4500529766082764,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.4591368750225229,
+        "frames" : 75,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.2871694166715315,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 2.551582932472229,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.47885762502482976,
+        "frames" : 78,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.29858291667187586,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 2.658061981201172,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.4983174166882236,
+        "frames" : 81,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3097795000030601,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 2.761070966720581,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.5170086250182067,
+        "frames" : 84,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.32130125000185217,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 2.8631319999694824,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.53546662502049,
+        "frames" : 87,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3326747916689783,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 2.9708540439605713,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.5543075833520561,
+        "frames" : 90,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3438831666717306,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 3.0777570009231567,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.5782629166860715,
+        "frames" : 94,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3586945833376376,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 3.1799219846725464,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.5966868333562161,
+        "frames" : 97,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3699430000015127,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 3.282096028327942,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.6167385000262584,
+        "frames" : 100,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.3814533750046394,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 3.389083981513977,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.6338187916917377,
+        "frames" : 103,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.39257766667287797,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 3.4943939447402954,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.6517591250267287,
+        "frames" : 106,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.4030796250044659,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 3.6020219326019287,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.6706363333651097,
+        "frames" : 109,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.41345141667261487,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 3.7109709978103638,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.6962698333663866,
+        "frames" : 113,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.4278820416693634,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 3.8169820308685303,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.7165070000337437,
+        "frames" : 116,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.43891108333627926,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 3.924280047416687,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.7350768333672022,
+        "frames" : 119,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.44977087500228663,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 4.032261967658997,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.754234833366354,
+        "frames" : 122,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.4602820416694158,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 4.143576979637146,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.7794037083695002,
+        "frames" : 126,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.47422862500388874,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 4.251049041748047,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.7986127083713654,
+        "frames" : 129,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.48574075000578887,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 4.358258008956909,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.8181529583707743,
+        "frames" : 132,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.4982209583395161,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.227256,
+      "offset" : -0.046542585,
+      "second" : 4.4629809856414795,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.8367971666957601,
+        "frames" : 135,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.509589875004167,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 4.566012024879456,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.8569477500313951,
+        "frames" : 138,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5206285416752507,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 4.676548957824707,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.8813265833596233,
+        "frames" : 142,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5347722500046075,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 4.784407019615173,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.8997895000284188,
+        "frames" : 145,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5459384166679229,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.096184,
+      "offset" : -0.046542585,
+      "second" : 4.887809991836548,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.917917083363136,
+        "frames" : 148,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5561844583353377,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.047032,
+      "offset" : -0.046542585,
+      "second" : 4.9932780265808105,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.9357299583607528,
+        "frames" : 151,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.566902291669976,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 5.095297932624817,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.9550130416937463,
+        "frames" : 154,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5776719583373051,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 5.197829008102417,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.9739232083629759,
+        "frames" : 157,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5882283333376108,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 5.300640940666199,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 0.9931226250264444,
+        "frames" : 160,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.5997016666733543,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 5.41083300113678,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.0176785416952043,
+        "frames" : 164,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6137520416705229,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 5.5138139724731445,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.0375070416957897,
+        "frames" : 167,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6250945000065258,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 5.618510961532593,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.0557461666940071,
+        "frames" : 170,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6353247083388851,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 5.7256540060043335,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.0751494166943303,
+        "frames" : 173,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6461304583390302,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 5.8282259702682495,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.0951736250244721,
+        "frames" : 176,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6566777916705178,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 5.93151593208313,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.1147404583571188,
+        "frames" : 179,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6673378333362052,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.0366480350494385,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.1344356666886597,
+        "frames" : 182,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6785029166640015,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 6.144593000411987,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.1581702083603886,
+        "frames" : 186,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.6925202916681883,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 6.24963104724884,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.1777491250286403,
+        "frames" : 189,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7032652500020049,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 6.3545310497283936,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.1982016666916024,
+        "frames" : 192,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7140539166648523,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 6.456679940223694,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.2161950416884793,
+        "frames" : 195,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7245865416625747,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.560796022415161,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.2313176250208926,
+        "frames" : 198,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7356019166581973,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.663388013839722,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.2479114166853833,
+        "frames" : 201,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.746677124989219,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.766468048095703,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.2659017500191112,
+        "frames" : 204,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7576112916540296,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.869666934013367,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.2871302500207094,
+        "frames" : 207,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7692879166570492,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 6.976606965065002,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.3118070833552338,
+        "frames" : 211,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7840435833240917,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 7.082746982574463,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.3313848333564238,
+        "frames" : 214,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.7950484166540264,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 7.187103986740112,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.3503784166896367,
+        "frames" : 217,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8056123749847757,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 7.290529012680054,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.367061500026466,
+        "frames" : 220,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.816192708320159,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 7.397956967353821,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.3829049583619053,
+        "frames" : 223,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8271651249851857,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 7.503183960914612,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.3991163750288251,
+        "frames" : 226,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8376821666533942,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 7.609531998634338,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.419240166698728,
+        "frames" : 230,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8515317916499043,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 7.712788939476013,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.4351967083639465,
+        "frames" : 233,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8622338333188964,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 7.81691300868988,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.4516915833628445,
+        "frames" : 236,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8732641249880544,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 7.923508048057556,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.464739458362601,
+        "frames" : 239,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8827251249858818,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.981496,
+      "offset" : -0.046542585,
+      "second" : 8.027348041534424,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.4786755833592906,
+        "frames" : 242,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.8930148333165562,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 8.135406970977783,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.493015333358926,
+        "frames" : 245,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9034422499862558,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 8.241999983787537,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.5140021666884422,
+        "frames" : 249,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9175927083197166,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 8.349849939346313,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.53072566668925,
+        "frames" : 252,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9287052916552057,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.112568,
+      "offset" : -0.046542585,
+      "second" : 8.457224011421204,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.5499289166909875,
+        "frames" : 255,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9391412916520494,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 8.561825037002563,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.5687031666893745,
+        "frames" : 258,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9496123749850085,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 8.663956999778748,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.587344750019838,
+        "frames" : 261,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9601843749805994,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 8.778107047080994,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.6125812500249594,
+        "frames" : 265,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9742657916503958,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 8.885946035385132,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.6279240416952234,
+        "frames" : 268,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9849726249885862,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 8.98837399482727,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.643134916695999,
+        "frames" : 271,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 0.9954197499901056,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 9.095486044883728,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.6596572500275215,
+        "frames" : 274,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0060629999898083,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 9.196892976760864,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.6751160833591712,
+        "frames" : 277,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0166133333186735,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 9.30174994468689,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.690641500030324,
+        "frames" : 280,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0271158749892493,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 9.408210039138794,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7108195416985836,
+        "frames" : 284,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.04104895832279,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 9.513381958007812,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7265418333627167,
+        "frames" : 287,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0515965833183145,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 9.620370030403137,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7415837083644874,
+        "frames" : 290,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0621030416550639,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 9.727808952331543,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7572910000308184,
+        "frames" : 293,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.0728299999900628,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 9.835409998893738,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7735313750308705,
+        "frames" : 296,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.083922874990094,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 9.941805958747864,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.7942304583630175,
+        "frames" : 300,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.097928208324447,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 10.045112013816833,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.810240833365242,
+        "frames" : 303,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1085951249915524,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.152070999145508,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.8251502083658124,
+        "frames" : 306,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1186828749960114,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.258332014083862,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.8411369583700434,
+        "frames" : 309,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1295964999990247,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.363875031471252,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.8569386250419484,
+        "frames" : 312,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1403957916700165,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.474671006202698,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.8775288333745266,
+        "frames" : 316,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1544944583365577,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 10.579596042633057,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.8918431250385765,
+        "frames" : 319,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1646100000034494,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 10.687099933624268,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.9074729583699082,
+        "frames" : 322,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1751234583352925,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.789451956748962,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.9235115000337828,
+        "frames" : 325,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.1857987083312764,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.897040963172913,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.938525291694532,
+        "frames" : 328,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.196353666658979,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 10.999768018722534,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.953950375031127,
+        "frames" : 331,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2067181666607212,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.107229948043823,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.9751083750343241,
+        "frames" : 335,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2205656666592404,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.145336,
+      "offset" : -0.046542585,
+      "second" : 11.213778972625732,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 1.9903674166998826,
+        "frames" : 338,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2309731249915785,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.319995045661926,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.005874708367628,
+        "frames" : 341,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2415642083251441,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.427291989326477,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.0212352917042153,
+        "frames" : 344,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2518874166635214,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.529330015182495,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.036548333369865,
+        "frames" : 347,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.262303666666412,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.640758991241455,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.0579687500321597,
+        "frames" : 351,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2772302916637273,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 11.745425939559937,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.0737764583645912,
+        "frames" : 354,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.2876212083283463,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 11.853091955184937,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.089831666697137,
+        "frames" : 357,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.298431333329063,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 11.955482959747314,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.1052284166980826,
+        "frames" : 360,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3090042499970878,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 12.063081979751587,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.12155541669199,
+        "frames" : 363,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.319838791660004,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 12.17398202419281,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.142646541691647,
+        "frames" : 367,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3344070833263686,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 12.28028404712677,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.159019625025394,
+        "frames" : 370,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3453156249925087,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 12.387625932693481,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.174281958356005,
+        "frames" : 373,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3557080416576355,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 12.495165944099426,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.189597416694596,
+        "frames" : 376,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.366211916658358,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 12.597239971160889,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.205012375026854,
+        "frames" : 379,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3766870833278517,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 12.706596970558167,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.225983708362037,
+        "frames" : 383,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.3909167083256762,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 12.812420964241028,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.240394416694471,
+        "frames" : 386,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.401207874994725,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 12.91912293434143,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.256162541692902,
+        "frames" : 389,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4117985833254352,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.025727987289429,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.2727430000304594,
+        "frames" : 392,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.422409583326953,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 13.133530974388123,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.286088125030801,
+        "frames" : 395,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4320022499960032,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 13.240569949150085,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.3071728333634383,
+        "frames" : 399,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4461908749944996,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 13.344720959663391,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.3217220833648753,
+        "frames" : 402,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4559325833251933,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 13.452250957489014,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.335877291694487,
+        "frames" : 405,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4659234583268699,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.560528039932251,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.351276333356509,
+        "frames" : 408,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.4768356249915087,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.66287100315094,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.3674445416872913,
+        "frames" : 411,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.487917958322214,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.770138025283813,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.3877831666832208,
+        "frames" : 415,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.50210591665018,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.874107956886292,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.40381570835234,
+        "frames" : 418,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5126608333193872,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 13.978237986564636,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.4185545416839886,
+        "frames" : 421,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5231741666502785,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 14.085888028144836,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.4334701250154467,
+        "frames" : 424,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5330806666497665,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 14.194038033485413,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.448725958347495,
+        "frames" : 427,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5430589166462596,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 14.303460001945496,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.4694639583503886,
+        "frames" : 431,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5569564166507917,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 14.41247296333313,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.4847065833528177,
+        "frames" : 434,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5674109583196696,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 14.518025040626526,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.500393583351979,
+        "frames" : 437,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.578029083320871,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 14.62476098537445,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.515819416690647,
+        "frames" : 440,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.588355458319711,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 14.73143994808197,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.5312230416857346,
+        "frames" : 443,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.5987982499827922,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 14.838369011878967,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.5501356666864012,
+        "frames" : 447,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6121680833166465,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 14.944079041481018,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.56598591668444,
+        "frames" : 450,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6227989583130693,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 15.051692962646484,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.5822926250220917,
+        "frames" : 453,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.633476166647597,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 15.157132983207703,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.59753358335729,
+        "frames" : 456,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6436042499844916,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 15.263054013252258,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.6132617916919116,
+        "frames" : 459,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6542881249879429,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 15.372534036636353,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.6342470416966535,
+        "frames" : 463,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6687472083249304,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 15.47613000869751,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.6492534583594534,
+        "frames" : 466,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.679033291657106,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 15.584126949310303,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.664175416695798,
+        "frames" : 469,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6894823749898933,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 15.68529498577118,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.6797327083622804,
+        "frames" : 472,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.6999359166584327,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 15.786684036254883,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.694831500026339,
+        "frames" : 475,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7104179166599351,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 15.892109990119934,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7099242500262335,
+        "frames" : 478,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7205199999916658,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.00583004951477,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7317042916947685,
+        "frames" : 482,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.734610999992583,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 16.112370014190674,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7450428333577293,
+        "frames" : 485,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7441621249927266,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 16.22022294998169,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7606938333592552,
+        "frames" : 488,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.75479845832524,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 16.325446009635925,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7760529166989727,
+        "frames" : 491,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7653304999948887,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 16.42817997932434,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.7914265417020943,
+        "frames" : 494,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7757691666629398,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.530735969543457,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.807081791706878,
+        "frames" : 497,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.7864677500001562,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.638698935508728,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.8272101250440755,
+        "frames" : 501,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8002177083326387,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.739781975746155,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.843270958379435,
+        "frames" : 504,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.811132249997172,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.841325044631958,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.8594251667127537,
+        "frames" : 507,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8217998333311698,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 16.948294043540955,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.874863416713197,
+        "frames" : 510,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.832268958332861,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 17.05423402786255,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.891083458380308,
+        "frames" : 513,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8429085416719317,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 17.159152030944824,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.9057437917108473,
+        "frames" : 516,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8528895416675368,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 17.26323699951172,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.921005333373614,
+        "frames" : 519,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8631787083286326,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 17.371572971343994,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.940809000039735,
+        "frames" : 523,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.877026083333476,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 92.128952,
+      "offset" : -0.046542585,
+      "second" : 17.47445297241211,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.9562739167049585,
+        "frames" : 526,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8874192083349044,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.046542585,
+      "second" : 17.576321005821228,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.9713765833694197,
+        "frames" : 529,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.8979445000040869,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.05444775,
+      "second" : 17.682042002677917,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 2.986707833373657,
+        "frames" : 532,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9083714166736172,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.06206096,
+      "second" : 17.78543996810913,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.0031377500417875,
+        "frames" : 535,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.919133083341876,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.08466236,
+      "second" : 17.88985800743103,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.0190128333779285,
+        "frames" : 538,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9298211666755378,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.11425718,
+      "second" : 17.99399995803833,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.035023083379201,
+        "frames" : 541,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9403148333403806,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 436.98462,
+      "memoryMB" : 91.99788,
+      "offset" : -0.14477155,
+      "second" : 18.10528302192688,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.0546342083762283,
+        "frames" : 545,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.953769416672003,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 453.6,
+      "memoryMB" : 91.440824,
+      "offset" : -0.10524319,
+      "second" : 18.207743048667908,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.071199875041202,
+        "frames" : 548,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9646004583373724,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 468.55383,
+      "memoryMB" : 91.440824,
+      "offset" : -0.096462876,
+      "second" : 18.31496500968933,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.086673541707569,
+        "frames" : 551,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9749387500050943,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 475.2,
+      "memoryMB" : 91.440824,
+      "offset" : -0.096462876,
+      "second" : 18.418557047843933,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.10235470837506,
+        "frames" : 554,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.9854840833395428,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 485.16922,
+      "memoryMB" : 91.440824,
+      "offset" : -0.07324896,
+      "second" : 18.52476704120636,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.1183768333758053,
+        "frames" : 557,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 1.995944916674489,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : -0.043501627,
+      "second" : 18.627827048301697,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.133467625037156,
+        "frames" : 560,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.0062682916723134,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : -0.028854854,
+      "second" : 18.73844003677368,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.154716458368057,
+        "frames" : 564,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.020438458341232,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : -0.0071955244,
+      "second" : 18.83975100517273,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.170543666703452,
+        "frames" : 567,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.030912291676941,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.0143552795,
+      "second" : 18.944285035133362,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.1876807500375435,
+        "frames" : 570,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.0414823750106734,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.021479707,
+      "second" : 19.048390984535217,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.2038634583695966,
+        "frames" : 573,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.0525248750091123,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.028711258,
+      "second" : 19.1531720161438,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.218929583366844,
+        "frames" : 576,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.0632868750071793,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.035800714,
+      "second" : 19.254477977752686,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.2325280000331986,
+        "frames" : 579,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.073168666673155,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.021479707,
+      "second" : 19.355929970741272,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.24696795836644,
+        "frames" : 582,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.0834552500054997,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.014284271,
+      "second" : 19.46248197555542,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.2627628333684697,
+        "frames" : 585,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.094371291674179,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.021479707,
+      "second" : 19.57024598121643,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.282803166701342,
+        "frames" : 589,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.1079914166730305,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.035979375,
+      "second" : 19.67874503135681,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.2981963750389696,
+        "frames" : 592,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.1185070000101405,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.0580056,
+      "second" : 19.785521030426025,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.3138075833740004,
+        "frames" : 595,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.128887750008289,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.06575451,
+      "second" : 19.88809096813202,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.3292028750438476,
+        "frames" : 598,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.1392761666720617,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.08078273,
+      "second" : 19.995239973068237,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.3443928333726944,
+        "frames" : 601,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.1496337083372055,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.08078273,
+      "second" : 20.10366702079773,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.365665625038673,
+        "frames" : 605,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.163537250002264,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 491.8154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.08835591,
+      "second" : 20.2100670337677,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.381050791704183,
+        "frames" : 608,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.173803833338752,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 20.317376971244812,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.396017416704126,
+        "frames" : 611,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.1839142500029993,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 20.423756957054138,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.4114783750374045,
+        "frames" : 614,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.194242541667336,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 20.53040301799774,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.427449583374255,
+        "frames" : 617,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.204972583331255,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 20.637943983078003,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.4477975833724486,
+        "frames" : 621,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.219122291662643,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 20.7448810338974,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.4632495417063183,
+        "frames" : 624,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.2296964166635007,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 20.851392030715942,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.4786465417055297,
+        "frames" : 627,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.24005262499486,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 20.958830952644348,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.493861833376286,
+        "frames" : 630,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.2502689999964787,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 21.062248945236206,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.5106264583737357,
+        "frames" : 633,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.260904666658462,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 21.171031951904297,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.531553625038214,
+        "frames" : 637,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.2748816249877564,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 21.278416991233826,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.54666091670515,
+        "frames" : 640,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.285056083321251,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 21.382138967514038,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.5607040833710926,
+        "frames" : 643,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.2950342083204305,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 21.483448028564453,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.5760167083717533,
+        "frames" : 646,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.305212458315509,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 21.591040015220642,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.590676916704979,
+        "frames" : 649,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.315573999978369,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 21.693594932556152,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.605942375037557,
+        "frames" : 652,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.3258747499785386,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 21.795812010765076,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.622197500040784,
+        "frames" : 655,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.3365407916426193,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 21.903512001037598,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.6428035833705508,
+        "frames" : 659,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.3506747916435415,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.008092045783997,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.659118000039598,
+        "frames" : 662,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.361251291644294,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 22.114763975143433,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.6743427917026565,
+        "frames" : 665,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.3715992916404502,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 22.218968987464905,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.68999050003913,
+        "frames" : 668,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.3819935833089403,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 22.3248770236969,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.7057517500397807,
+        "frames" : 671,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.392590208310139,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 22.4369980096817,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.726540041712724,
+        "frames" : 675,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.4065601249822066,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.54265797138214,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.741522625045036,
+        "frames" : 678,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.416978624980402,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.647310972213745,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.757511958378018,
+        "frames" : 681,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.427813916645391,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.751410961151123,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.7729288750451815,
+        "frames" : 684,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.4381368333088176,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.859112977981567,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.7888075000446406,
+        "frames" : 687,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.4488424999799463,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 22.963276028633118,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.8042321250431996,
+        "frames" : 690,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.459551499985537,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 23.06525194644928,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.8250697500443493,
+        "frames" : 694,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.473498916653625,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 23.17397701740265,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.839347583376366,
+        "frames" : 697,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.48374279165364,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 23.277135014533997,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.8552550417080056,
+        "frames" : 700,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.4945190833168454,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 23.381623029708862,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.8712492917074997,
+        "frames" : 703,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5052653749808087,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 23.484130024909973,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.886778125044657,
+        "frames" : 706,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5155746249838558,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 23.591753005981445,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.9017506667114503,
+        "frames" : 709,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.525932416650903,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 23.69366204738617,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.9171884583774954,
+        "frames" : 712,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.536289499981649,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 23.80254900455475,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.937743875045271,
+        "frames" : 716,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5500234999854,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 23.9062420129776,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.9532412500484497,
+        "frames" : 719,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5605486666572688,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.01139199733734,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.9697849167168897,
+        "frames" : 722,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5712516249950568,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 24.1181960105896,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 3.9850472083853674,
+        "frames" : 725,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.581811583331728,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05980934,
+      "second" : 24.22313094139099,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.0012046667179675,
+        "frames" : 728,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.5927426666639803,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 24.328788995742798,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.017120875054388,
+        "frames" : 731,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.603203916667553,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.440824,
+      "offset" : 0.05246739,
+      "second" : 24.4324289560318,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.038466375055577,
+        "frames" : 735,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.617577416669519,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.539803981781006,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.053961750054441,
+        "frames" : 738,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.6281713333373773,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.64663803577423,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.069813625057577,
+        "frames" : 741,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.638493208338332,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.75364601612091,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.085549250059557,
+        "frames" : 744,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.64927783334133,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.86151695251465,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.101053083395527,
+        "frames" : 747,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.6597745833423687,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 24.968225955963135,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.121688625058596,
+        "frames" : 751,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.6737487083373708,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    },
+    {
+      "battery" : 1,
+      "heat" : "normal",
+      "iso" : 476.86154,
+      "memoryMB" : 91.309752,
+      "offset" : 0.05246739,
+      "second" : 25.07276999950409,
+      "shutter" : 0.019994,
+      "stats" : {
+        "fileDropped" : 0,
+        "frameSeconds" : 4.138875833388738,
+        "frames" : 754,
+        "lateFrames" : 0,
+        "lateReasons" : {
+
+        },
+        "renderErrors" : 0,
+        "renderSeconds" : 2.684460708333063,
+        "slowestFrame" : 0.008464541664579883,
+        "slowestRender" : 0.004769374998431886
+      }
+    }
+  ],
+  "stabilizationInUse" : "cinematic",
+  "system" : "27.2.1"
+}
