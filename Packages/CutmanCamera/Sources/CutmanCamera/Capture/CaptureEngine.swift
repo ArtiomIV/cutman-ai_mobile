@@ -2,54 +2,12 @@
     import AVFoundation
     import Foundation
 
-    public enum CaptureError: Error, Sendable, Equatable {
-        case noLens(String)
-        case notSupported
-        case cannotConfigure(String)
-        case alreadyRecording
-    }
-
-    /// What the pipeline has done since the last `resetStats`.
-    public struct CaptureStats: Codable, Sendable, Equatable {
-        public var frames = 0
-        /// Lost before reaching the app (it was late).
-        public var lateFrames = 0
-        /// Lost because the LUT failed on them.
-        public var renderErrors = 0
-        public var renderSeconds = 0.0
-        public var slowestRender = 0.0
-
-        public init() {}
-    }
-
-    public struct ActiveCapture: Codable, Sendable, Equatable {
-        public var lensID: String
-        public var fps: Int
-        public var resolution: VideoResolution
-        /// What iOS really turned on.
-        public var stabilization: StabilizationMode
-        public var hasAudio: Bool
-    }
-
-    public enum CaptureEvent: Sendable, Equatable {
-        case interrupted(InterruptionCause)
-        case interruptionEnded
-        case pressure(HeatLevel)
-        /// A file of the running recording failed: the recording must stop.
-        case recordingFailed(String)
-        case sessionFailed(String)
-    }
-
-    public enum HeatLevel: String, Codable, Sendable {
-        case normal, serious, critical, shutdown
-    }
-
     /// The camera itself: session, LUT, screen, file.
     ///
     /// Two queues. `control` owns the session and the device; `frames` owns
     /// the recorder, the statistics and everything per frame. Neither ever
     /// waits for the other from inside a frame.
-    public final class CaptureEngine: NSObject, @unchecked Sendable {
+    public final class CaptureEngine: NSObject, CaptureDriving, @unchecked Sendable {
         // @unchecked: every stored property belongs to one of the two queues,
         // as written next to it.
         public let session = AVCaptureSession()
@@ -69,8 +27,12 @@
         private var active: ActiveCapture?
         private var servo: ExposureServo?
         private var servoTimer: (any DispatchSourceTimer)?
+        /// Exposure locked by the operator from this moment on.
+        private var servoHoldsFrom: Date?
         private var pressure: NSKeyValueObservation?
         private var outputsAdded = false
+        /// Zoom of the lens itself (2 for the crop of a 1x).
+        private var baseZoom = 1.0
 
         // frames
         private var recorder: SegmentedRecorder?
@@ -177,6 +139,7 @@
             }
             device.videoZoomFactor = min(
                 max(entry.deviceZoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+            baseZoom = Double(entry.deviceZoom)
             applyFocusAndWhite(fitted, to: device)
             device.unlockForConfiguration()
 
@@ -274,6 +237,7 @@
 
         private func applyExposure(_ servo: ExposureServo?, to device: AVCaptureDevice) {
             self.servo = servo
+            servoHoldsFrom = nil
             servoTimer?.cancel()
             servoTimer = nil
             guard servo != nil, device.isExposureModeSupported(.custom) else {
@@ -292,6 +256,7 @@
 
         private func exposureStep() {
             guard let servo, let device = videoInput?.device, session.isRunning else { return }
+            if let servoHoldsFrom, Date() >= servoHoldsFrom { return }
             let now = device.exposureDuration.seconds
             guard now > 0, device.iso > 0 else { return }
             let next = servo.step(iso: device.iso, shutter: now, offset: device.exposureTargetOffset)
@@ -305,6 +270,41 @@
                 duration: min(max(duration, format.minExposureDuration), format.maxExposureDuration),
                 iso: target.iso.clamped(to: format.minISO...format.maxISO), completionHandler: nil)
             device.unlockForConfiguration()
+        }
+
+        public func setZoom(_ factor: Double) async -> Double {
+            let applied = try? await onControl { engine -> Double in
+                guard let device = engine.videoInput?.device, (try? device.lockForConfiguration()) != nil else {
+                    return 1
+                }
+                defer { device.unlockForConfiguration() }
+                let wanted = CGFloat(max(1, factor) * engine.baseZoom)
+                let zoom = min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+                device.videoZoomFactor = zoom
+                return Double(zoom) / engine.baseZoom
+            }
+            return applied ?? 1
+        }
+
+        public func focus(at point: SIMD2<Double>?, locked: Bool) async {
+            _ = try? await onControl { engine in
+                guard let device = engine.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+                defer { device.unlockForConfiguration() }
+                let place = CGPoint(x: point?.x ?? 0.5, y: point?.y ?? 0.5)
+                if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = place }
+                if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = place }
+                // `autoFocus` focuses once, then stays: that is the lock.
+                let focus: AVCaptureDevice.FocusMode = locked ? .autoFocus : .continuousAutoFocus
+                if device.isFocusModeSupported(focus) { device.focusMode = focus }
+                // With the servo at work the exposure is the app's own.
+                guard engine.servo == nil else {
+                    // The new point is metered first, then the values stay.
+                    engine.servoHoldsFrom = locked ? Date().addingTimeInterval(1.5) : nil
+                    return
+                }
+                let exposure: AVCaptureDevice.ExposureMode = locked ? .autoExpose : .continuousAutoExposure
+                if device.isExposureModeSupported(exposure) { device.exposureMode = exposure }
+            }
         }
 
         // MARK: - Screen and LUT
@@ -327,7 +327,7 @@
         ///   - newFile: the URL of the next file (more than one only past the
         ///     regia's size limit); called on the frames' queue.
         public func startRecording(
-            rotation: Int, limit: Int64 = SegmentedRecorder.maxFileBytes,
+            rotation: Int, limit: Int64,
             newFile: @escaping @Sendable (_ index: Int) throws -> URL
         ) async throws {
             try await onControl { engine in

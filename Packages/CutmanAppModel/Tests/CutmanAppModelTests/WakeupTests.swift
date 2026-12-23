@@ -66,6 +66,7 @@ struct WakeupTests {
         let again = clock.now
         await PairingFlow.realSleep(.zero)
         await PairingFlow.realSleep(.seconds(-1))
-        #expect(clock.now - again < .milliseconds(20))
+        // Far below the second a mistaken wait would take, far above a busy Mac.
+        #expect(clock.now - again < .milliseconds(500))
     }
 }

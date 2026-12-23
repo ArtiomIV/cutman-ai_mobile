@@ -1,0 +1,72 @@
+import Foundation
+
+public enum CaptureError: Error, Sendable, Equatable {
+    case noLens(String)
+    case notSupported
+    case cannotConfigure(String)
+    case alreadyRecording
+}
+
+/// What the pipeline has done since the last reset.
+public struct CaptureStats: Codable, Sendable, Equatable {
+    public var frames = 0
+    /// Lost before reaching the app (it was late).
+    public var lateFrames = 0
+    /// Frames the LUT failed on: they went on without it.
+    public var renderErrors = 0
+    public var renderSeconds = 0.0
+    public var slowestRender = 0.0
+
+    public init() {}
+}
+
+public struct ActiveCapture: Codable, Sendable, Equatable {
+    public var lensID: String
+    public var fps: Int
+    public var resolution: VideoResolution
+    /// What was asked of iOS; `activeStabilization()` says what it turned on.
+    public var stabilization: StabilizationMode
+    public var hasAudio: Bool
+
+    public init(
+        lensID: String, fps: Int, resolution: VideoResolution, stabilization: StabilizationMode, hasAudio: Bool
+    ) {
+        self.lensID = lensID
+        self.fps = fps
+        self.resolution = resolution
+        self.stabilization = stabilization
+        self.hasAudio = hasAudio
+    }
+}
+
+public enum CaptureEvent: Sendable, Equatable {
+    case interrupted(InterruptionCause)
+    case interruptionEnded
+    case pressure(HeatLevel)
+    /// A file of the running recording failed: the recording must stop.
+    case recordingFailed(String)
+    case sessionFailed(String)
+}
+
+public enum HeatLevel: String, Codable, Sendable {
+    case normal, serious, critical, shutdown
+}
+
+/// The camera as `CameraController` drives it: the phone's (`CaptureEngine`)
+/// or a fake in the tests.
+public protocol CaptureDriving: Sendable {
+    var capabilities: CameraCapabilities { get }
+    var events: AsyncStream<CaptureEvent> { get }
+    func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture
+    func start() async
+    func stop() async
+    func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws
+    func startRecording(
+        rotation: Int, limit: Int64, newFile: @escaping @Sendable (_ index: Int) throws -> URL) async throws
+    func stopRecording() async -> [SegmentedRecorder.Outcome]
+    /// Zoom inside the lens, 1 = the lens as it is. Returns the one applied.
+    func setZoom(_ factor: Double) async -> Double
+    /// Focus and exposure at a point of the sensor's frame (0...1, landscape);
+    /// `nil` = back to automatic, on the whole frame.
+    func focus(at point: SIMD2<Double>?, locked: Bool) async
+}

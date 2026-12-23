@@ -156,6 +156,14 @@ public final class RecordingStore: @unchecked Sendable {
         return recovered
     }
 
+    /// A file that could not be closed: what is on disk is judged as after a
+    /// crash.
+    func recoverFailed(_ id: UUID, isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable) async {
+        let playable = await isPlayable(movieURL(id))
+        _ = try? change(id) { $0.state = playable ? .finished : .broken }
+        lock.withLock { _ = active.remove(id) }
+    }
+
     public static let isPlayable: @Sendable (URL) async -> Bool = { url in
         guard let duration = try? await AVURLAsset(url: url).load(.duration) else { return false }
         return duration.isNumeric && duration.seconds > 0
