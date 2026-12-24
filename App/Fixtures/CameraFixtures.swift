@@ -126,11 +126,16 @@
             let answer: CameraPermissions.Answer =
                 self == .cameraPermissions ? .notAsked : self == .cameraRefused ? .denied : .granted
             let free: Int64 = self == .cameraLowSpace ? 6_000_000_000 : 84_000_000_000
+            let noPhotos = self == .cameraNoPhotos
+            let store = try? RecordingStore(root: root)
+            if noPhotos, let store { Self.fillWithoutCopies(store) }
             let host = CameraHost(
                 model: model,
                 parts: CameraParts(
-                    makeDriver: { FixtureCamera(now: { dial.now }) }, store: try? RecordingStore(root: root),
-                    saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in answer }, ask: { _ in }),
+                    makeDriver: { FixtureCamera(now: { dial.now }) }, store: store,
+                    saveCopy: { _ in !noPhotos },
+                    permissions: CameraPermissions(
+                        answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
                     memory: InMemoryKeyValueStore(), freeSpace: { free },
                     battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now }, messageSeconds: 60),
                 label: self == .cameraNoRegia ? "CAM2" : nil)
@@ -140,6 +145,18 @@
                 if fixture.isCamera { await fixture.play(host, dial) }
             }
             return host
+        }
+
+        /// Three delivered recordings, never copied to the gallery.
+        private static func fillWithoutCopies(_ store: RecordingStore) {
+            for minute in 1...3 {
+                guard let item = try? store.begin(at: Date().addingTimeInterval(Double(-60 * minute)), galleryCopy: true)
+                else { continue }
+                try? Data([1]).write(to: store.movieURL(item.id))
+                try? store.finish(item.id)
+                try? store.setGallery(item.id, .failed)
+                try? store.markDelivered(item.id)
+            }
         }
 
         @MainActor
@@ -179,7 +196,7 @@
                 await host.change { $0.wantedFPS = 120 }
             case .cameraFast:
                 await host.change { $0.wantedFPS = 120 }
-            case .cameraSettings:
+            case .cameraSettings, .cameraNoPhotos:
                 host.sheet = .settings
             default:
                 break

@@ -191,6 +191,31 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertEqual(record.label, "Ferma")
     }
 
+    /// Without the Photos permission: said where it can be changed, and the
+    /// movies that wait for a copy go only after a yes.
+    func testMoviesWithoutACopyAreFreedAfterAYes() throws {
+        continueAfterFailure = false
+        let app = launch("cameraNoPhotos")
+        XCTAssertTrue(element(app, "screen.cameraSettings").waitForExistence(timeout: 60))
+        app.swipeUp()
+        let free = app.buttons["camera.free"]
+        XCTAssertTrue(free.waitForExistence(timeout: 10))
+        XCTAssertTrue(free.label.contains("3 video"), free.label)
+        XCTAssertTrue(app.buttons["Apri Impostazioni"].exists)
+        keepScreenshot(of: app, named: "copia-senza-permesso")
+        let copy = app.switches.firstMatch
+        copy.switches.firstMatch.tap()
+        let yes = app.buttons["Cancella dal telefono"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), "turning the copy off asks about the three")
+        XCTAssertTrue(app.staticTexts["Cancellare 3 video dal telefono?"].exists)
+        keepScreenshot(of: app, named: "copia-conferma")
+        yes.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: free)
+        wait(for: [gone], timeout: 10)
+        XCTAssertTrue(app.staticTexts["3 video cancellati dal telefono."].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "copia-liberati")
+    }
+
     /// The same page from «Impostazioni».
     func testCameraSettingsFromTheSettingsTab() throws {
         continueAfterFailure = false

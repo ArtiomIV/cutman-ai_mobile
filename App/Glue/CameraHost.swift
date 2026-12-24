@@ -402,8 +402,12 @@ final class CameraHost {
         // One may be on its way to the gallery right now.
         await copied()
         countWaitingForCopy()
+        let before = waitingForCopy.count
         for id in waitingForCopy where ids.contains(id) { parts.store?.deleteMovie(id) }
         countWaitingForCopy()
+        let freed = before - waitingForCopy.count
+        model.toast.show(
+            freed == 1 ? "1 video cancellato dal telefono." : "\(freed) video cancellati dal telefono.", .done)
         await space.refresh()
         freeBytes = space.bytes
     }

@@ -30,7 +30,7 @@ if [ $# -eq 0 ]; then
         eveningMode toastRefused toastWorking removeConfirm unpairing hotspotByHand hotspotUnreachable hotspotRescan notPaired:big transfersStopped:big paired:big \
         toastRefused:big \
         cameraReady cameraRecording cameraFormat cameraInterrupted cameraHeat cameraLowSpace cameraNoRegia \
-        cameraFast cameraPermissions cameraRefused cameraSettings \
+        cameraFast cameraPermissions cameraRefused cameraSettings cameraNoPhotos \
         cameraReady:land cameraRecording:land cameraFormat:land cameraInterrupted:land cameraHeat:land \
         cameraLowSpace:land cameraNoRegia:land cameraFast:land cameraPermissions:land cameraRefused:land \
         cameraSettings:land videos:land transfers:land paired:land settings:land scanner:land eveningMode:land \

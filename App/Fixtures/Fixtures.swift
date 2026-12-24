@@ -52,6 +52,7 @@
         case cameraPermissions
         case cameraRefused
         case cameraSettings
+        case cameraNoPhotos
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
