@@ -47,18 +47,6 @@ extension CameraWords {
             : "Sempre accesa: la regia non è in uso, i video vanno in galleria."
     }
 
-    /// The word of the regia in the bar: the dot says how it is doing.
-    @MainActor
-    static func regiaShort(_ model: AppModel, isLandscape: Bool) -> String {
-        if !model.sendsCameraVideos { return "Non invia" }
-        return isLandscape ? regia(model.connection) : "Regia"
-    }
-
-    @MainActor
-    static func regiaSpoken(_ model: AppModel) -> String {
-        regia(model.connection) + (model.sendsCameraVideos ? "" : ", invio automatico spento")
-    }
-
     /// Found again after a crash.
     static func recovered(_ name: String, isLeftOut: Bool, usesRegia: Bool) -> String {
         "Registrazione recuperata dopo un'interruzione: \(name)."

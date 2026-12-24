@@ -47,7 +47,8 @@ struct ShellControls: View {
             SendIcon(isSending: model.isSending).frame(width: 26, height: 26)
         }
         // Before the badge: after it they would tell it to VoiceOver.
-        .accessibilityValue(count == 0 ? "nessun video in coda" : "\(count) video in coda")
+        .accessibilityValue(
+            (count == 0 ? "nessun video in coda" : "\(count) video in coda") + (model.sendsByHand ? ", invio a mano" : ""))
         .accessibilityIdentifier("camera.transfers")
         .overlay(alignment: .topTrailing) {
             if count > 0 {
@@ -60,6 +61,22 @@ struct ShellControls: View {
                     .frame(minWidth: 20, minHeight: 20)
                     .background(Palette.yellow, in: Capsule())
                     .offset(x: 4, y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            // Discreet: the videos do not go by themselves.
+            if model.sendsByHand {
+                Text("a mano")
+                    .font(.caption2.weight(.semibold))
+                    .fontWidth(.condensed)
+                    .foregroundStyle(Palette.text)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Palette.border, in: Capsule())
+                    .offset(y: 7)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

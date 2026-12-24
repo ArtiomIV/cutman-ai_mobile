@@ -17,6 +17,10 @@ extension AppModel {
     /// A recording started now would be sent by itself.
     public var sendsCameraVideos: Bool { usesRegia && autoSend.session != nil }
 
+    /// The regia is there, and what is recorded reaches it only when the
+    /// operator picks it from the gallery.
+    public var sendsByHand: Bool { usesRegia && record != nil && !sendsCameraVideos }
+
     /// The one running, or the last one, is sent by itself.
     public var isLastTakeSent: Bool { usesRegia && deps.preferences.cameraTakes.last?.goesByItself == true }
 

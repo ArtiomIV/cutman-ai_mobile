@@ -187,7 +187,7 @@ struct CameraHostTests {
         rig.host.setGalleryCopy(false)
         #expect(rig.host.controller?.copiesToGallery == true)
         #expect(rig.host.notice == nil, "nothing over the picture")
-        #expect(CameraWords.regiaShort(rig.model, isLandscape: false) == "Non invia")
+        #expect(rig.model.sendsByHand, "a small sign on «Invii»")
         rig.outside.holdsCopies = true
         await rig.host.record()
         #expect(rig.store.all.first?.gallery == .wanted)

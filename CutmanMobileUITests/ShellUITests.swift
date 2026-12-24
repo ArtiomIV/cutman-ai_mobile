@@ -142,4 +142,51 @@ final class ShellUITests: CutmanUITestCase {
         wait(for: [closed], timeout: 10)
         XCTAssertEqual(record.label, "Ferma")
     }
+
+    /// «Invio automatico» turned off: a small sign on «Invii», and what is
+    /// recorded stays in the gallery, said on the picture.
+    func testRecordingWithTheSendingOff() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        waitForCamera(app)
+        let transfers = app.buttons["camera.transfers"]
+        XCTAssertFalse((transfers.value as? String ?? "").contains("a mano"))
+        open("connections", app)
+        let toggle = app.switches["connection.autoSend"]
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        waitFor("value == '0'", toggle)
+        keepScreenshot(of: app, named: "invio-spento")
+        app.buttons["Chiudi"].firstMatch.tap()
+        waitFor("exists == false", element(app, "screen.connections"))
+        waitFor("value CONTAINS 'invio a mano'", transfers)
+        keepScreenshot(of: app, named: "a-mano")
+
+        let record = app.buttons["camera.record"]
+        record.tap()
+        waitFor("label == 'Ferma'", record, 20)
+        record.tap()
+        waitFor("label CONTAINS 'Salvato in galleria' AND label CONTAINS 'Non inviato'", element(app, "camera.notice"), 20)
+        keepScreenshot(of: app, named: "non-inviato")
+    }
+
+    /// The scanner takes the camera; when it goes, the camera records again.
+    func testTheCameraAfterTheScanner() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        waitForCamera(app)
+        open("connections", app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Inquadra'")).firstMatch.tap()
+        XCTAssertTrue(element(app, "screen.scanner").waitForExistence(timeout: 20))
+        app.buttons["Annulla"].tap()
+        waitFor("exists == false", element(app, "screen.scanner"))
+        app.buttons["Chiudi"].firstMatch.tap()
+        waitForCamera(app)
+        let record = app.buttons["camera.record"]
+        record.tap()
+        waitFor("label == 'Ferma'", record, 20)
+        keepScreenshot(of: app, named: "camera-dopo-scanner")
+        record.tap()
+        waitFor("label == 'Registra'", record, 20)
+    }
 }
