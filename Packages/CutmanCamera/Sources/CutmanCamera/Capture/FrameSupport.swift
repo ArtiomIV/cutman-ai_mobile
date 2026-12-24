@@ -31,8 +31,11 @@ final class FrameTextures {
         let usage: MTLTextureUsage = writable ? .shaderWrite : .shaderRead
         let attributes = [kCVMetalTextureUsage: usage.rawValue] as CFDictionary
         var texture: CVMetalTexture?
+        let format: MTLPixelFormat =
+            LUTRenderer.isLog(buffer)
+            ? (plane == 0 ? .r16Unorm : .rg16Unorm) : (plane == 0 ? .r8Unorm : .rg8Unorm)
         let status = CVMetalTextureCacheCreateTextureFromImage(
-            nil, cache, buffer, attributes, plane == 0 ? .r8Unorm : .rg8Unorm,
+            nil, cache, buffer, attributes, format,
             CVPixelBufferGetWidthOfPlane(buffer, plane), CVPixelBufferGetHeightOfPlane(buffer, plane), plane, &texture)
         guard status == kCVReturnSuccess, let texture else {
             throw LUTRendererError.failed("plane \(plane): \(status)")

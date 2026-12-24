@@ -58,7 +58,7 @@ import Testing
                     let screen = screen
                     let before = try #require(router.composer).passes
                     _ = router.route(
-                        source, isRecording: isRecording, write: { written.append($0) },
+                        source, isRecording: isRecording, write: { if let frame = $0 { written.append(frame) } },
                         deliver: { screen.show($0.value) })
                     // After the drawing is over: it could have come late.
                     for _ in 0..<2000 where router.composer?.passes == before { try await Task.sleep(for: .milliseconds(1)) }
@@ -73,28 +73,31 @@ import Testing
         #expect(try bytes(of: source) == untouched)
     }
 
-    @Test func aLatePreviewSkipsItsOwnFramesNeverTheFiles() async throws {
+    /// The pass ends only when the test says so: a frame that waited for it
+    /// would never come back.
+    @Test(.timeLimit(.minutes(1))) func aLatePreviewSkipsItsOwnFramesNeverTheFiles() async throws {
         let router = try FrameRouter()
         try router.lut.setLUT(table)
         let composer = try #require(router.composer)
-        composer.delay = 0.05
+        let gate = DispatchGroup()
+        gate.enter()
+        composer.gate = gate
         router.setPreview(setup { $0.split = .lut })
         let source = try frame(red)
         var written = 0
-        var slowest = 0.0
         let screen = screen
         for _ in 0..<60 {
-            let started = Date()
             let result = router.route(
                 source, isRecording: true, write: { _ in written += 1 }, deliver: { screen.show($0.value) })
-            slowest = max(slowest, Date().timeIntervalSince(started))
             #expect(result.screen == nil, "never the frame without its drawing: it would flicker")
-            try await Task.sleep(for: .milliseconds(4))
         }
-        #expect(written == 60)
-        #expect(slowest < 0.045, "a frame waited for the screen: \(slowest)")
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(screen.count > 1 && screen.count < 30)
+        #expect(written == 60 && composer.passes == 0 && screen.count == 0)
+        gate.leave()
+        try await settle(router, passes: 1)
+        #expect(screen.count == 1, "the others were skipped")
+        _ = router.route(source, isRecording: true, write: { _ in }, deliver: { screen.show($0.value) })
+        try await settle(router, passes: 2)
+        #expect(screen.count == 2, "and it goes on")
     }
 
     @Test func offCostsNothing() throws {
@@ -121,13 +124,16 @@ import Testing
         for _ in 0..<3 { _ = try await picture(router, frame(red)) }
         #expect(!composer.holdsMemory && composer.flushes == 1)
         // Not under a pass that is still running: at the first frame after it.
-        composer.delay = 0.2
+        let gate = DispatchGroup()
+        gate.enter()
+        composer.gate = gate
         router.setPreview(setup { $0.zebra = true })
         let screen = screen
         _ = router.route(try frame(red), isRecording: false, write: { _ in }, deliver: { screen.show($0.value) })
         router.setPreview(setup { _ in })
         _ = router.route(try frame(red), isRecording: false, write: { _ in }, deliver: { _ in })
         #expect(composer.holdsMemory && composer.flushes == 1)
+        gate.leave()
         try await settle(router, passes: 2)
         _ = try await picture(router, frame(red))
         #expect(!composer.holdsMemory && composer.flushes == 2)

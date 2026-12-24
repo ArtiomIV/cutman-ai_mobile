@@ -32,7 +32,7 @@ struct SaveRulesTests {
     /// Standard to the gallery or nowhere: what the app did before «Salva».
     @Test(arguments: [true, false]) func asBefore(gallery: Bool) {
         let today = plan(.standard, SaveTarget(galleryCopy: gallery), all)
-        #expect(today.main == .init(isForRegia: true, galleryCopy: gallery))
+        #expect(today.main == .init(galleryCopy: gallery))
         #expect(today.second == nil && today.notice == nil && !today.makesStandardAfter)
         let rates = FormatRates(standard: 200_000_000, resolution: .uhd4K, fps: 30)
         #expect(
@@ -43,18 +43,18 @@ struct SaveRulesTests {
     @Test func theRegiaAlwaysGetsStandard() {
         for format in [SaveFormat.log, .logProRes] {
             let both = plan(format, onDrive, all, drives: [drive])
-            #expect(both.main == .init(isForRegia: true, galleryCopy: false))
+            #expect(both.main == .init(galleryCopy: false))
             #expect(both.second == .init(format: format, place: .drive(id: "T7", name: "Samsung T7")))
             #expect(both.notice == nil)
             let single = plan(format, onDrive, alone, drives: [drive])
             #expect(single.main == nil && single.second == both.second)
         }
         let gallery = plan(.log, .gallery, all)
-        #expect(gallery.main?.isForRegia == true && gallery.second == .init(format: .log, place: .phone))
+        #expect(gallery.main?.galleryCopy == false && gallery.second == .init(format: .log, place: .phone))
         #expect(plan(.log, .gallery, alone).main == nil)
         let standard = plan(.standard, onDrive, all, drives: [drive])
-        #expect(standard.main?.isForRegia == true && standard.second?.format == .standard)
-        #expect(plan(.standard, .gallery, alone).main == .init(isForRegia: false, galleryCopy: true))
+        #expect(standard.main?.galleryCopy == false && standard.second?.format == .standard)
+        #expect(plan(.standard, .gallery, alone).main == .init(galleryCopy: true))
     }
 
     /// P5, and the same for a full or forbidden one.
@@ -67,7 +67,7 @@ struct SaveRulesTests {
         ] {
             for format in SaveFormat.allCases {
                 let take = plan(format, onDrive, all, drives: drives, access: access)
-                #expect(take.main == .init(isForRegia: true, galleryCopy: false) && take.second == nil)
+                #expect(take.main == .init(galleryCopy: false) && take.second == nil)
                 #expect(take.notice == .driveNotReady(why, then: .regia))
             }
         }
@@ -78,28 +78,28 @@ struct SaveRulesTests {
         let saved = plan(.logProRes, onDrive, alone)
         #expect(saved.main == nil && saved.second == .init(format: .log, place: .phone))
         #expect(saved.notice?.detail == "Se registri adesso, il video va in galleria, in Log.")
-        #expect(plan(.standard, onDrive, alone).main == .init(isForRegia: false, galleryCopy: true))
+        #expect(plan(.standard, onDrive, alone).main == .init(galleryCopy: true))
     }
 
     /// A preset may ask for what is not possible now: something is recorded
     /// all the same, and it is said.
     @Test func whatAPresetAsksAndCannotHave() {
         let noLog = SaveConditions(usesRegia: true, hasLog: false, hasDrives: true)
-        #expect(plan(.log, .gallery, noLog).main == .init(isForRegia: true, galleryCopy: true))
+        #expect(plan(.log, .gallery, noLog).main == .init(galleryCopy: true))
         #expect(plan(.log, .gallery, noLog).notice == .formatChanged(from: .log, to: .standard))
         let proRes = plan(.logProRes, .gallery, all)
         #expect(proRes.second == .init(format: .log, place: .phone))
         #expect(proRes.notice == .formatChanged(from: .logProRes, to: .log))
         #expect(plan(.log, .noCopy, all).second == .init(format: .log, place: .phone))
         #expect(plan(.log, .noCopy, all).notice == .keptInGallery)
-        #expect(plan(.standard, .noCopy, alone).main == .init(isForRegia: false, galleryCopy: true))
+        #expect(plan(.standard, .noCopy, alone).main == .init(galleryCopy: true))
         for format in SaveFormat.allCases {
             for target in [SaveTarget.gallery, .noCopy, onDrive] {
                 for now in [all, alone, noLog] {
                     for drives in [[], [drive]] {
                         let take = plan(format, target, now, drives: drives)
                         #expect(take.main != nil || take.second != nil)
-                        #expect(now.usesRegia == (take.main?.isForRegia == true))
+                        #expect(!now.usesRegia || take.main != nil)
                         #expect(take.second?.format != .logProRes || take.second?.isOnDrive == true)
                     }
                 }

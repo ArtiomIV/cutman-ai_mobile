@@ -4,7 +4,8 @@ import Foundation
 /// regia and the one the operator keeps.
 public struct RecordingKind: Codable, Sendable, Equatable {
     public var format = SaveFormat.standard
-    /// To the queue. A Log is never sent.
+    /// The queue may take it, now or by hand. Never a Log, nor a file on a
+    /// drive.
     public var isForRegia = true
     /// The same for the files of one take.
     public var take: UUID?

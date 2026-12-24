@@ -121,7 +121,7 @@ struct RecipeControllerTests {
         return recipe
     }
 
-    @Test func theLastValueWins() async throws {
+    @Test(.timeLimit(.minutes(1))) func theLastValueWins() async throws {
         let camera = try await opened()
         for contrast in 1...100 { camera.preview(recipe(contrast), from: nil) }
         await camera.cooking?.value
@@ -129,9 +129,11 @@ struct RecipeControllerTests {
         #expect(shown.last == .candidate(recipe(100).table(), intensity: 1))
         #expect(shown.count < 10, "the ones in between are not made")
         // Let go of while one is being made: it does not come back.
-        camera.preview(recipe(5), from: nil)
-        while camera.wantedRecipe != nil { await Task.yield() }
-        #expect(camera.cooking != nil)
+        // Made in an instant, it may be over before this test looks: again.
+        repeat {
+            camera.preview(recipe(5), from: nil)
+            while camera.wantedRecipe != nil { await Task.yield() }
+        } while camera.cooking == nil
         camera.preview(nil)
         try await Task.sleep(for: .milliseconds(300))
         #expect(camera.comparison == nil && driver.previews.last?.split == .off)

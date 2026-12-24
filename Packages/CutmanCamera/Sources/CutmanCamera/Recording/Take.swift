@@ -28,7 +28,7 @@ public struct Take: Sendable {
     }
 
     func newMain(_ main: TakePlan.Main) throws -> URL {
-        let kind = RecordingKind(isForRegia: main.isForRegia, take: id)
+        let kind = RecordingKind(take: id)
         return store.movieURL(try store.begin(at: now(), galleryCopy: main.galleryCopy, kind: kind).id)
     }
 

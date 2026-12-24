@@ -17,7 +17,7 @@
         let capabilities: CameraCapabilities
         private let send: AsyncStream<CaptureEvent>.Continuation
         private let lock = NSLock()
-        private var running: (recorder: SegmentedRecorder, since: Date)?
+        private var running: (recorder: TakeRecorder, since: Date)?
         private var mode = StabilizationMode.off
         private var shown = FixtureLook()
         private var changes = 0
@@ -122,28 +122,25 @@
         func setAudioMeter(_ on: Bool) { lock.withLock { hears = on } }
         func audioLevels() -> [AudioLevel] { levels }
 
-        func startRecording(
-            rotation: Int, limit: Int64, newFile: @escaping @Sendable (_ index: Int) throws -> URL
-        ) async throws {
-            let recorder = try SegmentedRecorder { index in
-                try MovieWriter(
-                    url: try newFile(index), format: .init(width: 640, height: 360, fps: 30, rotation: rotation))
-            }
+        func startRecording(rotation: Int, take: Take) async throws {
+            let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: rotation) }
+            guard await recorder.opened() else { throw CaptureError.noFile }
             let since = now()
             lock.withLock { running = (recorder, since) }
         }
 
-        func stopRecording() async -> [SegmentedRecorder.Outcome] {
+        func stopRecording() async -> TakeRecorder.Outcome {
             let ended = lock.withLock {
                 defer { running = nil }
                 return running
             }
-            guard let (recorder, since) = ended else { return [] }
+            guard let (recorder, since) = ended else { return .init() }
             // The first and the last frame: a file as long as it looked.
             if let frame = try? Self.black() {
                 let seconds = max(1, now().timeIntervalSince(since))
-                try? recorder.append(frame, at: .zero)
-                try? recorder.append(frame, at: CMTime(seconds: seconds, preferredTimescale: 600))
+                try? recorder.append(standard: frame, original: frame, at: .zero)
+                try? recorder.append(
+                    standard: frame, original: frame, at: CMTime(seconds: seconds, preferredTimescale: 600))
             }
             return await recorder.finish()
         }

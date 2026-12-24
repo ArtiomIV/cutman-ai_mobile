@@ -43,7 +43,7 @@
         private var baseZoom = 1.0
 
         // frames
-        private var recorder: SegmentedRecorder?
+        private var recorder: TakeRecorder?
         private let picture = PictureFeed()
         private var stats = CaptureStats()
         private var failureSent = false
@@ -101,12 +101,16 @@
             -> ActiveCapture
         {
             guard let entry = catalog.entry(id) else { throw CaptureError.noLens(id) }
+            let isLog = settings.saveFormat.isLog
             guard
                 let index = entry.lens.formats.firstIndex(where: {
                     $0.resolution == settings.resolution && $0.supports(fps: fps)
                 })
             else { throw CaptureError.notSupported }
-            let capability = entry.lens.formats[index]
+            let logFormat = isLog ? LensCatalog.logFormat(entry, settings.resolution, fps: fps) : nil
+            if isLog, logFormat == nil { throw CaptureError.notSupported }
+            let format = logFormat?.av ?? entry.formats[index]
+            let capability = logFormat?.capability ?? entry.lens.formats[index]
             let fitted = settings.fitted(to: capability, fps: fps)
             let device = entry.device
 
@@ -135,13 +139,13 @@
             } catch {
                 throw CaptureError.cannotConfigure("lock")
             }
-            device.activeFormat = entry.formats[index]
+            device.activeFormat = format
             // 1/30 exactly may fall a hair outside «...30.00003»: the range's own end then.
-            let duration = Self.frameDuration(fps: fps, in: entry.formats[index])
+            let duration = Self.frameDuration(fps: fps, in: format)
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
-            device.activeColorSpace = .sRGB
-            if entry.formats[index].isVideoHDRSupported {
+            device.activeColorSpace = isLog ? .appleLog : .sRGB
+            if format.isVideoHDRSupported {
                 device.automaticallyAdjustsVideoHDREnabled = false
                 device.isVideoHDREnabled = false
             }
@@ -156,6 +160,21 @@
             if let connection = videoOutput.connection(with: .video), connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = fitted.stabilization.av
             }
+            // What the output offers follows the format, once it is in use.
+            session.commitConfiguration()
+            session.beginConfiguration()
+            let half = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            let full = kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
+            let wanted: [OSType] =
+                switch settings.saveFormat {
+                case .standard: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+                case .log: [half, full]
+                case .logProRes: [full, half]
+                }
+            guard let pixels = wanted.first(where: videoOutput.availableVideoPixelFormatTypes.contains),
+                device.activeColorSpace == (isLog ? .appleLog : .sRGB)
+            else { throw CaptureError.notSupported }
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pixels]
             self.capability = capability
             self.fitted = fitted
             applyExposure(ExposureServo(settings: settings, format: capability, fps: fps), to: device)
@@ -421,29 +440,34 @@
 
         /// - Parameters:
         ///   - rotation: clockwise degrees to show the frame upright.
-        ///   - newFile: the URL of the next file (more than one only past the
-        ///     regia's size limit); never called on the main thread.
-        public func startRecording(
-            rotation: Int, limit: Int64,
-            newFile: @escaping @Sendable (_ index: Int) throws -> URL
-        ) async throws {
-            try await onControl { engine in
+        ///   - take: its files, from `TakeStorage.take`.
+        public func startRecording(rotation: Int, take: Take) async throws {
+            let recorder = try await onControl { engine in
                 guard let active = engine.active else { throw CaptureError.notSupported }
-                let video = engine.videoOutput.recommendedVideoSettings(
-                    forVideoCodecType: .hevc, assetWriterOutputFileType: .mov)
                 let audio =
                     active.hasAudio ? engine.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov) : nil
-                let format = MovieWriter.Format(
-                    width: active.resolution.width, height: active.resolution.height, fps: active.fps,
-                    rotation: rotation, video: video, audio: audio)
                 guard engine.frames.sync(execute: { engine.recorder == nil }) else {
                     throw CaptureError.alreadyRecording
                 }
                 // Opening a file takes longer than a frame lasts: here, where
                 // no frame waits. `control` is serial, so no second start.
-                let recorder = try SegmentedRecorder(limit: limit) { index in
-                    try MovieWriter(url: try newFile(index), format: format)
+                return try TakeRecorder(take) { content in
+                    // iOS's advice for HEVC; ProRes needs none.
+                    let video =
+                        content == .logProRes
+                        ? nil
+                        : engine.videoOutput.recommendedVideoSettings(
+                            forVideoCodecType: .hevc, assetWriterOutputFileType: .mov)
+                    return MovieWriter.Format(
+                        width: active.resolution.width, height: active.resolution.height, fps: active.fps,
+                        rotation: rotation, video: video, audio: audio)
                 }
+            }
+            guard await recorder.opened() else {
+                _ = await recorder.finish()
+                throw CaptureError.noFile
+            }
+            try await onControl { engine in
                 engine.frames.sync {
                     engine.failureSent = false
                     engine.recorder = recorder
@@ -452,8 +476,8 @@
         }
 
         /// Closes the files. Empty when nothing was being recorded.
-        public func stopRecording() async -> [SegmentedRecorder.Outcome] {
-            let recorder: SegmentedRecorder? = await withCheckedContinuation { continuation in
+        public func stopRecording() async -> TakeRecorder.Outcome {
+            let recorder: TakeRecorder? = await withCheckedContinuation { continuation in
                 frames.async {
                     let running = self.recorder
                     self.recorder = nil
@@ -461,7 +485,7 @@
                 }
             }
             // Out of `frames` now: nobody else touches it.
-            return await recorder?.finish() ?? []
+            return await recorder?.finish() ?? TakeRecorder.Outcome()
         }
 
         public func currentStats(reset: Bool = false) async -> CaptureStats {
@@ -539,7 +563,7 @@
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let started = CACurrentMediaTime()
             let routed = router.route(original, isRecording: recorder != nil) { frame in
-                record { try $0.append(frame, at: time) }
+                record { try $0.append(standard: frame, original: original, at: time) }
             } deliver: { [weak self] picture in
                 guard let self else { return }
                 self.frames.async { self.picture.show(picture.value, at: time) }
@@ -565,7 +589,7 @@
             stats.lateReasons[(reason as? String) ?? "unknown", default: 0] += 1
         }
 
-        private func record(_ append: (SegmentedRecorder) throws -> Void) {
+        private func record(_ append: (TakeRecorder) throws -> Void) {
             guard let recorder, !failureSent else { return }
             do {
                 try append(recorder)

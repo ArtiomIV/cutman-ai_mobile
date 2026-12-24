@@ -5,6 +5,8 @@ public enum CaptureError: Error, Sendable, Equatable {
     case notSupported
     case cannotConfigure(String)
     case alreadyRecording
+    /// The drive did not open, and there is no other file.
+    case noFile
 }
 
 /// What the pipeline has done since the last reset.
@@ -68,9 +70,8 @@ public protocol CaptureDriving: Sendable {
     func start() async
     func stop() async
     func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws
-    func startRecording(
-        rotation: Int, limit: Int64, newFile: @escaping @Sendable (_ index: Int) throws -> URL) async throws
-    func stopRecording() async -> [SegmentedRecorder.Outcome]
+    func startRecording(rotation: Int, take: Take) async throws
+    func stopRecording() async -> TakeRecorder.Outcome
     /// Zoom inside the lens, 1 = the lens as it is. Returns the one applied.
     func setZoom(_ factor: Double) async -> Double
     /// Focus and exposure at a point of the sensor's frame (0...1, landscape);

@@ -49,11 +49,18 @@ public struct LensCapability: Codable, Sendable, Equatable, Identifiable {
     /// 0.5, 1, 2, 5: what the button says.
     public var zoom: Double
     public var formats: [FormatCapability]
+    /// Those in Apple Log; empty = this iPhone has none.
+    public var logFormats: [FormatCapability]
 
-    public init(id: String, zoom: Double, formats: [FormatCapability]) {
+    public init(id: String, zoom: Double, formats: [FormatCapability], logFormats: [FormatCapability] = []) {
         self.id = id
+        self.logFormats = logFormats
         self.zoom = zoom
         self.formats = formats
+    }
+
+    public func hasLog(fps: Int, at resolution: VideoResolution) -> Bool {
+        logFormats.contains { $0.resolution == resolution && $0.supports(fps: fps) }
     }
 
     public func supports(fps: Int, at resolution: VideoResolution) -> Bool {

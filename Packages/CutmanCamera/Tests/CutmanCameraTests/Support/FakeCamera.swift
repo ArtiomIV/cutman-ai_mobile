@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 @testable import CutmanCamera
@@ -60,6 +61,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var log: [String] = []
     private var url: URL?
     private var lutOn = false
+    private var films = 0
+    private var recorder: TakeRecorder?
     private var canApply = true
     private var values: CameraReadout?
     private var setups: [PreviewSetup] = []
@@ -85,6 +88,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         get { lock.withLock { state.stabilization } }
         set { lock.withLock { state.stabilization = newValue } }
     }
+    /// More than 0 = real files, of so many frames each, by the real writers.
+    var framesToFilm: Int { get { lock.withLock { films } } set { lock.withLock { films = newValue } } }
     /// Off = a camera that knows only `configure`.
     var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
     var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
@@ -112,11 +117,13 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     func start() async { lock.withLock { log.append("start") } }
     func stop() async { lock.withLock { log.append("stop") } }
     func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws { lock.withLock { lutOn = table != nil } }
-    func startRecording(rotation: Int, limit: Int64, newFile: @escaping @Sendable (Int) throws -> URL) async throws {
+    func startRecording(rotation: Int, take: Take) async throws {
         lock.withLock { log.append("opening") }
         await opening?.wait()
         if starts == .failsBeforeTheFile { throw CaptureError.notSupported }
-        let file = try newFile(0)
+        if framesToFilm > 0 { return try await film(take) }
+        guard let main = take.plan.main else { throw CaptureError.noFile }
+        let file = try take.newMain(main)
         if starts == .failsAfterTheFile { throw MovieWriterError.cannotStart("encoder") }
         if ends != .missing { try Data([1]).write(to: file) }
         lock.withLock {
@@ -124,20 +131,36 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
             log.append("record \(rotation)")
         }
     }
-    func stopRecording() async -> [SegmentedRecorder.Outcome] {
+    private func film(_ take: Take) async throws {
+        let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: 0, audio: nil) }
+        guard await recorder.opened() else { throw CaptureError.noFile }
+        let (standard, original) = (try frame([0.5, 0.5, 0.5]), try logFrame([0.49, 0.49, 0.49]))
+        for index in 0..<framesToFilm {
+            while !recorder.isReady { try await Task.sleep(for: .milliseconds(2)) }
+            try recorder.append(
+                standard: standard, original: original, at: CMTime(value: CMTimeValue(index), timescale: 30))
+        }
+        lock.withLock { self.recorder = recorder }
+    }
+    func stopRecording() async -> TakeRecorder.Outcome {
+        let filmed = lock.withLock {
+            defer { recorder = nil }
+            return recorder
+        }
+        if let filmed { return await filmed.finish() }
         let running = lock.withLock {
             defer { url = nil }
             return url
         }
-        guard let file = running else { return [] }
+        guard let file = running else { return .init() }
         lock.withLock { log.append("closing") }
         await closing?.wait()
         lock.withLock { log.append("closed") }
         let done = RecordedFile(url: file, seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
         switch ends {
-        case .closed: return [.init(url: file, result: .success(done))]
-        case .empty: return [.init(url: file, result: .failure(MovieWriterError.empty))]
-        case .failed, .missing: return [.init(url: file, result: .failure(MovieWriterError.failed("disk")))]
+        case .closed: return .init(phone: [.init(url: file, result: .success(done))])
+        case .empty: return .init(phone: [.init(url: file, result: .failure(MovieWriterError.empty))])
+        case .failed, .missing: return .init(phone: [.init(url: file, result: .failure(MovieWriterError.failed("disk")))])
         }
     }
     func setZoom(_ factor: Double) async -> Double { min(factor, 10) }

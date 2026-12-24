@@ -39,9 +39,10 @@
                     // ones pay with a smaller readout.
                     .sorted { Self.topRate($0.1) < Self.topRate($1.1) }
                 guard !usable.isEmpty else { continue }
+                let logs = Self.logFormats(device).map(\.capability)
                 entries.append(
                     Entry(
-                        lens: LensCapability(id: name, zoom: zoom, formats: usable.map(\.1)), device: device,
+                        lens: LensCapability(id: name, zoom: zoom, formats: usable.map(\.1), logFormats: logs), device: device,
                         deviceZoom: 1, formats: usable.map(\.0)))
                 // The ultra-wide declares one too (0.89x, seen on an iPhone 16
                 // Pro Max): next to the 1x it is of no use to anybody.
@@ -55,7 +56,7 @@
                     entries.append(
                         Entry(
                             lens: LensCapability(
-                                id: "\(name)@\(crop)", zoom: zoom * crop, formats: sharp.map(\.1)),
+                                id: "\(name)@\(crop)", zoom: zoom * crop, formats: sharp.map(\.1), logFormats: logs),
                             device: device, deviceZoom: crop, formats: sharp.map(\.0)))
                 }
             }
@@ -92,12 +93,30 @@
             format.frameRates.map(\.upperBound).max() ?? 0
         }
 
-        /// `nil` for what the app does not record: photo sizes, 10 bit, Log.
-        private static func capability(_ format: AVCaptureDevice.Format) -> FormatCapability? {
+        /// The format to record in Apple Log with; `nil` = this lens has none.
+        static func logFormat(_ entry: Entry, _ resolution: VideoResolution, fps: Int)
+            -> (av: AVCaptureDevice.Format, capability: FormatCapability)?
+        {
+            logFormats(entry.device).first { $0.capability.resolution == resolution && $0.capability.supports(fps: fps) }
+                .map { ($0.av, $0.capability) }
+        }
+
+        private static func logFormats(_ device: AVCaptureDevice)
+            -> [(av: AVCaptureDevice.Format, capability: FormatCapability)]
+        {
+            device.formats.compactMap { format in capability(format, isLog: true).map { (format, $0) } }
+                .sorted { topRate($0.capability) < topRate($1.capability) }
+        }
+
+        /// `nil` for what the app does not record in Standard.
+        private static func capability(_ format: AVCaptureDevice.Format, isLog: Bool = false) -> FormatCapability? {
             let description = format.formatDescription
             guard
-                CMFormatDescriptionGetMediaSubType(description) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                format.supportedColorSpaces.contains(.sRGB)
+                // Those in Log are 4:2:2; the output is asked for what it needs.
+                isLog
+                    || CMFormatDescriptionGetMediaSubType(description)
+                        == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                format.supportedColorSpaces.contains(isLog ? .appleLog : .sRGB)
             else { return nil }
             let size = CMVideoFormatDescriptionGetDimensions(description)
             guard

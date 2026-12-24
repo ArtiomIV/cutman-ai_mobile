@@ -103,8 +103,8 @@ final class PreviewComposer: @unchecked Sendable {
     private var frozenPool = FramePool()
     /// Buffers and textures of the passes, not yet given back.
     private(set) var holdsMemory = false
-    /// Tests make the pass slow with this.
-    var delay = 0.0
+    /// Tests keep the passes from ending with this.
+    var gate: DispatchGroup?
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
@@ -127,6 +127,8 @@ final class PreviewComposer: @unchecked Sendable {
     var flushes: Int { textures.flushes }
     /// Frames shown without what was asked.
     var failures: Int { lock.withLock { state.failures } }
+    /// Nothing asked: the frame is shown as it is.
+    var isPlain: Bool { lock.withLock { state.setup.isPlain } }
     var isFrozen: Bool { lock.withLock { state.frozen != nil } }
 
     /// From the next frame on. Asking for `.frozen` again after another split
@@ -246,7 +248,7 @@ final class PreviewComposer: @unchecked Sendable {
         }
         let held = Unchecked((used, original, shown, frozen))
         let made = Unchecked(output)
-        let delay = delay
+        let gate = gate
         commands.addCompletedHandler { [self] commands in
             let failed = commands.error != nil
             let done: @Sendable () -> Void = {
@@ -254,8 +256,8 @@ final class PreviewComposer: @unchecked Sendable {
                 self.finished(failed: failed)
                 deliver(failed ? Unchecked(held.value.2) : made)
             }
-            if delay > 0 {
-                DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: done)
+            if let gate {
+                gate.notify(queue: .global(), execute: done)
             } else {
                 done()
             }

@@ -16,16 +16,19 @@ public struct CameraEnvironment: Sendable {
     /// Saved data that cannot be read, kept somewhere before it is written over.
     public var keepAside: @Sendable (Data) -> Void
     public var now: @Sendable () -> Date
-    /// The gallery copy is made whatever `galleryCopy` says: nobody else gets
-    /// the video.
+    /// The regia does not get the next take: the file it would get goes to the
+    /// gallery whatever `galleryCopy` says, or it would be nowhere.
     public var mustCopyToGallery: @MainActor @Sendable () -> Bool
+    /// The external drives of the phone.
+    public var drives: any DriveProviding
 
     public init(
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
         keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
-        library: LUTLibrary? = nil, mustCopyToGallery: @escaping @MainActor @Sendable () -> Bool = { false }
+        library: LUTLibrary? = nil, mustCopyToGallery: @escaping @MainActor @Sendable () -> Bool = { false },
+        drives: any DriveProviding = SystemDrives()
     ) {
         self.load = load
         self.save = save
@@ -36,6 +39,7 @@ public struct CameraEnvironment: Sendable {
         self.now = now
         self.library = library
         self.mustCopyToGallery = mustCopyToGallery
+        self.drives = drives
     }
 
     /// Reads the disk the first time: never from the main actor.
@@ -56,7 +60,9 @@ public struct CameraEnvironment: Sendable {
 struct CameraMemory: Codable, Equatable {
     var book = PresetBook()
     var lensID: String?
+    /// Until «Dove salvare» existed; still written for an older version.
     var galleryCopy = true
+    var target: SaveTarget?
     /// Measured bytes per minute, by `CameraController.rateKey`.
     var measured: [String: Int64] = [:]
     var aids = CameraAids()
@@ -70,6 +76,7 @@ extension CameraMemory {
         book = try saved.decode(PresetBook.self, forKey: .book)
         lensID = saved.tolerant(.lensID, nil)
         galleryCopy = saved.tolerant(.galleryCopy, true)
+        target = saved.tolerant(.target, nil)
         measured = saved.readable(.measured)
         aids = saved.tolerant(.aids, CameraAids())
     }
@@ -132,7 +139,9 @@ public final class CameraController {
     public private(set) var isLUTMissing = false
     /// The app's own, then the imported and created ones.
     public private(set) var luts = LUTItem.builtIn
-    public private(set) var galleryCopy = true
+    /// «Dove salvare», the drives, and what to say of them.
+    public let storage: TakeStorage
+    public var galleryCopy: Bool { storage.target == .gallery }
     /// `setAids`.
     public internal(set) var aids = CameraAids()
     /// What iOS really turned on; `nil` until known.
@@ -196,6 +205,8 @@ public final class CameraController {
     /// `configure` again.
     @ObservationIgnored private var configured: Configured?
     @ObservationIgnored private var listening: Task<Void, Never>?
+    /// The files of the take that runs.
+    @ObservationIgnored private var running: TakePlan?
     /// The file being opened (`false` = it could not be), then the files being
     /// closed, then their way to the queue and the gallery.
     @ObservationIgnored private var starting: Task<Bool, Never>?
@@ -220,7 +231,9 @@ public final class CameraController {
             memory = saved.memory ?? CameraMemory()
         }
         book = memory.book
-        galleryCopy = memory.galleryCopy
+        storage = TakeStorage(
+            drives: environment.drives, folder: store.root,
+            target: memory.target ?? SaveTarget(galleryCopy: memory.galleryCopy))
         aids = memory.aids
         readLUTs()
         lensID = Self.lens(memory.lensID, in: capabilities)
@@ -246,6 +259,8 @@ public final class CameraController {
         var fps: Int
         var stabilization: StabilizationMode
         var microphone: Bool
+        /// It decides the format of the camera and of its frames.
+        var saveFormat: SaveFormat
     }
 
     /// The remembered lens if this phone has it, else the 1x.
@@ -397,7 +412,7 @@ public final class CameraController {
     /// before the tap.
     public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
         guard state == .recording || state.isClosing else { return nil }
-        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization]
+        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat]
         let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
             .filter(fixed.contains)
         return changed.isEmpty ? nil : .whileRecording(changed)
@@ -427,10 +442,16 @@ public final class CameraController {
     }
 
     /// What happens now: the choice (`galleryCopy`), or yes when it must be.
-    public var copiesToGallery: Bool { galleryCopy || environment.mustCopyToGallery() }
+    public var copiesToGallery: Bool {
+        let plan = nextPlan
+        return plan.main?.galleryCopy == true || plan.second?.place == .phone
+    }
 
-    public func setGalleryCopy(_ on: Bool) {
-        galleryCopy = on
+    public func setGalleryCopy(_ on: Bool) { setTarget(on ? .gallery : .noCopy) }
+
+    /// Of the next take: the one that runs has its files.
+    public func setTarget(_ target: SaveTarget) {
+        storage.target = target
         remember()
         checkSpace()
     }
@@ -483,19 +504,19 @@ public final class CameraController {
 
     private func startFile(rotation: Int, restart: Bool) async -> Bool {
         let store = store
-        let wantsCopy = copiesToGallery
-        let now = environment.now
         // No effect on a session that runs.
         if restart || isSessionDown { await startSession() }
         do {
-            try await driver.startRecording(rotation: rotation, limit: SegmentedRecorder.maxFileBytes) { _ in
-                store.movieURL(try store.begin(at: now(), galleryCopy: wantsCopy).id)
-            }
+            let take = await storage.take(
+                nextPlan, settings: book.current, rates: rates, store: store, now: environment.now)
+            running = take.plan
+            try await driver.startRecording(rotation: rotation, take: take)
             return true
         } catch {
             // Written down before the file was opened: without this it would
             // come back at the next launch as a video to recover.
             for id in store.unsettled { store.discardEmpty(id) }
+            running = nil
             startFailed = true
             return false
         }
@@ -516,6 +537,9 @@ public final class CameraController {
 
     /// Every second or so while the screen is open.
     public func tick() async {
+        storage.refresh()
+        // Seconds of writing: not on the way of a tick.
+        if state == .ready { Task { await self.storage.measureIfNeeded(for: self.nextPlan) } }
         checkSpace()
         if space == .stop, state == .recording { await perform(.interrupted(.noSpace)) }
         await readStabilization()
@@ -576,19 +600,22 @@ public final class CameraController {
         starting = nil
         var closed = ClosedRecording(seconds: 0, files: 0, cause: cause)
         var saved: [UUID] = []
-        for outcome in await driver.stopRecording() {
+        let ended = await driver.stopRecording()
+        for outcome in ended.phone {
             guard let id = UUID(uuidString: outcome.url.deletingPathExtension().lastPathComponent),
                 store.unsettled.contains(id)
             else { continue }
             switch outcome.result {
             case .success(let file):
                 try? store.finish(id)
-                closed.seconds += file.seconds
-                closed.files += 1
-                saved.append(id)
-                if file.seconds >= 10, let active {
-                    memory.measured[Self.rateKey(active)] = Int64(Double(file.bytes) / file.seconds * 60)
+                let format = store.recording(id)?.kind.format ?? .standard
+                // The same seconds twice, when a Log is written too.
+                if format == .standard || running?.main == nil {
+                    closed.seconds += file.seconds
+                    closed.files += 1
                 }
+                saved.append(id)
+                measure(file, format)
             case .failure(MovieWriterError.empty):
                 store.discardEmpty(id)
             case .failure:
@@ -597,6 +624,18 @@ public final class CameraController {
         }
         // Begun, but with no writer (a second file that could not be opened).
         for id in store.unsettled { await judge(id, &closed, &saved) }
+        for case .success(let file) in (ended.drive ?? []).map(\.result) {
+            measure(file, running?.second?.format ?? .standard)
+            guard running?.main == nil else { continue }
+            closed.seconds += file.seconds
+            closed.files += 1
+        }
+        // Cut with its drive: what is safe there.
+        if closed.files == 0, let stop = ended.stopped, stop.seconds > 0 {
+            closed.seconds = stop.seconds
+            closed.files = 1
+        }
+        running = nil
         if closed.files == 0, closed.problem == nil { closed.problem = .empty }
         lastClosed = closed
         recordingSince = nil
@@ -620,6 +659,11 @@ public final class CameraController {
         }
     }
 
+    private func measure(_ file: RecordedFile, _ format: SaveFormat) {
+        guard file.seconds >= 10, let active else { return }
+        memory.measured[Self.rateKey(active, format)] = Int64(Double(file.bytes) / file.seconds * 60)
+    }
+
     /// What is on disk may still play: treated as after a crash.
     private func judge(_ id: UUID, _ closed: inout ClosedRecording, _ saved: inout [UUID]) async {
         guard let found = await store.recoverFailed(id, playableSeconds: playableSeconds) else { return }
@@ -641,7 +685,31 @@ public final class CameraController {
 
     // MARK: -
 
-    private var lutLimit: Int? { book.current.lutID == nil ? nil : lutFrameRateLimit }
+    /// Whether the lens in use records in Apple Log at the rate in use.
+    public var hasLog: Bool {
+        guard let active else { return false }
+        return capabilities.lens(lensID)?.hasLog(fps: active.fps, at: active.resolution) ?? false
+    }
+
+    /// The files of the next take, and what to say before it.
+    public var nextPlan: TakePlan {
+        storage.plan(
+            book.current.saveFormat, storage.conditions(usesRegia: !environment.mustCopyToGallery(), hasLog: hasLog))
+    }
+
+    private var rates: FormatRates {
+        let standard = active.flatMap { memory.measured[Self.rateKey($0)] } ?? active.map(Self.estimate) ?? 1
+        return FormatRates(
+            standard: standard, log: active.flatMap { memory.measured[Self.rateKey($0, .log)] },
+            resolution: active?.resolution ?? .uhd4K, fps: active?.fps ?? 30)
+    }
+
+    private var lutLimit: Int? { Self.isRendered(book.current) ? lutFrameRateLimit : nil }
+
+    /// A pass of the GPU on every frame: a LUT, or the conversion of a Log.
+    private static func isRendered(_ settings: CameraSettings) -> Bool {
+        settings.lutID != nil || settings.saveFormat.isLog
+    }
 
     /// Gives lens and settings to the camera. Calls queue up: two quick taps
     /// never leave the first one's values on.
@@ -659,7 +727,7 @@ public final class CameraController {
         let settings = book.current
         // First: whatever is decided below is about the state of after.
         let table: CubeLUT? = if let id = settings.lutID { await environment.loadedTable(id) } else { nil }
-        let lutLimit = settings.lutID == nil ? nil : lutFrameRateLimit
+        let lutLimit = Self.isRendered(settings) ? lutFrameRateLimit : nil
         let recording = state == .recording ? active : nil
         guard
             let rate = capabilities.resolve(
@@ -668,17 +736,21 @@ public final class CameraController {
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
         do {
+            // A lens or a rate without Log: `nextPlan` says so, and records Standard.
+            var used = settings
+            let hasLog = capabilities.lens(lensID)?.hasLog(fps: fps, at: settings.resolution) ?? false
+            if !hasLog { used.saveFormat = .standard }
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
             let wanted = Configured(
                 lensID: lensID, resolution: settings.resolution, fps: fps, stabilization: settings.stabilization,
-                microphone: hasMicrophone)
+                microphone: hasMicrophone, saveFormat: used.saveFormat)
             var isDone = false
-            if configured == wanted { isDone = await driver.apply(settings) }
+            if configured == wanted { isDone = await driver.apply(used) }
             if !isDone {
                 let isSameLens = configured?.lensID == wanted.lensID
                 configured = nil
                 active = try await driver.configure(
-                    lens: wanted.lensID, settings: settings, fps: fps, audio: hasMicrophone)
+                    lens: wanted.lensID, settings: used, fps: fps, audio: hasMicrophone)
                 configured = wanted
                 // The camera starts again from its own zoom and from
                 // automatic: the screen must not say otherwise.
@@ -709,14 +781,14 @@ public final class CameraController {
 
     private func checkSpace() {
         guard let free = environment.freeBytes() else { return }
-        let rate = active.flatMap { memory.measured[Self.rateKey($0)] } ?? active.map(Self.estimate) ?? 1
         // What this recording has written still needs its other copies.
-        let pending = recordingSince.map { Int64(Double(rate) * max(0, environment.now().timeIntervalSince($0)) / 60) }
-        space = SpaceBudget(freeBytes: free, bytesPerMinute: rate, galleryCopy: copiesToGallery)
-            .level(pendingBytes: pending ?? 0)
+        let minutes = recordingSince.map { max(0, environment.now().timeIntervalSince($0)) / 60 } ?? 0
+        space = storage.space(running ?? nextPlan, freeBytes: free, rates: rates, recordedMinutes: minutes)
     }
 
-    static func rateKey(_ active: ActiveCapture) -> String { "\(active.resolution.rawValue)-\(active.fps)" }
+    static func rateKey(_ active: ActiveCapture, _ format: SaveFormat = .standard) -> String {
+        "\(active.resolution.rawValue)-\(active.fps)" + (format == .standard ? "" : "-\(format.rawValue)")
+    }
 
     /// Until a recording has been measured: 200 MB a minute for 4K 30, in
     /// proportion to the pixels per second.
@@ -729,6 +801,7 @@ public final class CameraController {
         memory.book = book
         memory.lensID = lensID
         memory.galleryCopy = galleryCopy
+        memory.target = storage.target
         memory.aids = aids
         // `use` lets no NaN in; should one come, only its value is lost.
         let encoder = JSONEncoder()

@@ -3,9 +3,9 @@ import Foundation
 /// The files of the next take, decided before it starts from «Salva», «Dove
 /// salvare» and what is connected.
 public struct TakePlan: Sendable, Equatable {
-    /// The Standard on the phone: for the regia, or for the gallery alone.
+    /// The Standard on the phone. Whether the regia gets it now, later by hand
+    /// or never is not decided here.
     public struct Main: Sendable, Equatable {
-        public var isForRegia: Bool
         public var galleryCopy: Bool
     }
 
@@ -59,9 +59,9 @@ public struct TakePlan: Sendable, Equatable {
                 access != .granted ? .notAllowed : drive == nil ? .missing : drive?.fitness == .full ? .full : nil
             if let drive, unready == nil {
                 second = Second(format: format, place: .drive(id: id, name: drive.name))
-                main = now.usesRegia ? Main(isForRegia: true, galleryCopy: false) : nil
+                main = now.usesRegia ? Main(galleryCopy: false) : nil
             } else if now.usesRegia {
-                main = Main(isForRegia: true, galleryCopy: false)
+                main = Main(galleryCopy: false)
                 notice = .driveNotReady(unready ?? .missing, then: .regia)
                 return
             } else {
@@ -81,10 +81,10 @@ public struct TakePlan: Sendable, Equatable {
                 notice = notice ?? .keptInGallery
             }
             if format == .standard {
-                main = Main(isForRegia: now.usesRegia, galleryCopy: target == .gallery)
+                main = Main(galleryCopy: target == .gallery)
             } else {
                 second = Second(format: format, place: .phone)
-                main = now.usesRegia ? Main(isForRegia: true, galleryCopy: false) : nil
+                main = now.usesRegia ? Main(galleryCopy: false) : nil
             }
         }
         if mode == .standardAfter, main != nil, second?.format.isLog == true {
@@ -127,7 +127,8 @@ extension TakePlan {
             budget.writtenPerMinute += rate
             budget.neededLaterPerMinute += rate * copies
         }
-        if let main { add(rates.standard, copies: (main.isForRegia ? 1 : 0) + (main.galleryCopy ? 1 : 0)) }
+        // Its parts to send, and the gallery's.
+        if let main { add(rates.standard, copies: main.galleryCopy ? 2 : 1) }
         if let second, !second.isOnDrive { add(rates[second.format], copies: 1) }
         // The Standard itself and its parts to send.
         if makesStandardAfter { budget.neededLaterPerMinute += rates.standard * 2 }
