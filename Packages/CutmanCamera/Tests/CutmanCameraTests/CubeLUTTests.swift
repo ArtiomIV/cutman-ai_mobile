@@ -46,6 +46,17 @@ struct CubeLUTTests {
         #expect(throws: error) { try cube(text) }
     }
 
+    @Test func oddFilesOfOtherPrograms() throws {
+        let bom = Data([0xEF, 0xBB, 0xBF])
+        #expect(try CubeLUT(cube: bom + Data(("LUT_3D_SIZE 2\n" + identity2).utf8)).size == 2)
+        // Old Mac line ends, and a title that is not UTF-8.
+        var old = Data("TITLE \"".utf8) + Data([0xE8]) + Data("\"\rLUT_3D_SIZE 2\r".utf8)
+        old += Data(identity2.replacingOccurrences(of: "\n", with: "\r").utf8)
+        #expect(try CubeLUT(cube: old).entries.count == 8)
+        #expect(throws: CubeError.notText) { try CubeLUT(cube: Data([0xFF, 0xFE, 0x4C, 0])) }
+        #expect(throws: CubeError.missingSize) { try CubeLUT(cube: Data(repeating: 10, count: 1_000_000)) }
+    }
+
     @Test func refusesAHugeFile() {
         #expect(throws: CubeError.tooLarge) { try CubeLUT(cube: Data(count: CubeLUT.maxFileBytes + 1)) }
     }

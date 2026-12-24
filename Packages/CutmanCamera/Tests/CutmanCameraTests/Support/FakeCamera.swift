@@ -149,13 +149,15 @@ final class Outside: @unchecked Sendable {
     private func add(_ items: [StoredRecording]) { lock.withLock { handed += items } }
     private func keep(_ data: Data) { lock.withLock { aside.append(data) } }
 
-    var environment: CameraEnvironment {
+    var environment: CameraEnvironment { environment(library: nil) }
+
+    func environment(library: LUTLibrary?) -> CameraEnvironment {
         CameraEnvironment(
             load: { self.saved }, save: { self.saved = $0 }, freeBytes: { self.freeBytes },
             lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: {
                 self.add($0)
                 await self.copy?.wait()
-            }, keepAside: { self.keep($0) })
+            }, keepAside: { self.keep($0) }, library: library)
     }
 }

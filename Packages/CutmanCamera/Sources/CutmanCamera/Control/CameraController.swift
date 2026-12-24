@@ -9,6 +9,8 @@ public struct CameraEnvironment: Sendable {
     public var freeBytes: @Sendable () -> Int64?
     /// A LUT by id: built in or imported. `nil` = deleted.
     public var lut: @Sendable (String) -> CubeLUT?
+    /// The imported and created LUTs; when given, it answers instead of `lut`.
+    public var library: LUTLibrary?
     /// Closed recordings, in order: to the queue and to the gallery.
     public var recorded: @Sendable ([StoredRecording]) async -> Void
     /// Saved data that cannot be read, kept somewhere before it is written over.
@@ -19,7 +21,8 @@ public struct CameraEnvironment: Sendable {
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
-        keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init
+        keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
+        library: LUTLibrary? = nil
     ) {
         self.load = load
         self.save = save
@@ -28,7 +31,10 @@ public struct CameraEnvironment: Sendable {
         self.recorded = recorded
         self.keepAside = keepAside
         self.now = now
+        self.library = library
     }
+
+    func table(_ id: String) -> CubeLUT? { library.map { $0.table(id) } ?? lut(id) }
 }
 
 /// What the camera remembers between launches.
@@ -103,6 +109,8 @@ public final class CameraController {
     public private(set) var isFocusLocked = false
     /// The LUT in use was deleted: recording goes on without it.
     public private(set) var isLUTMissing = false
+    /// The app's own, then the imported and created ones.
+    public private(set) var luts = LUTItem.builtIn
     public private(set) var galleryCopy = true
     /// What iOS really turned on; `nil` until known.
     public private(set) var activeStabilization: StabilizationMode?
@@ -119,7 +127,7 @@ public final class CameraController {
 
     @ObservationIgnored private let driver: any CaptureDriving
     @ObservationIgnored private let store: RecordingStore
-    @ObservationIgnored private let environment: CameraEnvironment
+    @ObservationIgnored let environment: CameraEnvironment
     @ObservationIgnored private var memory = CameraMemory()
     @ObservationIgnored private var hasMicrophone = false
     /// The interruption on the screen cut a recording: only the operator
@@ -153,6 +161,7 @@ public final class CameraController {
         }
         book = memory.book
         galleryCopy = memory.galleryCopy
+        readLUTs()
         lensID = Self.lens(memory.lensID, in: capabilities)
         let events = driver.events
         listening = Task { [weak self] in
@@ -303,6 +312,9 @@ public final class CameraController {
         remember()
         return true
     }
+
+    /// After any change of the library.
+    func readLUTs() { luts = environment.library?.all ?? LUTItem.builtIn }
 
     public func setGalleryCopy(_ on: Bool) {
         galleryCopy = on
@@ -535,7 +547,7 @@ public final class CameraController {
         else { return false }
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
-        let table = settings.lutID.flatMap(environment.lut)
+        let table = settings.lutID.flatMap(environment.table)
         do {
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
             active = try await driver.configure(lens: lensID, settings: settings, fps: fps, audio: hasMicrophone)

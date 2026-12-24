@@ -8,7 +8,22 @@ public enum BuiltInLUT: String, CaseIterable, Sendable {
     case cold = "builtin.cold"
     case blackAndWhite = "builtin.bw"
 
-    public var table: CubeLUT {
+    /// As the operator reads it.
+    public var name: String {
+        switch self {
+        case .contrast: "Contrasto"
+        case .warm: "Caldo"
+        case .cold: "Freddo"
+        case .blackAndWhite: "Bianco e nero"
+        }
+    }
+
+    /// Computed once.
+    public var table: CubeLUT { Self.tables[self] ?? make() }
+
+    private static let tables = Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.make()) })
+
+    private func make() -> CubeLUT {
         switch self {
         case .contrast:
             CubeLUT { color in

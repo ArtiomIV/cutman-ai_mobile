@@ -55,16 +55,16 @@ public struct CubeLUT: Sendable, Equatable {
     /// Reads a file from outside: every line is checked, nothing is guessed.
     public init(cube data: Data) throws(CubeError) {
         guard data.count <= Self.maxFileBytes else { throw .tooLarge }
-        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-            throw .notText
-        }
+        // Text has no zero bytes (and UTF-16 is not a `.cube`).
+        guard !data.contains(0) else { throw .notText }
+        var lines = Lines(data)
         var size: Int?
         var low = SIMD3<Float>.zero
         var high = SIMD3<Float>.one
         var entries: [SIMD3<Float>] = []
         var number = 0
-        // `\r\n` is ONE Character in Swift: `isNewline` covers it.
-        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        // One line at a time: a file of nothing but line breaks costs nothing.
+        while let raw = lines.next() {
             number += 1
             let words = raw.split(whereSeparator: \.isWhitespace)
             guard let first = words.first, !first.hasPrefix("#") else { continue }
@@ -106,6 +106,30 @@ public struct CubeLUT: Sendable, Equatable {
         }
         guard low.x < high.x, low.y < high.y, low.z < high.z else { throw .badDomain }
         self.init(size: size, domainMin: low, domainMax: high, entries: entries)
+    }
+
+    /// The lines of a file, ended by `\n`, `\r\n` or `\r`.
+    private struct Lines {
+        /// A line of numbers is far shorter; the rest of a long one is cut.
+        static let longest = 512
+        private let bytes: [UInt8]
+        private var at = 0
+
+        init(_ data: Data) {
+            bytes = [UInt8](data)
+            // The mark some editors put before UTF-8.
+            if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { at = 3 }
+        }
+
+        mutating func next() -> String? {
+            guard at < bytes.count else { return nil }
+            var end = at
+            while end < bytes.count, bytes[end] != 10, bytes[end] != 13 { end += 1 }
+            let line = String(decoding: bytes[at..<min(end, at + Self.longest)], as: UTF8.self)
+            at = end + 1
+            if end + 1 < bytes.count, bytes[end] == 13, bytes[end + 1] == 10 { at += 1 }
+            return line
+        }
     }
 
     private static func number(_ word: Substring) -> Float? {
