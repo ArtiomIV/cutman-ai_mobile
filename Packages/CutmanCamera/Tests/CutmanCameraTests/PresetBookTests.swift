@@ -42,6 +42,30 @@ struct PresetBookTests {
         #expect(nothingLost == nil)
     }
 
+    /// Never saved, or of a preset that is gone: nothing else keeps them.
+    @Test(arguments: [true, false]) func valuesOfNoPresetComeBackToo(hadOne: Bool) throws {
+        var saved = PresetBook()
+        saved.current.iso = .fixed(1600)
+        let ring = try saved.create(named: "Ring")
+        if hadOne {
+            try saved.delete(try saved.create(named: "Gone").id)
+        } else {
+            // As it is on disk: presets, none in use.
+            var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+            json["activeID"] = nil
+            saved = try JSONDecoder().decode(PresetBook.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        #expect(saved.activeID == nil)
+        var book = saved
+        #expect(try book.select(ring.id) == nil, "the same values: nothing is lost")
+        book = saved
+        book.current.iso = .fixed(400)
+        let undo = try #require(try book.select(ring.id))
+        #expect(book.current.iso == .fixed(1600) && book.activeID == ring.id)
+        book.undo(undo)
+        #expect(book.current.iso == .fixed(400) && book.activeID == nil)
+    }
+
     @Test func names() throws {
         var book = PresetBook()
         let ring = try book.create(named: "  Ring ")

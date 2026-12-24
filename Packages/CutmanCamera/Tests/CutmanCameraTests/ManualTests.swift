@@ -168,6 +168,15 @@ struct ManualControllerTests {
         #expect(camera.zoom == 1)
     }
 
+    @Test func aSensorNotReadyDoesNotGiveAnOldReason() async throws {
+        let camera = try await opened()
+        await camera.record(rotation: 90)
+        #expect(await camera.change { $0.wantedFPS = 60 } == false)
+        #expect(camera.refusal != nil)
+        #expect(await camera.fix(.iso) == false)
+        #expect(camera.refusal == nil, "that was about the format")
+    }
+
     @Test func fixedFromTheValueOfNow() async throws {
         let camera = try await opened()
         #expect(await camera.fix(.iso) == false, "nothing known yet")

@@ -106,10 +106,12 @@ public struct PresetBook: Codable, Sendable, Equatable {
         current = presets[try index(of: activeID)].settings
     }
 
-    /// Applies at once. Returns the way back when unsaved changes were left.
+    /// Applies at once. Returns the way back when values no preset keeps were
+    /// left.
     public mutating func select(_ id: UUID) throws(PresetError) -> Undo? {
         let target = presets[try index(of: id)]
-        let undo = isModified ? Undo(settings: current, activeID: activeID) : nil
+        let isLost = active == nil ? current != target.settings : isModified
+        let undo = isLost ? Undo(settings: current, activeID: activeID) : nil
         current = target.settings
         activeID = id
         return undo

@@ -140,8 +140,9 @@ public final class CameraController {
     /// `record()` could not open the file or the encoder; cleared by the next one.
     public private(set) var startFailed = false
 
-    /// Why the last `change` or `use` answered false; cleared by the next one.
-    public private(set) var refusal: ChangeRefusal?
+    /// Why the last `change` or `use` answered false; cleared by the next one
+    /// and by `fix`.
+    public internal(set) var refusal: ChangeRefusal?
 
     public let capabilities: CameraCapabilities
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).

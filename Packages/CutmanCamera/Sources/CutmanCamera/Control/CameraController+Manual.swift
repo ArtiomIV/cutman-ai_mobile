@@ -56,6 +56,8 @@ extension CameraController {
     @discardableResult
     public func fix(_ control: ManualControl) async -> Bool {
         guard !isFixed(control) else { return true }
+        // A sensor that is not ready is no refusal: not the one of before.
+        refusal = nil
         guard let now = await driver.readout(), let limits = manualLimits else { return false }
         return await change {
             switch control {
