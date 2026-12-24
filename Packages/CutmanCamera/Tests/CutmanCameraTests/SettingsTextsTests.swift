@@ -79,7 +79,7 @@ struct SettingsTextsTests {
         let raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(other)) as? [String: Any]
         #expect(raw?.count == found.count, "a setting without its line")
         #expect(found.last { $0.setting == .shutter }?.text == "Tempo: Auto nel preset, 1/250 adesso")
-        #expect(found.last { $0.setting == .whiteBalance }?.now == "5600 K, tinta -10")
+        #expect(found.last { $0.setting == .whiteBalance }?.text == "Kelvin: Auto nel preset, 5600 K, tinta -10 adesso")
         #expect(found.last { $0.setting == .lutIntensity }?.text == "Intensità del LUT: 100 % nel preset, 80 % adesso")
     }
 }

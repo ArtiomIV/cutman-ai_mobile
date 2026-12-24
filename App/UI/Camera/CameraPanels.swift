@@ -99,7 +99,17 @@ struct Segments<Value: Hashable>: View {
 
     let choices: [Choice]
     let selected: Value?
+    var width = Width.words
     let choose: (Value) -> Void
+
+    enum Width {
+        /// As wide as their words.
+        case words
+        /// As narrow as a finger allows.
+        case narrow
+        /// All the room there is, in equal parts.
+        case equal
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -112,9 +122,10 @@ struct Segments<Value: Hashable>: View {
                         .font(.subheadline.weight(.bold))
                         .strikethrough(!choice.isEnabled)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(isOn ? Palette.background : choice.isEnabled ? Palette.text : Palette.dim)
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .padding(.horizontal, width == .words ? 9 : 3)
+                        .frame(minWidth: 44, maxWidth: width == .words ? nil : width == .narrow ? 44 : .infinity, minHeight: 44)
                         .background(isOn ? Palette.yellow : Color.clear)
                         .contentShape(Rectangle())
                 }
@@ -126,7 +137,7 @@ struct Segments<Value: Hashable>: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.strongBorder))
-        .fixedSize()
+        .fixedSize(horizontal: width != .equal, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }

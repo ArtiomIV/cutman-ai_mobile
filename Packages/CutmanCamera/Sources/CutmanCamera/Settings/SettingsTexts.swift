@@ -14,7 +14,7 @@ extension CameraSettings {
         var parts = ["\(resolution.text)", "\(wantedFPS) fps", "ISO \(Self.text(iso: iso))"]
         if case .fixed(let seconds) = shutter { parts.append("tempo \(Self.text(shutter: seconds))") }
         if focus != .auto { parts.append("fuoco \(Self.text(focus: focus))") }
-        if whiteBalance != .auto { parts.append("bianco \(Self.text(white: whiteBalance))") }
+        if whiteBalance != .auto { parts.append(Self.text(white: whiteBalance)) }
         if let lutID {
             let name = lutName(lutID)
             parts.append(name == LUTLibrary.deletedName ? name : "LUT \(name)")
@@ -122,7 +122,7 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
             case .shutter: "Tempo"
             case .antiflicker: "Antisfarfallio"
             case .focus: "Fuoco"
-            case .whiteBalance: "Bianco"
+            case .whiteBalance: "Kelvin"
             case .lut: "LUT"
             case .lutIntensity: "Intensità del LUT"
             case .lutInVideo: "LUT nel video"

@@ -24,7 +24,8 @@ struct CameraLooksTests {
     }
 
     static func opened(
-        messageSeconds: Double = 60, undoSeconds: Double = 60, spoil: (LUTLibrary, URL) throws -> Void = { _, _ in }
+        messageSeconds: Double = 60, undoSeconds: Double = 60, compareSeconds: Double = 2,
+        spoil: (LUTLibrary, URL) throws -> Void = { _, _ in }
     ) async throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
@@ -39,7 +40,7 @@ struct CameraLooksTests {
                 saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
                 memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
                 battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds,
-                undoSeconds: undoSeconds))
+                undoSeconds: undoSeconds, compareSeconds: compareSeconds))
         host.scene(isActive: true, isBackground: false)
         await host.settled()
         #expect(host.controller?.state == .ready)
@@ -323,7 +324,7 @@ struct CameraLooksTests {
         window.layoutIfNeeded()
         await Self.until("a slider") { Self.slider(in: page.view) != nil }
         let width = try #require(Self.slider(in: page.view)).frame.width
-        #expect(width >= 140, "\(width)")
+        #expect(width >= 120, "\(width)")
         let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true))
         let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
         #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
@@ -387,6 +388,62 @@ struct CameraLooksTests {
         #expect(rig.camera.preview.split == .frozen)
         rig.host.panel = nil
         #expect(rig.camera.preview.split == .off, "a panel that closes under the finger")
+    }
+
+    @Test("a Kelvin with one tap: fixed at once, split for a moment, whole again; another tap starts the moment again")
+    func quickKelvin() async throws {
+        let rig = try await Self.opened(compareSeconds: 0.6)
+        #expect(rig.host.quickKelvins == [3200, 4000, 4500, 5600, 6500])
+        rig.host.panel = .pro
+        rig.host.control = .whiteBalance
+        rig.host.use(kelvin: 3200)
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200)))
+        #expect(rig.controller.comparison?.left == "Prima · 5000 K" && rig.controller.comparison?.right == "Adesso · 3200 K")
+        #expect(rig.camera.preview.split == .frozen)
+        try await Task.sleep(for: .milliseconds(400))
+        rig.host.use(kelvin: 5600)
+        await rig.host.slid()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(rig.controller.comparison?.left == "Prima · 5000 K", "the first one, and still split")
+        #expect(rig.controller.comparison?.right == "Adesso · 5600 K")
+        await Self.until("whole by itself") { rig.camera.preview.split == .off }
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 5600)))
+    }
+
+    @Test("the tint is kept; a finger on the slider ends the moment, and leaving it makes the picture whole")
+    func quickKelvinThenSlider() async throws {
+        let rig = try await Self.opened(compareSeconds: 0.3)
+        await rig.host.change { $0.whiteBalance = .fixed(WhiteBalance(kelvin: 6000, tint: 12)) }
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 4000)
+        rig.host.touch(.whiteBalance)
+        await rig.host.touching?.value
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(rig.camera.preview.split == .frozen, "the finger is still there")
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 4000, tint: 12)))
+        rig.host.letGo()
+        await rig.host.touching?.value
+        #expect(rig.camera.preview.split == .off)
+        rig.host.use(kelvin: 3200)
+        await rig.host.touching?.value
+        rig.host.panel = nil
+        #expect(rig.camera.preview.split == .off, "closed at once with the panel")
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200, tint: 12)))
+    }
+
+    @Test("a Kelvin with one tap while recording: whole picture, same recording")
+    func quickKelvinWhileRecording() async throws {
+        let rig = try await Self.opened()
+        await rig.host.record()
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 4500)
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 4500)))
+        #expect(rig.camera.preview.split == .off && rig.controller.comparison == nil)
+        #expect(rig.host.isRecording)
+        await rig.host.toggleRecording()
     }
 
     @Test("«Auto» and fixed, from the value of now; while recording too")

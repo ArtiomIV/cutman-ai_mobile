@@ -117,6 +117,8 @@ struct CameraParts {
     var messageSeconds = 5.0
     /// How long «Annulla» is offered.
     var undoSeconds = 8.0
+    /// How long the picture stays split after a value taken with one tap.
+    var compareSeconds = 2.0
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live

@@ -104,6 +104,8 @@ final class CameraHost {
     var control = ManualControl.iso
     /// The first touch and the letting go of a slider, in order.
     @ObservationIgnored var touching: Task<Void, Never>?
+    /// The seconds the picture stays split after a tap on a value.
+    @ObservationIgnored var holding: Task<Void, Never>?
     /// See `CameraHost+LUT.swift`.
     var card: Card?
     /// A page of the settings to open at once (fixtures).
@@ -596,7 +598,10 @@ final class CameraHost {
 
     private func followPanel(from old: Panel?) {
         if old == .lut { controller?.compareLUT(false) }
-        if old == .pro { controller?.endAdjusting() }
+        if old == .pro {
+            holding?.cancel()
+            controller?.endAdjusting()
+        }
         watchValues(panel == .pro, for: "panel")
     }
 

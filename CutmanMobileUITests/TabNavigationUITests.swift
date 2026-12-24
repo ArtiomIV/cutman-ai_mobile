@@ -356,6 +356,41 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("value == 'Auto'", iso)
     }
 
+    /// The usual values with one tap, all the ways of the screen: everything
+    /// inside it, «Registra» free.
+    func testKelvinWithOneTap() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraPRO", landscape: landscape)
+            let kelvin = app.buttons["camera.pro.whiteBalance"]
+            XCTAssertTrue(kelvin.waitForExistence(timeout: 60))
+            XCTAssertEqual(kelvin.label, "Kelvin")
+            let screen = app.frame
+            for value in ["3200", "4000", "4500", "5600", "6500"] {
+                let button = app.buttons["\(value) kelvin"]
+                XCTAssertTrue(button.isHittable, value)
+                XCTAssertTrue(screen.contains(button.frame), value)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, value)
+                XCTAssertFalse(button.isSelected, value)
+            }
+            app.buttons["3200 kelvin"].tap()
+            waitFor("value == '3200 K'", kelvin)
+            XCTAssertTrue(app.buttons["3200 kelvin"].isSelected)
+            let record = app.buttons["camera.record"]
+            XCTAssertTrue(record.isHittable)
+            record.tap()
+            waitFor("label == 'Ferma'", record)
+            app.buttons["5600 kelvin"].tap()
+            waitFor("value == '5600 K'", kelvin)
+            app.buttons["camera.pro.tint"].tap()
+            waitFor("label == 'Tinta'", element(app, "camera.slider.whiteBalance"))
+            app.buttons["camera.pro.auto"].tap()
+            waitFor("value == 'Auto'", kelvin)
+            record.tap()
+            waitFor("label == 'Registra'", record)
+        }
+    }
+
     /// O7, O8, O18a: a new preset, a change, the way back.
     func testNewPresetChangeAndBack() throws {
         continueAfterFailure = false

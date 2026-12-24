@@ -256,7 +256,7 @@
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
                     memory: InMemoryKeyValueStore(), freeSpace: { free },
                     battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now }, messageSeconds: 60,
-                    undoSeconds: 60),
+                    undoSeconds: 60, compareSeconds: self == .cameraKelvin ? 60 : 2),
                 label: self == .cameraNoRegia ? "CAM2" : nil)
             let fixture = self
             Task { @MainActor in
@@ -383,6 +383,10 @@
                 } else {
                     host.control = .whiteBalance
                 }
+            case .cameraKelvin:
+                host.panel = .pro
+                host.control = .whiteBalance
+                host.use(kelvin: 3200)
             case .cameraImport, .cameraImportBad:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
