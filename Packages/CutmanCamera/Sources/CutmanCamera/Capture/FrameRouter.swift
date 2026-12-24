@@ -5,10 +5,10 @@ import Foundation
 /// first and gets what the LUT made, or the original; what the screen adds is
 /// drawn afterwards, on a copy.
 ///
-/// Confined to the frames' queue, `setLUT` and `setPreview` excluded.
+/// `route` and `lutInVideo` belong to the frames' queue; the rest is for any.
 final class FrameRouter: @unchecked Sendable {
     // @unchecked: `lutInVideo` belongs to the frames' queue; the two renderers
-    // guard what is set from outside.
+    // guard what is set from outside; `small` is touched only under `lock`.
     struct Result {
         /// To show now; `nil` = it will be delivered, or this one is skipped.
         var screen: CVPixelBuffer?
@@ -22,6 +22,9 @@ final class FrameRouter: @unchecked Sendable {
     let composer: PreviewComposer?
     /// «LUT nel video».
     var lutInVideo = true
+    private let lock = NSLock()
+    /// Who waits for the next frame, small.
+    private var small: [(rotation: Int, reply: Reply<SmallFrame?>)] = []
 
     init() throws {
         lut = try LUTRenderer()
@@ -29,6 +32,18 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     func setPreview(_ setup: PreviewSetup) { try? composer?.set(setup) }
+
+    /// Of the next frame; `nil` when none comes in time.
+    func smallFrame(rotation: Int, timeout: Double = 0.5) async -> SmallFrame? {
+        await withCheckedContinuation { continuation in
+            let reply = Reply<SmallFrame?>(continuation)
+            lock.withLock { small.append((rotation, reply)) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
+                self?.lock.withLock { self?.small.removeAll { $0.reply === reply } }
+                reply.send(nil)
+            }
+        }
+    }
 
     /// - Parameters:
     ///   - write: the frame for the file, at once.
@@ -48,6 +63,11 @@ final class FrameRouter: @unchecked Sendable {
         }
         let spent = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
         write(lutInVideo ? shown : original)
+        let asked = lock.withLock {
+            defer { small = [] }
+            return small
+        }
+        for request in asked { request.reply.send(SmallFrame(original, rotation: request.rotation)) }
         let outcome =
             composer?.submit(original: original, shown: shown, isRecording: isRecording, deliver: deliver) ?? .plain
         return Result(screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed)

@@ -90,6 +90,9 @@ public protocol CaptureDriving: Sendable {
     /// What the screen shows besides the frame of the file; from the next
     /// frame on.
     func setPreview(_ setup: PreviewSetup)
+    /// The next frame, small and upright; `nil` when none comes.
+    /// - Parameter rotation: clockwise degrees that show the frame upright.
+    func smallFrame(rotation: Int) async -> SmallFrame?
 }
 
 /// What a camera without a sensor does not have to write.
@@ -97,4 +100,5 @@ extension CaptureDriving {
     public func apply(_ settings: CameraSettings) async -> Bool { false }
     public func readout() async -> CameraReadout? { nil }
     public func setPreview(_ setup: PreviewSetup) {}
+    public func smallFrame(rotation: Int) async -> SmallFrame? { nil }
 }

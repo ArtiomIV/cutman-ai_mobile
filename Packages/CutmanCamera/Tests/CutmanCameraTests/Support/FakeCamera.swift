@@ -63,6 +63,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var canApply = true
     private var values: CameraReadout?
     private var setups: [PreviewSetup] = []
+    private var small: SmallFrame?
+    private var asked = 0
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
     private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
@@ -142,6 +144,15 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     /// Every `setPreview`, in order.
     var previews: [PreviewSetup] { lock.withLock { setups } }
     func setPreview(_ setup: PreviewSetup) { lock.withLock { setups.append(setup) } }
+    /// What `smallFrame` gives, and how many times it was asked.
+    var picture: SmallFrame? { get { lock.withLock { small } } set { lock.withLock { small = newValue } } }
+    var picturesAsked: Int { lock.withLock { asked } }
+    func smallFrame(rotation: Int) async -> SmallFrame? {
+        lock.withLock {
+            asked += 1
+            return small
+        }
+    }
     func readout() async -> CameraReadout? { now }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }

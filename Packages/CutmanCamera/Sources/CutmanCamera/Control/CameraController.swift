@@ -141,6 +141,8 @@ public final class CameraController {
 
     /// What changes many times a second.
     public let live = LiveValues()
+    /// The strip of the LUTs (`showThumbnails`).
+    public let thumbnails = LUTThumbnails()
 
     @ObservationIgnored let driver: any CaptureDriving
     @ObservationIgnored private let store: RecordingStore
@@ -154,6 +156,8 @@ public final class CameraController {
     @ObservationIgnored private var isSessionDown = false
     /// `watchValues`.
     @ObservationIgnored var watching: Task<Void, Never>?
+    /// `showThumbnails`.
+    @ObservationIgnored var drawingThumbnails: Task<Void, Never>?
     /// What the session was last configured for: only a change of these needs
     /// `configure` again.
     @ObservationIgnored private var configured: Configured?
@@ -197,6 +201,7 @@ public final class CameraController {
     deinit {
         listening?.cancel()
         watching?.cancel()
+        drawingThumbnails?.cancel()
     }
 
     private struct Configured: Equatable {
@@ -251,6 +256,8 @@ public final class CameraController {
             self.apply(.closedScreen)
             self.watchValues(false)
             self.endComparisons()
+            self.showThumbnails(false)
+            self.thumbnails.clear()
             await self.driver.stop()
             self.isSessionInterrupted = false
             self.activeStabilization = nil

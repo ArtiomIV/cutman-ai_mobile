@@ -391,6 +391,8 @@
             frames.async { self.router.lutInVideo = inVideo }
         }
 
+        public func smallFrame(rotation: Int) async -> SmallFrame? { await router.smallFrame(rotation: rotation) }
+
         public func setPreview(_ setup: PreviewSetup) { router.setPreview(setup) }
 
         // MARK: - Recording
