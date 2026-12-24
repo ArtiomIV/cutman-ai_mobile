@@ -28,7 +28,7 @@ extension CameraController {
         case .iso: return used.iso != book.current.iso
         case .shutter: return used.shutter != book.current.shutter
         case .focus: return used.focus != book.current.focus
-        case .whiteBalance: return false
+        case .whiteBalance: return used.whiteBalance != book.current.whiteBalance
         }
     }
 
@@ -83,12 +83,19 @@ extension CameraController {
     }
 
     /// Reads the sensor five times a second into `live.readout`, while the
-    /// panel is open. Off when the camera closes.
+    /// panel is open. It rests while the camera is closed, and goes on when it
+    /// opens again.
     public func watchValues(_ on: Bool) {
-        guard on != (watching != nil) else { return }
+        wantsValues = on
+        followValues()
+    }
+
+    func followValues() {
+        let wanted = wantsValues && state != .off
+        guard wanted != (watching != nil) else { return }
         watching?.cancel()
         watching = nil
-        guard on else {
+        guard wanted else {
             live.readout = nil
             return
         }

@@ -54,8 +54,8 @@ struct ScreenAxis: Equatable {
 /// finds the pass before still running is not shown. `submit` is called from
 /// one queue (the frames'); `set` from any.
 final class PreviewComposer: @unchecked Sendable {
-    // @unchecked: `state` is touched only under `lock`; `textures`, `pool` and
-    // `frozenPool` only inside `submit`, on the frames' queue.
+    // @unchecked: `state` is touched only under `lock`; `textures`, `pool`,
+    // `frozenPool` and `holdsMemory` only inside `submit`, on the frames' queue.
     enum Outcome: Equatable {
         /// Nothing to draw: show the frame itself.
         case plain
@@ -101,6 +101,8 @@ final class PreviewComposer: @unchecked Sendable {
     private var state = State()
     private var pool = FramePool()
     private var frozenPool = FramePool()
+    /// Buffers and textures of the passes, not yet given back.
+    private(set) var holdsMemory = false
     /// Tests make the pass slow with this.
     var delay = 0.0
 
@@ -121,6 +123,8 @@ final class PreviewComposer: @unchecked Sendable {
 
     /// Passes done, for the tests and the statistics.
     var passes: Int { lock.withLock { state.passes } }
+    /// Times the memory was given back.
+    var flushes: Int { textures.flushes }
     /// Frames shown without what was asked.
     var failures: Int { lock.withLock { state.failures } }
     var isFrozen: Bool { lock.withLock { state.frozen != nil } }
@@ -161,11 +165,17 @@ final class PreviewComposer: @unchecked Sendable {
             return (state, state.isBusy)
         }
         guard !now.setup.isPlain else {
-            pool.empty()
-            frozenPool.empty()
+            // Once, and not under a pass that is still running.
+            if holdsMemory, !isBusy {
+                pool.empty()
+                frozenPool.empty()
+                textures.flush()
+                holdsMemory = false
+            }
             return .plain
         }
         guard !isBusy else { return .skipped }
+        holdsMemory = true
         do {
             try pass(now, original, shown, deliver)
             return .taken

@@ -19,6 +19,13 @@ final class FrameTextures {
         self.cache = cache
     }
 
+    /// Lets go of the frames it still remembers; call it when no pass runs.
+    func flush() {
+        CVMetalTextureCacheFlush(cache, 0)
+        flushes += 1
+    }
+    private(set) var flushes = 0
+
     /// The result must live until the GPU is done.
     func texture(_ buffer: CVPixelBuffer, plane: Int, writable: Bool) throws -> CVMetalTexture {
         let usage: MTLTextureUsage = writable ? .shaderWrite : .shaderRead

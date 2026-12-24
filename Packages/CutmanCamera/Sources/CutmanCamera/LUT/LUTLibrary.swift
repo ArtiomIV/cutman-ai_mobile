@@ -4,13 +4,14 @@ import Foundation
 ///
 /// On disk, per LUT: `<uuid>.lut` with the colours, already checked, and
 /// `<uuid>.json` with name, origin and date. The `.lut` files are the truth: a
-/// LUT exists when its file does. One that is damaged is left out and left
-/// there; the others are not touched.
+/// LUT exists when its file does. One that is damaged stays in the list, marked
+/// (`LUTItem.isDamaged`); the others are not touched.
 ///
 /// Any thread. The operations that write are quick but touch the disk: from a
 /// screen use those of `CameraController`.
 public final class LUTLibrary: @unchecked Sendable {
-    // @unchecked: `items` and `tables` are touched only under `lock`.
+    // @unchecked: `items`, `tables` and `small` are touched only under `lock`,
+    // which is never held while the disk works.
     public static let maxNameLength = 40
     /// The choice that is not a LUT; no LUT can take this name.
     public static let noneName = "Nessuno"
@@ -18,29 +19,43 @@ public final class LUTLibrary: @unchecked Sendable {
 
     public let root: URL
     private let write: @Sendable (Data, URL) throws -> Void
+    private let read: @Sendable (URL) throws -> Data
     private let lock = NSLock()
+    /// One change at a time, from the check of the name to the list. Taken
+    /// before `lock`; recursive: `duplicate` adds.
+    private let writer = NSRecursiveLock()
     private var items: [LUTItem] = []
-    /// Read once each: `table` is asked at every change of the settings.
-    private var tables: [String: CubeLUT] = [:]
+    /// `table` is asked at every change of the settings. A table of 65 points
+    /// is 4 MB: only the last ones used.
+    private var tables = TableCache(limit: 4)
+    /// For the thumbnails, 80 KB each: they never push out the ones above.
+    private var small = TableCache(limit: 64)
+    static let smallSize = 17
 
     public convenience init(root: URL) throws {
-        try self.init(root: root, write: { try $0.write(to: $1, options: .atomic) })
+        try self.init(root: root, write: { try $0.write(to: $1, options: .atomic) }, read: { try Data(contentsOf: $0) })
     }
 
-    /// - Parameter write: tests fill the disk with this.
-    init(root: URL, write: @escaping @Sendable (Data, URL) throws -> Void) throws {
+    /// - Parameters:
+    ///   - write: tests fill the disk with this.
+    ///   - read: the colours only; tests count and slow the reads.
+    init(
+        root: URL, write: @escaping @Sendable (Data, URL) throws -> Void,
+        read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }
+    ) throws {
         self.root = root
         self.write = write
+        self.read = read
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var found: [LUTItem] = []
         for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        where file.pathExtension == "lut" && TableFile.isWhole(file) {
+        where file.pathExtension == "lut" {
             let id = file.deletingPathExtension().lastPathComponent
             let card = (try? Data(contentsOf: sidecar(id))).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
             found.append(
                 LUTItem(
                     id: id, name: card?.name ?? "LUT senza nome", origin: card?.origin ?? .imported,
-                    addedAt: card?.addedAt ?? .distantPast))
+                    addedAt: card?.addedAt ?? .distantPast, isDamaged: !TableFile.isWhole(file)))
         }
         items = found.sorted { ($0.addedAt ?? .distantPast, $0.id) < ($1.addedAt ?? .distantPast, $1.id) }
     }
@@ -52,20 +67,53 @@ public final class LUTLibrary: @unchecked Sendable {
 
     public func item(_ id: String) -> LUTItem? { all.first { $0.id == id } }
 
-    /// The colours; `nil` = deleted, or the file is damaged.
+    /// The colours; `nil` = deleted, or the file cannot be read now
+    /// (`LUTItem.isDamaged`): it is tried again at every call. The first time
+    /// it reads the disk: not on the main thread.
     public func table(_ id: String) -> CubeLUT? {
-        if let builtIn = BuiltInLUT(rawValue: id) { return builtIn.table }
+        if let ready = readyTable(id) { return ready }
+        guard let table = readFromDisk(id) else { return nil }
         return lock.withLock {
+            // Deleted while it was being read.
             guard items.contains(where: { $0.id == id }) else { return nil }
-            if let table = tables[id] { return table }
-            guard let table = TableFile.read(file(id)) else {
-                items.removeAll { $0.id == id }
-                return nil
-            }
-            tables[id] = table
+            tables.keep(table, for: id)
             return table
         }
     }
+
+    /// Without the disk; `nil` = ask `table`.
+    func readyTable(_ id: String) -> CubeLUT? {
+        if let builtIn = BuiltInLUT(rawValue: id) { return builtIn.table }
+        return lock.withLock { tables.table(id) }
+    }
+
+    /// The same colours with fewer points, for the thumbnails.
+    func smallTable(_ id: String) -> CubeLUT? {
+        if let ready = lock.withLock({ small.table(id) }) { return ready }
+        guard let whole = readyTable(id) ?? readFromDisk(id) else { return nil }
+        let reduced = whole.size <= Self.smallSize ? whole : CubeLUT(size: Self.smallSize) { whole.color(for: $0) }
+        lock.withLock {
+            if BuiltInLUT(rawValue: id) != nil || items.contains(where: { $0.id == id }) { small.keep(reduced, for: id) }
+        }
+        return reduced
+    }
+
+    /// A file that cannot be read marks its LUT, one that can clears the mark.
+    /// The LUT goes only with its file.
+    private func readFromDisk(_ id: String) -> CubeLUT? {
+        guard lock.withLock({ items.contains { $0.id == id } }) else { return nil }
+        let url = file(id)
+        let table = (try? read(url)).flatMap(TableFile.table)
+        let isGone = table == nil && !FileManager.default.fileExists(atPath: url.path)
+        lock.withLock {
+            guard let position = items.firstIndex(where: { $0.id == id }) else { return }
+            if isGone { items.remove(at: position) } else { items[position].isDamaged = table == nil }
+        }
+        return table
+    }
+
+    /// How many whole tables are in memory (tests).
+    var tablesInMemory: Int { lock.withLock { tables.count } }
 
     // MARK: - Names
 
@@ -140,6 +188,8 @@ public final class LUTLibrary: @unchecked Sendable {
     public func add(
         _ table: CubeLUT, named name: String, origin: LUTItem.Origin, at date: Date = Date()
     ) throws(LUTError) -> LUTItem {
+        writer.lock()
+        defer { writer.unlock() }
         let item = LUTItem(id: UUID().uuidString, name: try checkedName(name), origin: origin, addedAt: date)
         do throws(LUTError) {
             // The table last: it is what makes the LUT exist.
@@ -151,18 +201,22 @@ public final class LUTLibrary: @unchecked Sendable {
         }
         lock.withLock {
             items.append(item)
-            tables[item.id] = table
+            tables.keep(table, for: item.id)
         }
         return item
     }
 
     @discardableResult
     public func rename(_ id: String, to name: String) throws(LUTError) -> LUTItem {
+        writer.lock()
+        defer { writer.unlock() }
         let old = try editable(id)
-        let item = LUTItem(id: id, name: try checkedName(name, except: id), origin: old.origin, addedAt: old.addedAt)
+        var item = LUTItem(id: id, name: try checkedName(name, except: id), origin: old.origin, addedAt: old.addedAt)
         try save(card(of: item), to: sidecar(id))
         lock.withLock {
-            if let position = items.firstIndex(where: { $0.id == id }) { items[position] = item }
+            guard let position = items.firstIndex(where: { $0.id == id }) else { return }
+            item.isDamaged = items[position].isDamaged
+            items[position] = item
         }
         return item
     }
@@ -170,13 +224,17 @@ public final class LUTLibrary: @unchecked Sendable {
     /// «Il mio 1» → «Il mio 1 2».
     @discardableResult
     public func duplicate(_ id: String, at date: Date = Date()) throws(LUTError) -> LUTItem {
+        writer.lock()
+        defer { writer.unlock() }
         let source = try editable(id)
-        guard let table = table(id) else { throw .notFound }
+        guard let table = table(id) else { throw missing(id) }
         let name = Names.free(source.name, limit: Self.maxNameLength, always: true) { isTaken($0, except: nil) }
         return try add(table, named: name, origin: source.origin, at: date)
     }
 
     public func delete(_ id: String) throws(LUTError) {
+        writer.lock()
+        defer { writer.unlock() }
         _ = try editable(id)
         do {
             try FileManager.default.removeItem(at: file(id))
@@ -187,7 +245,8 @@ public final class LUTLibrary: @unchecked Sendable {
         try? FileManager.default.removeItem(at: sidecar(id))
         lock.withLock {
             items.removeAll { $0.id == id }
-            tables[id] = nil
+            tables.forget(id)
+            small.forget(id)
         }
     }
 
@@ -195,8 +254,9 @@ public final class LUTLibrary: @unchecked Sendable {
     /// the file when done.
     /// - Returns: `<folder>/<name>.cube`, the name without what a file cannot have.
     public func export(_ id: String, to folder: URL) throws(LUTError) -> URL {
-        guard let item = item(id), let table = table(id) else { throw .notFound }
-        guard item.canExport else { throw .notCreatedHere }
+        guard let item = item(id) else { throw .notFound }
+        guard item.origin == .created else { throw .notCreatedHere }
+        guard let table = table(id) else { throw missing(id) }
         let url = folder.appendingPathComponent(Self.fileName(item.name))
         try save(table.cubeFile(title: item.name), to: url)
         return url
@@ -236,6 +296,9 @@ public final class LUTLibrary: @unchecked Sendable {
             Card(name: item.name, origin: item.origin, addedAt: item.addedAt ?? .distantPast))) ?? Data()
     }
 
+    /// Why there is no table.
+    private func missing(_ id: String) -> LUTError { item(id) == nil ? .notFound : .damagedFile }
+
     private func editable(_ id: String) throws(LUTError) -> LUTItem {
         guard let item = item(id) else { throw .notFound }
         guard item.isEditable else { throw .builtIn }
@@ -259,6 +322,31 @@ public final class LUTLibrary: @unchecked Sendable {
 
     private func file(_ id: String) -> URL { root.appendingPathComponent("\(id).lut") }
     private func sidecar(_ id: String) -> URL { root.appendingPathComponent("\(id).json") }
+}
+
+/// The last tables used.
+private struct TableCache {
+    let limit: Int
+    /// From the one used longest ago.
+    private var kept: [(id: String, table: CubeLUT)] = []
+
+    init(limit: Int) { self.limit = limit }
+
+    var count: Int { kept.count }
+
+    mutating func table(_ id: String) -> CubeLUT? {
+        guard let position = kept.firstIndex(where: { $0.id == id }) else { return nil }
+        kept.append(kept.remove(at: position))
+        return kept.last?.table
+    }
+
+    mutating func keep(_ table: CubeLUT, for id: String) {
+        forget(id)
+        kept.append((id, table))
+        if kept.count > limit { kept.removeFirst() }
+    }
+
+    mutating func forget(_ id: String) { kept.removeAll { $0.id == id } }
 }
 
 /// The colours as the app keeps them: a header of eight 32-bit words (mark,
@@ -302,10 +390,8 @@ private enum TableFile {
         }
     }
 
-    static func read(_ url: URL) -> CubeLUT? {
-        guard let data = try? Data(contentsOf: url), let size = size(data), data.count == bytes(size: size) else {
-            return nil
-        }
+    static func table(_ data: Data) -> CubeLUT? {
+        guard let size = size(data), data.count == bytes(size: size) else { return nil }
         return data.withUnsafeBytes { raw -> CubeLUT? in
             func triple(_ index: Int) -> SIMD3<Float> {
                 func value(_ offset: Int) -> Float {

@@ -12,15 +12,19 @@ public struct LUTItem: Sendable, Equatable, Identifiable {
     public let origin: Origin
     /// `nil` for the built-in ones.
     public let addedAt: Date?
+    /// The file is there but cannot be read: it does nothing on the picture;
+    /// it can be renamed and deleted.
+    public internal(set) var isDamaged = false
 
     /// Only these have the «···» menu.
     public var isEditable: Bool { origin != .builtIn }
     /// Only what was made here: an imported file is already the operator's.
-    public var canExport: Bool { origin == .created }
+    public var canExport: Bool { origin == .created && !isDamaged }
 
     /// The line under the name.
     public var originText: String {
-        switch origin {
+        if isDamaged { return "File rovinato: eliminalo o importalo di nuovo" }
+        return switch origin {
         case .builtIn: "Già nell'app"
         case .imported: "Importato da File"
         case .created: "Creato qui"
@@ -52,6 +56,8 @@ public enum LUTError: Error, Sendable, Equatable {
     /// Only the LUTs made here are exported.
     case notCreatedHere
     case notFound
+    /// The LUT is in the list, its file cannot be read.
+    case damagedFile
     case diskFull
     case cannotWrite
 
@@ -83,6 +89,7 @@ public enum LUTError: Error, Sendable, Equatable {
         case .builtIn: "«\(name)» fa parte dell'app: non si rinomina e non si elimina."
         case .notCreatedHere: "Si esportano solo i LUT creati qui: «\(name)» viene da un file."
         case .notFound: "«\(name)» non c'è più."
+        case .damagedFile: "Il file di «\(name)» è rovinato. Eliminalo, poi importalo o crealo di nuovo."
         case .diskFull: "Spazio finito sul telefono: «\(name)» non è stato salvato. Libera spazio e riprova."
         case .cannotWrite: "Il telefono non ha salvato «\(name)». Riprova."
         }

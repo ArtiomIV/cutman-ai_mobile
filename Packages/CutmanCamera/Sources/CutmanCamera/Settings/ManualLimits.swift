@@ -7,8 +7,8 @@ public struct ManualLimits: Sendable, Equatable {
     public var shutter: ShutterScale
     /// Lens position, 0 (near) to 1 (far).
     public var focus = LinearScale(range: 0...1, step: 0.01)
-    public var kelvin = LinearScale(range: 2500...8000, step: 50)
-    public var tint = LinearScale(range: -50...50, step: 1)
+    public var kelvin = LinearScale(range: WhiteBalance.kelvins, step: 50)
+    public var tint = LinearScale(range: WhiteBalance.tints, step: 1)
     public var antiflicker: AntiflickerState
 
     public init(settings: CameraSettings, format: FormatCapability, fps: Int) {

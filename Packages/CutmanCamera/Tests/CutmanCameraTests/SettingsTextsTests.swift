@@ -51,6 +51,14 @@ struct SettingsTextsTests {
     }
 
     /// The asterisk and the list never disagree: a new setting must be in both.
+    /// `Int` closes the app for these.
+    @Test(arguments: [Double.nan, .infinity, 1e300]) func whatIsNotANumberHasNoText(bad: Double) {
+        #expect(CameraSettings.text(iso: .fixed(Float(bad))) == "–")
+        #expect(CameraSettings.text(shutter: bad).contains("–"))
+        #expect(CameraSettings.text(lens: Float(bad)) == "– %")
+        #expect(CameraSettings.text(white: WhiteBalance(kelvin: bad, tint: bad)).hasPrefix("– K"))
+    }
+
     @Test func everySettingHasItsLine() throws {
         let other = settings {
             $0.resolution = .hd1080

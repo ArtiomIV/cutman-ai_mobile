@@ -137,6 +137,17 @@ struct RecipeControllerTests {
         #expect(camera.comparison == nil && driver.previews.last?.split == .off)
     }
 
+    /// Three requests before anything could start.
+    @Test func putAwayAndAskedAgainAtOnce() async throws {
+        let camera = try await opened()
+        camera.preview(recipe(10), from: nil)
+        camera.preview(nil)
+        camera.preview(recipe(20), from: nil)
+        await camera.cooking?.value
+        #expect(driver.previews.last?.split == .candidate(recipe(20).table(), intensity: 1))
+        #expect(camera.comparison?.kind == .candidate && camera.cooking == nil)
+    }
+
     @Test func savedAndInUse() async throws {
         let camera = try await opened()
         let base = BuiltInLUT.cold.rawValue

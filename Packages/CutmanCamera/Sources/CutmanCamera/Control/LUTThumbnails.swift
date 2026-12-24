@@ -36,12 +36,25 @@ struct Thumbnails: Sendable {
 
 extension CameraController {
     /// While the strip or the list of the LUTs is on the screen. Off, nothing
-    /// is computed; the last ones stay until the camera closes.
+    /// is computed; the last ones stay until the camera closes. It goes on by
+    /// itself when the camera opens again.
     public func showThumbnails(_ on: Bool) {
-        guard on != (drawingThumbnails != nil) else { return }
+        wantsThumbnails = on
+        followThumbnails()
+    }
+
+    /// Why the thumbnails stand still, or `nil`. The last ones stay.
+    public var thumbnailsOffText: String? {
+        guard isSplitOffForRate, let active else { return nil }
+        return "Mentre registri a \(active.fps) fps le anteprime restano ferme."
+    }
+
+    func followThumbnails() {
+        let wanted = wantsThumbnails && state != .off
+        guard wanted != (drawingThumbnails != nil) else { return }
         drawingThumbnails?.cancel()
         drawingThumbnails = nil
-        guard on else { return }
+        guard wanted else { return }
         drawingThumbnails = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 await self?.drawThumbnails()
@@ -53,17 +66,20 @@ extension CameraController {
     }
 
     private func drawThumbnails() async {
-        guard state != .off, let frame = await driver.smallFrame(rotation: previewRotation) else { return }
-        let ids = luts.map(\.id)
+        // A fast recording needs the whole phone.
+        guard state != .off, !isSplitOffForRate, let frame = await driver.smallFrame(rotation: previewRotation)
+        else { return }
+        let ids = luts.filter { !$0.isDamaged }.map(\.id)
         let environment = environment
         let made = await Task.detached(priority: .utility) {
             var images: [String: CGImage] = [:]
             for id in ids where !Task.isCancelled {
-                if let table = environment.table(id) { images[id] = frame.image(with: table) }
+                if let table = environment.smallTable(id) { images[id] = frame.image(with: table) }
             }
             return Thumbnails(plain: frame.image(with: nil), images: images)
         }.value
         guard !Task.isCancelled, state != .off else { return }
         thumbnails.set(made)
+        readLUTs()
     }
 }

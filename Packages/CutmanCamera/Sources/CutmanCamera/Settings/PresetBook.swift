@@ -60,6 +60,14 @@ public struct PresetBook: Codable, Sendable, Equatable {
         activeID = presets.contains { $0.id == id } ? id : nil
     }
 
+    /// See `CameraSettings.finite`.
+    var finite: PresetBook {
+        var clean = self
+        clean.current = current.finite
+        for index in clean.presets.indices { clean.presets[index].settings = presets[index].settings.finite }
+        return clean
+    }
+
     public var active: CameraPreset? {
         presets.first { $0.id == activeID }
     }
