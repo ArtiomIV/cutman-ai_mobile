@@ -25,6 +25,10 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
         lock.withLock { known[id] = (name, recordingID ?? "pk1-" + id) }
     }
 
+    /// Copies of a Log.
+    var originals: Set<String> = []
+    func isOriginal(localIdentifier id: String) -> Bool { lock.withLock { originals.contains(id) } }
+
     func access() -> LibraryAccess { lock.withLock { accessValue } }
 
     func requestAccess() async -> LibraryAccess {
@@ -534,6 +538,22 @@ struct AppModelTests {
         #expect(model.toast.current?.kind == .refused)
         let heic = try #require(model.items.first { $0.originalName == "foto.HEIC" })
         #expect(heic.state == .stopped && heic.stopReason == .formatNotAllowed)
+    }
+
+    @Test("picking the copy of a Log: never in the queue, and the reason is its own, also with limited access")
+    func pickLog() async throws {
+        let h = try Harness(access: .limited)
+        h.prefs.usesRegia = true
+        h.videos.add("a", name: "IMG_1.MOV")
+        h.videos.originals = ["log", "log2"]
+        let model = h.model()
+        await model.start(loop: false)
+        await model.addPicked(["a", "log"])
+        #expect(model.toast.current?.text == "1 video in coda: parte dopo il collegamento · 1 è in Log: non va in regia")
+        await model.addPicked(["log", "log2"])
+        #expect(model.items.count == 1 && model.libraryNotice == nil)
+        #expect(model.toast.current?.text == "2 sono in Log: non vanno in regia")
+        #expect(model.toast.current?.kind == .refused)
     }
 
     @Test("limited access: a picked video outside the allowed ones says why, and how to fix it")

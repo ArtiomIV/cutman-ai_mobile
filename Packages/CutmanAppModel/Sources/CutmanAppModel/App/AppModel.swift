@@ -1247,7 +1247,12 @@ public final class AppModel {
         var already = 0
         var refused = 0
         var unreadable = 0
+        var originals = 0
         for id in identifiers {
+            if deps.videos.isOriginal(localIdentifier: id) {
+                originals += 1
+                continue
+            }
             guard let new = deps.videos.transfer(forLocalIdentifier: id, automatic: false) else {
                 unreadable += 1
                 continue
@@ -1279,7 +1284,7 @@ public final class AppModel {
         }
         toast.show(
             Self.pickSummary(
-                added: added, already: already, refused: refused, unreadable: unreadable,
+                added: added, already: already, refused: refused, unreadable: unreadable, originals: originals,
                 waitsFor: !usesRegia ? "quando accendi «Usa la regia»" : record == nil ? "dopo il collegamento" : nil,
                 outsideSelection: outsideSelection),
             added > 0 || already > 0 ? .done : .refused)
@@ -1287,7 +1292,7 @@ public final class AppModel {
 
     /// The toast after picking: `2 video in coda · 1 non si può leggere`.
     static func pickSummary(
-        added: Int, already: Int, refused: Int, unreadable: Int, waitsFor: String?, outsideSelection: Bool = false
+        added: Int, already: Int, refused: Int, unreadable: Int, originals: Int = 0, waitsFor: String?, outsideSelection: Bool = false
     ) -> String {
         var parts: [String] = []
         if added > 0 {
@@ -1297,6 +1302,9 @@ public final class AppModel {
         if already > 0 { parts.append(already == 1 ? "1 era già in lista" : "\(already) erano già in lista") }
         if refused > 0 {
             parts.append(refused == 1 ? "1 non accettato: vedi Trasferimenti" : "\(refused) non accettati: vedi Trasferimenti")
+        }
+        if originals > 0 {
+            parts.append(originals == 1 ? "1 è in Log: non va in regia" : "\(originals) sono in Log: non vanno in regia")
         }
         if unreadable > 0 && outsideSelection {
             parts.append(

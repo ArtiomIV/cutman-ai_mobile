@@ -11,6 +11,8 @@ public protocol VideoSource: Sendable {
     func requestAccess() async -> LibraryAccess
     /// The queue entry of a picked video; `nil` when it cannot be read.
     func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer?
+    /// The copy of a recording that never goes to the regia (a Log).
+    func isOriginal(localIdentifier id: String) -> Bool
     /// The bytes of a queued video; `nil` when it is gone.
     func chunkSource(for item: TransferItem) -> (any ChunkSource)?
     /// The videos recorded from `since` on, as they appear while the app is
@@ -19,6 +21,10 @@ public protocol VideoSource: Sendable {
     /// Every video in the library recorded from `since` on, now (one look:
     /// the catch-up at every wake, T16.13).
     func recordings(since: Date) -> [NewTransfer]
+}
+
+extension VideoSource {
+    public func isOriginal(localIdentifier id: String) -> Bool { false }
 }
 
 /// The library access, as CutmanLibrary's `LibraryAuthorization` says it.
