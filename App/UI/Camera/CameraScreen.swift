@@ -52,7 +52,7 @@ struct CameraScreen: View {
     private func camera(_ layout: CameraLayout) -> some View {
         if let controller = host.controller, !controller.isUnavailable {
             // One picture, live: a card that shows it takes it (over the card).
-            let place = host.card?.showsPicture == true ? slot.rect : nil
+            let place = host.card?.movesPicture(isLandscape: layout.isLandscape) == true ? slot.rect : nil
             let video = host.isClean ? layout.cleanVideo : layout.video
             CameraPicture(host: host, controller: controller, size: video.size.filling(place?.size), room: place?.size, lineTop: layout.topBar.height)
                 .frame(width: (place ?? video).width, height: (place ?? video).height)
