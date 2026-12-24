@@ -97,6 +97,34 @@ final class TabNavigationUITests: XCTestCase {
         }
     }
 
+    /// The switch itself, with videos in the queue: off says that they wait,
+    /// and on that they go on. The pairing stays.
+    func testTheRegiaOffAndOnAgain() throws {
+        continueAfterFailure = false
+        let app = launch("pairedQueue")
+        let toggle = app.switches["connection.useRegia"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 60), "«Usa la regia» missing")
+        XCTAssertEqual(toggle.value as? String, "1")
+        keepScreenshot(of: app, named: "regia-accesa")
+
+        // The words of the row are part of the switch: its knob is at the end.
+        let knob = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        knob.tap()
+        let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'in coda aspettano'")).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10), "It does not say that the videos wait")
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(element(app, "Stato: Regia non in uso").waitForExistence(timeout: 10))
+        keepScreenshot(of: app, named: "regia-spenta")
+
+        knob.tap()
+        let goingOn = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'in coda ripartono'")).firstMatch
+        XCTAssertTrue(goingOn.waitForExistence(timeout: 20), "It does not say that the videos go on")
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertFalse(app.staticTexts["Collega questo telefono alla regia"].exists, "The pairing is gone")
+        keepScreenshot(of: app, named: "regia-riaccesa")
+    }
+
     /// N4, first and second phone: the explanation, «Inquadra il QR», the
     /// scanner, «Annulla».
     func testNotPairedConnectionOpensTheScanner() throws {

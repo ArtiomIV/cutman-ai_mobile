@@ -341,6 +341,12 @@ struct CameraLooksTests {
             rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
         let width = pills.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
         #expect(width <= 375 - 24, "\(width)")
+        await rig.host.change { $0.lutID = "gone" }
+        #expect(rig.host.lutWarning != nil)
+        let warned = UIHostingController(
+            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let wider = warned.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        #expect(wider > width && wider <= 375 - 24, "with the triangle: \(wider)")
         rig.host.control = .whiteBalance
         let panel = UIHostingController(
             rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: false)
@@ -448,6 +454,20 @@ struct CameraLooksTests {
         #expect(rig.camera.preview.split == .off, "closed at once with the panel")
         await rig.host.slid()
         #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200, tint: 12)))
+    }
+
+    @Test("«Registra» right after a Kelvin with one tap: the picture is whole at once")
+    func quickKelvinThenRecord() async throws {
+        let rig = try await Self.opened(compareSeconds: 60)
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 3200)
+        await rig.host.slid()
+        #expect(rig.camera.preview.split == .frozen)
+        await rig.host.record()
+        #expect(rig.host.isRecording)
+        #expect(rig.camera.preview.split == .off && rig.controller.comparison == nil)
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200)))
+        await rig.host.toggleRecording()
     }
 
     @Test("a Kelvin with one tap while recording: whole picture, same recording")
