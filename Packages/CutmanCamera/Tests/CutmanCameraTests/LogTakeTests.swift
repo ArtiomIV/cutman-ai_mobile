@@ -140,7 +140,9 @@ struct LogTakeTests {
         drives.hang()
         await camera.tick()
         try await until { camera.storage.testing == "T7" }
+        let tap = ContinuousClock.now
         await camera.record(rotation: 0)
+        #expect(tap.duration(to: .now) < .seconds(15), "half a second, and what a loaded Mac adds")
         #expect(camera.state == .recording && camera.recordingSince != nil)
         #expect(camera.storage.busy == ["T7"] && camera.storage.testing == "T7", "still hanging")
         #expect(camera.storage.takeNotice == .driveNotReady(.busy, then: regia ? .regia : .gallery(.log)))
@@ -189,12 +191,16 @@ struct LogTakeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try RecordingStore(root: root)
         let camera = try await opened(store, regia: false)
+        // Only `stop` ends the wait.
+        driver.patience = 60
         drives.hang()
         let recording = Task { await camera.record(rotation: 0) }
         try await until { camera.state == .opening && drives.waiting == 1 }
         // The drive never answers: this must.
+        let tap = ContinuousClock.now
         await camera.stop()
         await recording.value
+        #expect(tap.duration(to: .now) < .seconds(30))
         #expect(camera.state == .ready && camera.startFailed && camera.storage.takeNotice == .driveDidNotOpen)
         drives.release()
         try await until { drives.scoped == (1, 1) && store.unsettled.isEmpty }

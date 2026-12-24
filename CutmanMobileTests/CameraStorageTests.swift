@@ -231,6 +231,7 @@ struct CameraStorageTests {
         let rig = try await opened(
             row.regia, row.format, row.place.target, hasDrive: row.place != .driveMissing)
         #expect(rig.host.beforeTakeNotice?.title == row.said)
+        if let said = row.said { #expect(rig.host.notice?.title == said, "over the picture") }
         // The simulator has no ProRes encoder: for these two rows the plan,
         // `LogTakeTests.proResOnTheDrive` writes the files.
         guard !row.files.contains("drive: Log ProRes") else {
