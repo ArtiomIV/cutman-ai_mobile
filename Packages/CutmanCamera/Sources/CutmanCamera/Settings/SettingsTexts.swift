@@ -41,7 +41,7 @@ extension CameraSettings {
         compare(.focus, { Self.text(focus: $0.focus) }, focus == preset.focus)
         compare(.whiteBalance, { Self.text(white: $0.whiteBalance) }, whiteBalance == preset.whiteBalance)
         compare(.lut, { lutName($0.lutID) }, lutID == preset.lutID)
-        compare(.lutIntensity, { "\(Int(($0.lutIntensity * 100).rounded())) %" }, lutIntensity == preset.lutIntensity)
+        compare(.lutIntensity, { "\(Self.whole(Double($0.lutIntensity) * 100)) %" }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
         return found
     }
@@ -50,7 +50,7 @@ extension CameraSettings {
 
     /// «1600», «Auto».
     public static func text(iso: ManualValue<Float>) -> String {
-        iso.value.map { "\(Int($0.rounded()))" } ?? auto
+        iso.value.map { whole(Double($0)) } ?? auto
     }
 
     /// «1/100», «Auto».
@@ -70,15 +70,20 @@ extension CameraSettings {
 
     public static func text(shutter seconds: Double) -> String {
         guard seconds > 0 else { return "–" }
-        return seconds < 0.4 ? "1/\(Int((1 / seconds).rounded()))" : "\(Int(seconds.rounded(.up))) s"
+        return seconds < 0.4 ? "1/\(whole(1 / seconds))" : "\(whole(seconds.rounded(.up))) s"
     }
 
-    public static func text(lens position: Float) -> String { "\(Int((position * 100).rounded())) %" }
+    public static func text(lens position: Float) -> String { "\(whole(Double(position) * 100)) %" }
 
     public static func text(white: WhiteBalance) -> String {
-        let tint = Int(white.tint.rounded())
-        let kelvin = "\(Int(white.kelvin.rounded())) K"
+        let tint = Int(white.tint.clamped(to: -999...999).rounded())
+        let kelvin = "\(whole(white.kelvin)) K"
         return tint == 0 ? kelvin : "\(kelvin), tinta \(signed(tint))"
+    }
+
+    /// `Int` would close the app for what is not a number, or is too large.
+    private static func whole(_ value: Double) -> String {
+        abs(value) < 1e9 ? "\(Int(value.rounded()))" : "–"
     }
 
     /// «+18», «0», «-8».

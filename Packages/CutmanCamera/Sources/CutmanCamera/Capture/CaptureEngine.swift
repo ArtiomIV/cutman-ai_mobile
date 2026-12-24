@@ -198,9 +198,10 @@
                 guard shutter.isFinite, shutter > 0 else { return nil }
                 let values = device.temperatureAndTintValues(
                     for: Self.inRange(device.deviceWhiteBalanceGains, of: device))
-                return CameraReadout(
+                let now = CameraReadout(
                     iso: device.iso, shutter: shutter, lensPosition: device.lensPosition,
                     white: WhiteBalance(kelvin: Double(values.temperature), tint: Double(values.tint)))
+                return now.isFinite ? now : nil
             }
             return read ?? nil
         }
@@ -274,7 +275,8 @@
         private func applyFocus(_ settings: CameraSettings, to device: AVCaptureDevice) {
             switch settings.focus {
             case .fixed(let position) where device.isLockingFocusWithCustomLensPositionSupported:
-                device.setFocusModeLocked(lensPosition: position)
+                guard position.isFinite else { return }
+                device.setFocusModeLocked(lensPosition: position.clamped(to: 0...1))
             default:
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
             }
@@ -294,8 +296,10 @@
         private func applyWhite(_ settings: CameraSettings, to device: AVCaptureDevice) {
             switch settings.whiteBalance {
             case .fixed(let white) where device.isLockingWhiteBalanceWithCustomDeviceGainsSupported:
+                guard white.isFinite else { return }
                 let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
                     temperature: Float(white.kelvin), tint: Float(white.tint))
+                // `inRange` makes a gain that is not a number 1.
                 device.setWhiteBalanceModeLocked(with: Self.inRange(device.deviceWhiteBalanceGains(for: values), of: device))
             default:
                 if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
@@ -329,10 +333,11 @@
             guard let servo, let device = videoInput?.device, session.isRunning else { return }
             if let servoHoldsFrom, Date() >= servoHoldsFrom { return }
             let now = device.exposureDuration.seconds
-            guard now > 0, device.iso > 0 else { return }
-            let next = servo.step(iso: device.iso, shutter: now, offset: device.exposureTargetOffset)
+            let offset = device.exposureTargetOffset
+            guard now > 0, now.isFinite, device.iso > 0, device.iso.isFinite, offset.isFinite else { return }
+            let next = servo.step(iso: device.iso, shutter: now, offset: offset)
             guard let target = next ?? (device.exposureMode == .custom ? nil : (iso: device.iso, shutter: now)),
-                (try? device.lockForConfiguration()) != nil
+                target.iso.isFinite, target.shutter.isFinite, (try? device.lockForConfiguration()) != nil
             else { return }
             // The format's own limits: a hair outside is an exception.
             let format = device.activeFormat
@@ -345,9 +350,9 @@
 
         public func setZoom(_ factor: Double) async -> Double {
             let applied = try? await onControl { engine -> Double in
-                guard let device = engine.videoInput?.device, (try? device.lockForConfiguration()) != nil else {
-                    return 1
-                }
+                guard factor.isFinite, let device = engine.videoInput?.device,
+                    (try? device.lockForConfiguration()) != nil
+                else { return 1 }
                 defer { device.unlockForConfiguration() }
                 let wanted = CGFloat(max(1, factor) * engine.baseZoom)
                 let zoom = min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)

@@ -56,6 +56,21 @@ struct ManualLimitsTests {
         #expect(limits(fps: 30) { $0.antiflicker = false }.antiflicker.text == nil)
     }
 
+    @Test func fittedIsAlwaysANumber() {
+        for bad in [Double.nan, .infinity, -.infinity] {
+            var settings = CameraSettings()
+            settings.iso = .fixed(Float(bad))
+            settings.shutter = .fixed(bad)
+            settings.focus = .fixed(Float(bad))
+            settings.whiteBalance = .fixed(WhiteBalance(kelvin: bad))
+            settings.lutIntensity = Float(bad)
+            #expect(settings.fitted(to: format, fps: 30) == CameraSettings().fitted(to: format, fps: 30))
+            settings.whiteBalance = .fixed(WhiteBalance(kelvin: 5000, tint: bad))
+            #expect(settings.fitted(to: format, fps: 30).whiteBalance == .auto)
+        }
+        #expect(Double.nan.clamped(to: 1...2) == 1)
+    }
+
     @Test func aFixedShutterObeysTheAntiflicker() {
         var settings = CameraSettings()
         settings.shutter = .fixed(1.0 / 250)
@@ -155,6 +170,54 @@ struct ManualControllerTests {
         #expect(camera.manualLimits?.shutter.stops == [0.01])
         await camera.change { $0.wantedFPS = 30 }
         #expect(!camera.isLimited(.shutter) && camera.text(.shutter) == "1/50")
+    }
+
+    /// The panel is still open when the app comes back.
+    @Test func liveAgainAfterClosing() async throws {
+        let camera = try await opened()
+        driver.now = reading
+        camera.watchValues(true)
+        await camera.close()
+        await camera.open(camera: true, microphone: true)
+        for _ in 0..<100 where camera.live.readout == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(camera.live.readout == reading)
+        await camera.close()
+        camera.watchValues(false)
+        await camera.open(camera: true, microphone: true)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(camera.live.readout == nil, "closed meanwhile: nothing comes back")
+    }
+
+    /// One bad number must not stop everything from being remembered.
+    @Test func aValueThatIsNotANumber() async throws {
+        let camera = try await opened()
+        await camera.change {
+            $0.iso = .fixed(.nan)
+            $0.shutter = .fixed(.infinity)
+            $0.focus = .fixed(-.infinity)
+            $0.whiteBalance = .fixed(WhiteBalance(kelvin: 5000, tint: .nan))
+            $0.lutIntensity = .nan
+        }
+        #expect(camera.book.current == CameraSettings())
+        try await camera.use {
+            $0.current.iso = .fixed(.nan)
+            try $0.create(named: "Ring")
+        }
+        await camera.change { $0.wantedFPS = 60 }
+        let data = try #require(outside.saved)
+        let saved = try #require(CameraMemory.read(data).memory)
+        #expect(saved.book.current.wantedFPS == 60 && saved.book.presets.map(\.name) == ["Ring"])
+        let zoom = camera.zoom
+        await camera.setZoom(.nan)
+        #expect(camera.zoom == zoom)
+    }
+
+    @Test func aWhiteTheCameraCannotDo() async throws {
+        let camera = try await opened()
+        await camera.change { $0.whiteBalance = .fixed(WhiteBalance(kelvin: 90_000, tint: -400)) }
+        #expect(camera.settingsInUse?.whiteBalance == .fixed(WhiteBalance(kelvin: 8000, tint: -50)))
+        #expect(camera.isLimited(.whiteBalance))
+        #expect(camera.book.current.whiteBalance == .fixed(WhiteBalance(kelvin: 90_000, tint: -400)))
     }
 
     @Test func liveOnlyWhileAsked() async throws {

@@ -28,7 +28,7 @@ extension CameraController {
         case .iso: return used.iso != book.current.iso
         case .shutter: return used.shutter != book.current.shutter
         case .focus: return used.focus != book.current.focus
-        case .whiteBalance: return false
+        case .whiteBalance: return used.whiteBalance != book.current.whiteBalance
         }
     }
 

@@ -16,6 +16,8 @@ public struct CameraReadout: Sendable, Equatable {
         self.lensPosition = lensPosition
         self.white = white
     }
+
+    var isFinite: Bool { iso.isFinite && shutter.isFinite && lensPosition.isFinite && white.isFinite }
 }
 
 /// The four controls of the PRO panel.

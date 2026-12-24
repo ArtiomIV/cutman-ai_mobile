@@ -370,6 +370,7 @@ public final class CameraController {
         let before = book
         var next = book
         try edit(&next)
+        next = next.finite
         refusal = refusal(for: next.current)
         guard refusal == nil else { return false }
         book = next
@@ -425,11 +426,13 @@ public final class CameraController {
     }
 
     public func setZoom(_ factor: Double) async {
+        guard factor.isFinite else { return }
         zoom = await driver.setZoom(factor)
     }
 
     /// A tap (`locked` false) or a long press.
     public func focus(at point: SIMD2<Double>?, locked: Bool) async {
+        if let point, !point.x.isFinite || !point.y.isFinite { return }
         isFocusLocked = locked
         await driver.focus(at: point, locked: locked)
     }
@@ -716,7 +719,11 @@ public final class CameraController {
         memory.lensID = lensID
         memory.galleryCopy = galleryCopy
         memory.aids = aids
-        if let data = try? JSONEncoder().encode(memory) { environment.save(data) }
+        // `use` lets no NaN in; should one come, only its value is lost.
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        if let data = try? encoder.encode(memory) { environment.save(data) }
     }
 }
 
