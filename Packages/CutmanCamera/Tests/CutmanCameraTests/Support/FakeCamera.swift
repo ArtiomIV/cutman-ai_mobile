@@ -78,6 +78,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
 
     var calls: [String] { lock.withLock { log } }
     var hasLUT: Bool { lock.withLock { lutOn } }
+    private var used: CameraSettings?
+    /// What `configure` was given last.
+    var configured: CameraSettings? { lock.withLock { used } }
     var isRecording: Bool { lock.withLock { url != nil } }
     var starts: Start { get { lock.withLock { state.start } } set { lock.withLock { state.start = newValue } } }
     var ends: End { get { lock.withLock { state.end } } set { lock.withLock { state.end = newValue } } }
@@ -104,7 +107,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
 
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
         await configuring?.wait()
-        lock.withLock { log.append("\(id) \(fps)") }
+        lock.withLock {
+            log.append("\(id) \(fps)")
+            used = settings
+        }
         return ActiveCapture(
             lensID: id, fps: fps, resolution: settings.resolution,
             stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio)
@@ -140,8 +146,11 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         case .failed, .missing: return [.init(url: file, result: .failure(MovieWriterError.failed("disk")))]
         }
     }
-    func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
-    func focus(at point: SIMD2<Double>?, locked: Bool) async {}
+    func setZoom(_ factor: Double) async -> Double {
+        lock.withLock { log.append("zoom") }
+        return min(factor, 10)
+    }
+    func focus(at point: SIMD2<Double>?, locked: Bool) async { lock.withLock { log.append("focus") } }
     func apply(_ settings: CameraSettings) async -> Bool {
         lock.withLock {
             if canApply { log.append("apply") }

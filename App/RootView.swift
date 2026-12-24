@@ -35,7 +35,7 @@ struct RootView: View {
         .statusBarHidden(camera.isClean)
         .toasts(model.toast, isHidden: camera.isClean)
         .fullScreenCover(isPresented: $model.isScannerOpen) {
-            ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
+            ScannerScreen(model: model, checksCamera: isLive) { await camera.giveToScanner() }
                 .toasts(model.toast)
                 .preferredColorScheme(.dark)
                 .onAppear { camera.scanner(isShown: true) }

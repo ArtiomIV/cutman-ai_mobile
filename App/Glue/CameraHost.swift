@@ -253,7 +253,24 @@ final class CameraHost {
     /// The scanner has a camera session of its own: never both.
     func scanner(isShown: Bool) {
         scannerIsShown = isShown
+        if !isShown {
+            after { host in
+                await QRScannerController.cameraIsFree()
+                if !host.scannerIsShown { host.controller?.takeBack() }
+            }
+        }
         changed()
+    }
+
+    /// Before the scanner starts: the camera is closed, and nothing here
+    /// touches it until the scanner has gone.
+    func giveToScanner() async {
+        changed()
+        // In order with the rest: the scanner may have gone already.
+        after { host in
+            if host.scannerIsShown || host.model.isScannerOpen { await host.controller?.lend() }
+        }
+        await settled()
     }
 
     /// Everything asked so far is done: the camera is open or closed, and the
