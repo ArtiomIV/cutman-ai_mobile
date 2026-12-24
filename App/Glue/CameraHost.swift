@@ -60,7 +60,7 @@ final class CameraHost {
     /// gallery copy the operator asked for is missing.
     private(set) var waitingForCopy: [UUID] = []
     var isFormatOpen = false
-    var sheet: Sheet? { didSet { showCopyFailure() } }
+    var sheet: Sheet? { didSet { showLater() } }
 
     @ObservationIgnored private let parts: CameraParts
     @ObservationIgnored private let space: FreeSpace
@@ -85,8 +85,9 @@ final class CameraHost {
     @ObservationIgnored private var regiaWasMissing = false
     @ObservationIgnored private var wasFocusLocked = false
     @ObservationIgnored private var saidNoPhotos = false
-    /// Said when the operator can see it.
-    @ObservationIgnored private var copyFailure: CameraNotice?
+    /// What became of a video, said when the operator can see it. The failed
+    /// copy says that the video is safe too: it takes the place of the other.
+    @ObservationIgnored private var later: CameraNotice?
 
     init(model: AppModel, parts: CameraParts, label: String? = nil) {
         self.model = model
@@ -344,7 +345,7 @@ final class CameraHost {
     func dismissCut() {
         cut = nil
         controller?.dismissInterruption()
-        showCopyFailure()
+        showLater()
     }
 
     /// Closed files: to the queue at once, then to the gallery. The copy does
@@ -362,20 +363,22 @@ final class CameraHost {
             guard let self else { return }
             countWaitingForCopy()
             guard failed > 0 else { return }
-            copyFailure = CameraNotice(
+            later = CameraNotice(
                 tone: .warning, title: "Video salvato, ma non in galleria",
                 detail: hasPhotos
                     ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
                     : CameraWords.photosMissing)
-            showCopyFailure()
+            showLater()
         }
     }
 
     /// Not under the card, a sheet or another screen: its seconds would pass
     /// with nobody reading it.
-    private func showCopyFailure() {
-        guard let notice = copyFailure, cut == nil, sheet == nil, sceneIsActive, isOpen, wanted else { return }
-        copyFailure = nil
+    private func showLater() {
+        guard let notice = later, cut == nil, sheet == nil, sceneIsActive, isOpen, wanted, !scannerIsShown,
+            !model.isScannerOpen
+        else { return }
+        later = nil
         show(notice)
     }
 
@@ -515,7 +518,7 @@ final class CameraHost {
         followClosed()
         followRate()
         followFocus()
-        showCopyFailure()
+        showLater()
         Task { await syncHeat() }
     }
 
@@ -524,10 +527,9 @@ final class CameraHost {
         seenClosed = controller.lastClosed
         guard let closed = seenClosed else { return }
         if closed.cause == nil {
-            show(
-                CameraWords.saved(
-                    closed, connection: model.connection, isHot: isTooHotToSend,
-                    copy: controller.galleryCopy && hasPhotos))
+            later = CameraWords.saved(
+                closed, connection: model.connection, isHot: isTooHotToSend, copy: controller.galleryCopy && hasPhotos)
+            showLater()
         } else {
             cut = closed
             message = nil

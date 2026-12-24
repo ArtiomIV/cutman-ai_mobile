@@ -1,6 +1,7 @@
 import CutmanAppModel
 import CutmanCamera
 import Foundation
+import Observation
 import SwiftUI
 import Testing
 import UIKit
@@ -217,6 +218,28 @@ struct CameraHostTests {
         #expect(rig.host.message?.title != title, "in the background")
         rig.host.scene(isActive: true, isBackground: false)
         await until("on return") { rig.host.message?.title == title }
+    }
+
+    @Test("«Video salvato» waits for the scanner that opens at the stop, and is said when it closes")
+    func savedWaitsForTheScanner() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        // As a QR expired while recording does: the model opens it the moment
+        // the recording is over.
+        let model = rig.model
+        withObservationTracking {
+            _ = model.isCameraRecording
+        } onChange: {
+            MainActor.assumeIsolated { model.openScanner() }
+        }
+        await rig.host.toggleRecording()
+        await until("the scanner") { rig.model.isScannerOpen }
+        rig.host.scanner(isShown: true)
+        await until("the camera makes room") { !rig.host.isOpen }
+        #expect(rig.host.message == nil, "nobody would read it")
+        rig.model.closeScanner()
+        rig.host.scanner(isShown: false)
+        await until("said") { rig.host.message?.title.hasPrefix("Video salvato") == true }
     }
 
     @Test("a long gallery copy holds neither the camera nor the queue")
