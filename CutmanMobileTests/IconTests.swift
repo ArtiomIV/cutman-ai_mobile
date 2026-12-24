@@ -100,7 +100,7 @@ struct IconTests {
     @Test(
         "Core Animation moves only the states that ask for it",
         arguments: [
-            ("regia-connected", 1), ("regia-searching", 1), ("regia-off", 0), ("send", 1), ("send-idle", 0),
+            ("regia-connected", 0), ("regia-searching", 1), ("regia-off", 0), ("send", 1), ("send-idle", 0),
             ("lut", 0), ("pro", 0), ("aids-on", 0), ("settings", 0),
         ])
     func loops(name: String, count: Int) async throws {
@@ -133,15 +133,10 @@ struct IconTests {
     @Test("the loops really move on the screen")
     func filmStrip() async throws {
         let icons = HStack(spacing: 20) {
-            RegiaIcon(state: .connected).frame(width: 90)
             RegiaIcon(state: .searching).frame(width: 90)
             SendIcon(isSending: true).frame(width: 90)
         }
-        let drawings = VStack {
-            RegiaDrawing(state: .connected)
-            RegiaDrawing(state: .searching)
-        }
-        let window = try await Self.onScreen(VStack(spacing: 30) { icons; drawings }.frame(width: 340, height: 360))
+        let window = try await Self.onScreen(VStack(spacing: 30) { icons; RegiaDrawing(state: .searching) }.frame(width: 340, height: 360))
         var frames: Set<Data> = []
         for number in 0..<6 {
             let png = try Self.photo(of: window)
@@ -154,10 +149,79 @@ struct IconTests {
 
     @Test("a tap on a moving icon reaches its button")
     func loopsLetTapsThrough() async throws {
-        let window = try await Self.onScreen(RegiaIcon(state: .connected).frame(width: 200, height: 200))
+        let window = try await Self.onScreen(RegiaIcon(state: .searching).frame(width: 200, height: 200))
         let loop = try #require(Self.loopingView(in: window))
         let middle = loop.convert(CGPoint(x: loop.bounds.midX, y: loop.bounds.midY), to: window)
         #expect(window.hitTest(middle, with: nil)?.isDescendant(of: loop) == false)
+    }
+
+    @Observable
+    final class Regia {
+        var rope: RegiaRope
+        var isStill = false
+        var width: CGFloat = 200
+
+        init(_ rope: RegiaRope) { self.rope = rope }
+    }
+
+    struct Ropes: View {
+        let regia: Regia
+
+        var body: some View {
+            VStack {
+                RegiaIcon(state: regia.rope).frame(width: 100, height: 100)
+                RegiaDrawing(state: regia.rope).frame(width: regia.width)
+            }
+            .iconsStill(regia.isStill)
+        }
+    }
+
+    @Test("the signal runs three times when the regia connects, then nothing is left")
+    func signalRunsThreeTimes() async throws {
+        let regia = Regia(.connected)
+        let window = try await Self.onScreen(Ropes(regia: regia))
+        #expect(Self.loops(in: window) == 0, "already connected at first sight")
+        let rest = try Self.photo(of: window)
+        for turn in 0..<2 {
+            regia.rope = .searching
+            try await Self.until("searching") { Self.animations(in: window).filter { $0.repeatCount == .infinity }.count == 2 }
+            regia.rope = .connected
+            try await Self.until("running") { Self.animations(in: window).filter { $0.repeatCount == 3 }.count == 2 }
+            let started = ContinuousClock.now
+            var frames: Set<Data> = []
+            while Self.loops(in: window) > 0, ContinuousClock.now - started < .seconds(15) {
+                let png = try Self.photo(of: window)
+                if frames.insert(png).inserted, turn == 0 { try Self.save(png, "signal/\(frames.count)") }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            #expect(ContinuousClock.now - started > .seconds(4))
+            #expect(Self.loops(in: window) == 0)
+            #expect(frames.count > 2)
+            #expect(try Self.photo(of: window) == rest)
+        }
+        // Not a new connection: another size, icons stopped and moving again.
+        regia.width = 260
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(Self.loops(in: window) == 0)
+        regia.isStill = true
+        try await Task.sleep(for: .milliseconds(200))
+        regia.isStill = false
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(Self.loops(in: window) == 0)
+    }
+
+    @Test("a return to the foreground restarts a loop, never a run", arguments: [false, true])
+    func foreground(isRun: Bool) async throws {
+        let view = LoopingLineView(
+            line: IconLine(path: Path(svg: "M7 11h9"), ink: .green), motion: isRun ? .run(distance: 8, passes: 3) : .rise)
+        view.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
+        let window = try await Self.onScreen(Color.black)
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        #expect(Self.loops(in: view) == 1)
+        view.layer.removeAllAnimations()
+        view.startAgain()
+        #expect(Self.loops(in: view) == (isRun ? 0 : 1))
     }
 
     @Observable
@@ -290,8 +354,16 @@ struct IconTests {
     }
 
     static func loops(in view: UIView) -> Int {
-        (view.layer.animation(forKey: LoopingLineView.animationKey) == nil ? 0 : 1)
-            + view.subviews.map(loops).reduce(0, +)
+        animations(in: view).count
+    }
+
+    static func animations(in view: UIView) -> [CAAnimation] {
+        [view.layer.animation(forKey: LoopingLineView.animationKey)].compactMap { $0 } + view.subviews.flatMap(animations)
+    }
+
+    static func until(_ what: Comment, _ condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(condition(), what)
     }
 
     static func loopingView(in view: UIView) -> LoopingLineView? {

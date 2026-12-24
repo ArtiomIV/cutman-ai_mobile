@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The regia is a rope of the ring, tied to the phone and to its computer.
 enum RegiaRope: CaseIterable {
-    /// Taut and green, the signal runs along it.
+    /// Taut and green. When it gets there the signal runs along it three
+    /// times, then it rests; already connected at first sight, it rests.
     case connected
     /// Slack and yellow, it vibrates.
     case searching
@@ -33,6 +34,8 @@ struct RegiaDrawing: View {
 private struct RopeDrawing: View {
     let state: RegiaRope
     let art: RopeArt
+    @Environment(\.iconsMove) private var iconsMove
+    @State private var hasJustConnected = false
 
     var body: some View {
         ZStack {
@@ -40,9 +43,11 @@ private struct RopeDrawing: View {
             switch state {
             case .connected:
                 IconLine(path: art.taut, width: art.ropeWidth, ink: IconInk.green, grid: art.grid)
-                LoopingLine(
-                    line: IconLine(path: art.signal, width: art.signalWidth, ink: IconInk.green, grid: art.grid),
-                    motion: .run(distance: art.signalRun))
+                if hasJustConnected, iconsMove {
+                    LoopingLine(
+                        line: IconLine(path: art.signal, width: art.signalWidth, ink: IconInk.green, grid: art.grid),
+                        motion: .run(distance: art.signalRun, passes: 3))
+                }
             case .searching:
                 LoopingLine(
                     line: IconLine(path: art.slack, width: art.ropeWidth, ink: IconInk.yellow, grid: art.grid),
@@ -51,6 +56,9 @@ private struct RopeDrawing: View {
                 IconLine(path: art.cut, width: art.cutWidth, ink: Palette.muted, grid: art.grid)
             }
         }
+        .onChange(of: state) { hasJustConnected = state == .connected && iconsMove }
+        // Moving again later is not a new connection.
+        .onChange(of: iconsMove) { hasJustConnected = false }
     }
 }
 

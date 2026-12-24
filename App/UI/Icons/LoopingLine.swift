@@ -1,13 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// A line that moves for as long as it is on the screen. Core Animation
-/// draws it, outside the app: nothing runs here at every frame, so it
-/// may go on while the camera records. Still, it is the plain line.
+/// A line that moves while it is on the screen: without end, or for a few
+/// passes. Core Animation draws it, outside the app: nothing runs here at
+/// every frame, so it may go on while the camera records. Still, it is the
+/// plain line.
 struct LoopingLine: View {
     enum Motion: Equatable {
         /// Runs `distance` across, centred on the line, fading at the ends.
-        case run(distance: CGFloat)
+        /// After the passes it is gone, with no animation left.
+        case run(distance: CGFloat, passes: Int)
         /// Rises through the line, fading at the ends.
         case rise
         /// Swings to the other shape and back.
@@ -41,12 +43,13 @@ private struct LoopingLayer: UIViewRepresentable {
     }
 }
 
-final class LoopingLineView: UIView {
+final class LoopingLineView: UIView, CAAnimationDelegate {
     static let animationKey = "icon.loop"
 
     private var line: IconLine
     private var motion: LoopingLine.Motion
     private var drawnSize: CGSize?
+    private var hasRun = false
 
     override class var layerClass: AnyClass { CAShapeLayer.self }
     private var shape: CAShapeLayer? { layer as? CAShapeLayer }
@@ -71,6 +74,7 @@ final class LoopingLineView: UIView {
         self.line = line
         self.motion = motion
         drawnSize = nil
+        hasRun = false
         setNeedsLayout()
     }
 
@@ -84,7 +88,9 @@ final class LoopingLineView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { startAgain() }
+        // The layout starts it: once, with the size known.
+        drawnSize = nil
+        setNeedsLayout()
     }
 
     private func draw() {
@@ -94,18 +100,22 @@ final class LoopingLineView: UIView {
         shape?.lineJoin = .round
         shape?.fillColor = nil
         shape?.strokeColor = UIColor(line.ink ?? Palette.text).cgColor
+        // Seen only through its animation.
+        if case .run = motion { alpha = 0 } else { alpha = 1 }
     }
 
     @objc func startAgain() {
         layer.removeAnimation(forKey: Self.animationKey)
-        guard window != nil, !bounds.isEmpty else { return }
+        // A run is about one moment: a new size or a return never repeats it.
+        guard window != nil, !bounds.isEmpty, !hasRun else { return }
         let loop = CAAnimationGroup()
-        loop.repeatCount = .infinity
-        loop.isRemovedOnCompletion = false
         // Small and slow: half the usual frames are enough.
         loop.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         switch motion {
-        case .run(let distance):
+        case .run(let distance, let passes):
+            hasRun = true
+            loop.repeatCount = Float(passes)
+            loop.delegate = self
             let half = distance * line.grid.scale(in: bounds) / 2
             loop.duration = 1.8
             loop.animations = [
@@ -125,10 +135,18 @@ final class LoopingLineView: UIView {
                 keyframes("path", [scaled(line.path), scaled(other), scaled(line.path)], at: [0, 0.5, 1], eased: true)
             ]
         }
+        if !hasRun {
+            loop.repeatCount = .infinity
+            loop.isRemovedOnCompletion = false
+        }
         // Without it a part lasts 0.25 s, whatever the group says.
         loop.animations?.forEach { $0.duration = loop.duration }
         layer.add(loop, forKey: Self.animationKey)
     }
+
+    /// Nothing to do, but it must be here: Core Animation takes an ended run
+    /// off the layer only when it has this to call (seen on iOS 26.3).
+    nonisolated func animationDidStop(_ animation: CAAnimation, finished: Bool) {}
 
     private func scaled(_ path: Path) -> CGPath {
         path.applying(line.grid.transform(in: bounds)).cgPath
