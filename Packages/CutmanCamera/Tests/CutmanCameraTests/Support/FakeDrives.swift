@@ -92,13 +92,16 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
 }
 
 /// A frame as the camera gives it in Apple Log: 10 bit, BT.2020, one colour.
-func logFrame(_ log: SIMD3<Float>, width: Int = 640, height: Int = 360) throws -> CVPixelBuffer {
+/// 4:2:2 is what the sensor's formats are; iOS may give 4:2:0 as well.
+func logFrame(
+    _ log: SIMD3<Float>, width: Int = 640, height: Int = 360,
+    format: OSType = kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
+) throws -> CVPixelBuffer {
     var made: CVPixelBuffer?
     let attributes: [CFString: Any] = [
         kCVPixelBufferIOSurfacePropertiesKey: [String: Any](), kCVPixelBufferMetalCompatibilityKey: true,
     ]
-    CVPixelBufferCreate(
-        nil, width, height, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, attributes as CFDictionary, &made)
+    CVPixelBufferCreate(nil, width, height, format, attributes as CFDictionary, &made)
     let buffer = try #require(made)
     let y = log.x * 0.2627 + log.y * 0.678 + log.z * 0.0593
     let codes = [y * 876 + 64, (log.z - y) / 1.8814 * 896 + 512, (log.x - y) / 1.4746 * 896 + 512]

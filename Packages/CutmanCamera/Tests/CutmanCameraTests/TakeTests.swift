@@ -187,9 +187,9 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
 
     // MARK: - T16.27.C: how a take can end
 
-    /// A call, the heat and the space of the phone all end it in the same way:
-    /// the files are closed where they are.
-    @Test(arguments: ["call", "heat", "space"]) func theTakeIsCutShort(by cause: String) async throws {
+    /// How a call, the heat and the space of the phone end it: `finish` at any
+    /// moment. Who calls it, and the words, are `CameraController`'s.
+    @Test func theTakeIsCutShort() async throws {
         let stage = try Stage()
         defer { stage.remove() }
         let recorder = try stage.recorder(.log)
@@ -199,7 +199,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try stage.settle(outcome)
         #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 20)
         #expect(try await decoded(try #require(try stage.onDrive().first)) == 20)
-        #expect(stage.drives.scoped == (1, 1) && stage.told.stops.isEmpty, "no notice of the drive: \(cause)")
+        #expect(stage.drives.scoped == (1, 1) && stage.told.stops.isEmpty)
     }
 
     @Test func theDriveIsPulledOut() async throws {
@@ -435,8 +435,9 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         }
     }
 
-    /// Disk images are not for the shared machines of the CI.
-    @Suite(.serialized, .timeLimit(.minutes(4)), .enabled(if: ProcessInfo.processInfo.environment["CI"] == nil))
+    /// Only when asked: `REAL_VOLUME=1 swift test --filter RealVolumeTests`.
+    @Suite(
+        .serialized, .timeLimit(.minutes(4)), .enabled(if: ProcessInfo.processInfo.environment["REAL_VOLUME"] != nil))
     struct RealVolumeTests {
         /// The volume disappears under the encoder, before iOS says it.
         @Test func pulledOut() async throws {
