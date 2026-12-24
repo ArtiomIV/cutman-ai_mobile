@@ -13,6 +13,8 @@ enum Palette {
     static let yellow = Color(red: 0xD4 / 255, green: 0xAA / 255, blue: 0x2C / 255)
     static let blue = Color(red: 0x5B / 255, green: 0x8D / 255, blue: 0xEF / 255)
     static let green = Color(red: 0x3F / 255, green: 0xA9 / 255, blue: 0x6B / 255)
+    /// The phone is hot (O15b).
+    static let orange = Color(red: 0xE0 / 255, green: 0x82 / 255, blue: 0x3C / 255)
     static let red = Color(red: 0xE2 / 255, green: 0x48 / 255, blue: 0x3D / 255)
 }
 
@@ -135,9 +137,11 @@ struct CapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// A screen of the four tabs: big title, dark background, scrolling content.
+/// A screen of a tab: big title, dark background, scrolling content.
 struct Screen<Content: View>: View {
     let tab: AppTab
+    /// As a sheet over the camera: «Chiudi».
+    var close: (() -> Void)?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -153,6 +157,11 @@ struct Screen<Content: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.background)
             .navigationTitle(tab.title)
+            .toolbar {
+                if let close {
+                    ToolbarItem(placement: .confirmationAction) { Button("Chiudi", action: close) }
+                }
+            }
             .accessibilityIdentifier(tab.screenIdentifier)
         }
     }

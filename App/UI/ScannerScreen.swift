@@ -9,7 +9,10 @@ struct ScannerScreen: View {
     @Bindable var model: AppModel
     /// Off in fixtures: the state given stays.
     var checksCamera = true
+    /// The camera screen gives the camera back first: one session at a time.
+    var cameraIsFree: @MainActor () async -> Void = {}
     @Environment(\.openURL) private var openURL
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         ZStack {
@@ -26,33 +29,59 @@ struct ScannerScreen: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             }
-            VStack(spacing: 22) {
-                Spacer()
-                if let message = model.cameraState.message {
-                    cameraProblem(message)
-                } else {
-                    RoundedRectangle(cornerRadius: 22)
-                        .strokeBorder(Palette.yellow, lineWidth: 3)
-                        .frame(width: 240, height: 240)
-                        .accessibilityHidden(true)
-                    Text("Inquadra il QR sullo schermo della regia")
-                        .font(.body)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 40)
-                    refusal
+            if height == .compact, model.cameraState.message == nil {
+                // Landscape: the frame in the middle of the picture, the words
+                // and «Annulla» beside it.
+                HStack(spacing: 24) {
+                    frame
+                    VStack(spacing: 18) {
+                        words
+                        refusal
+                        cancel
+                    }
+                    .frame(maxWidth: 340)
                 }
-                Spacer()
-                Button("Annulla") { model.closeScanner() }
-                    .buttonStyle(CapsuleButtonStyle())
-                    .padding(.bottom, 24)
+                .padding(.horizontal, 24)
+            } else {
+                VStack(spacing: 22) {
+                    Spacer()
+                    if let message = model.cameraState.message {
+                        cameraProblem(message)
+                    } else {
+                        frame
+                        words.padding(.horizontal, 40)
+                        refusal
+                    }
+                    Spacer()
+                    cancel.padding(.bottom, 24)
+                }
             }
         }
         .accessibilityIdentifier("screen.scanner")
         .task {
             guard checksCamera else { return }
+            await cameraIsFree()
             model.cameraState = await CameraAccess.state()
         }
+    }
+
+    private var frame: some View {
+        RoundedRectangle(cornerRadius: 22)
+            .strokeBorder(Palette.yellow, lineWidth: 3)
+            .frame(width: 240, height: 240)
+            .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        Text("Inquadra il QR sullo schermo della regia")
+            .font(.body)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Palette.text)
+    }
+
+    private var cancel: some View {
+        Button("Annulla") { model.closeScanner() }
+            .buttonStyle(CapsuleButtonStyle())
     }
 
     /// «Questo non è un QR di CutManAI», and the other refusals, in a fixed
@@ -128,16 +157,17 @@ struct QRCameraView: UIViewControllerRepresentable {
 /// `queue`, never touched elsewhere after setup.
 private final class SessionBox: @unchecked Sendable {
     let session = AVCaptureSession()
-    let queue = DispatchQueue(label: "cutman.qr-camera")
+    /// One for every scanner: `cameraIsFree` waits on it.
+    static let queue = DispatchQueue(label: "cutman.qr-camera")
 
     func start() {
-        queue.async { [session] in
+        Self.queue.async { [session] in
             if !session.isRunning { session.startRunning() }
         }
     }
 
     func stop() {
-        queue.async { [session] in
+        Self.queue.async { [session] in
             if session.isRunning { session.stopRunning() }
         }
     }
@@ -149,6 +179,14 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     private let box = SessionBox()
     private var preview: AVCaptureVideoPreviewLayer?
     private var configured = false
+    private let watcher = OrientationWatcher()
+
+    /// After the session of a scanner just closed has really stopped.
+    static func cameraIsFree() async {
+        await withCheckedContinuation { continuation in
+            SessionBox.queue.async { continuation.resume() }
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -180,6 +218,22 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         preview?.frame = view.bounds
+        turnPreview()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        watcher.watch(view.window?.windowScene) { [weak self] in self?.turnPreview() }
+        turnPreview()
+    }
+
+    private func turnPreview() {
+        let orientation = OrientationWatcher.orientation(of: view)
+        guard orientation != .unknown, let connection = preview?.connection else { return }
+        let angle = CGFloat(ScreenOrientation.rotation(orientation))
+        if connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle {
+            connection.videoRotationAngle = angle
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {

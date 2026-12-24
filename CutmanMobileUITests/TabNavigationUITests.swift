@@ -27,9 +27,10 @@ final class TabNavigationUITests: XCTestCase {
             label: "Impostazioni", screenIdentifier: "screen.settings", screenshotName: "tab-impostazioni"),
     ]
 
-    private func launch(_ fixture: String) -> XCUIApplication {
+    private func launch(_ fixture: String, landscape: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-cutmanFixture", fixture]
+        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         app.launch()
         return app
     }
@@ -38,10 +39,24 @@ final class TabNavigationUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    func testFiveTabsOpenTheirScreens() throws {
-        continueAfterFailure = false
-        let app = launch("notPaired")
+    override func tearDown() async throws {
+        await MainActor.run { XCUIDevice.shared.orientation = .portrait }
+    }
 
+    func testFiveTabsOpenTheirScreens() throws {
+        try openEveryTab(of: launch("notPaired"))
+    }
+
+    /// T16.18.E: in landscape the camera hides the tab bar, and its arrow
+    /// goes to «Video».
+    func testFiveTabsInLandscape() throws {
+        let app = launch("paired", landscape: true)
+        XCTAssertTrue(element(app, "screen.connection").waitForExistence(timeout: 60))
+        try openEveryTab(of: app, suffix: "-orizzontale")
+    }
+
+    private func openEveryTab(of app: XCUIApplication, suffix: String = "") throws {
+        continueAfterFailure = false
         let tabBar = app.tabBars.firstMatch
         guard tabBar.waitForExistence(timeout: 60) else {
             attachHierarchy(of: app)
@@ -65,12 +80,20 @@ final class TabNavigationUITests: XCTestCase {
                 XCTFail("Screen \(tab.screenIdentifier) not shown after tapping \(tab.label)")
                 return
             }
+            if tab.label == "Camera", !suffix.isEmpty {
+                keepScreenshot(of: app, named: tab.screenshotName + suffix)
+                let back = app.buttons["camera.back"]
+                XCTAssertTrue(back.waitForExistence(timeout: 10) && back.isHittable, "No way out of the camera")
+                back.tap()
+                XCTAssertTrue(element(app, "screen.videos").waitForExistence(timeout: 10))
+                continue
+            }
             XCTAssertTrue(button.isSelected, "Tab \(tab.label) not selected after the tap")
             if tab.label != "Camera" {
                 // The camera takes the whole screen: it has no title.
                 XCTAssertTrue(app.navigationBars[tab.label].exists, "Title \(tab.label) missing")
             }
-            keepScreenshot(of: app, named: tab.screenshotName)
+            keepScreenshot(of: app, named: tab.screenshotName + suffix)
         }
     }
 
@@ -107,6 +130,53 @@ final class TabNavigationUITests: XCTestCase {
         wait(for: [gone], timeout: 10)
         XCTAssertTrue(
             element(app, "screen.connection").waitForExistence(timeout: 10), "Annulla did not close the scanner")
+    }
+
+    /// T16.18.E: record, stop, and the answer on the screen; the settings
+    /// closed meanwhile. The camera is the fixture's.
+    func testCameraRecordsAndSaysSo() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        let record = app.buttons["camera.record"]
+        XCTAssertTrue(record.waitForExistence(timeout: 60))
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: record)
+        wait(for: [ready], timeout: 20)
+        XCTAssertEqual(record.label, "Registra")
+        let place = record.frame
+        record.tap()
+
+        let running = expectation(for: NSPredicate(format: "label == 'Ferma'"), evaluatedWith: record)
+        wait(for: [running], timeout: 10)
+        XCTAssertFalse(app.buttons["camera.settings"].isEnabled)
+        XCTAssertFalse(app.buttons["camera.format"].isEnabled)
+        let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.tabBars.firstMatch)
+        wait(for: [hidden], timeout: 10)
+        XCTAssertEqual(record.frame.midY, place.midY, accuracy: 0.5, "the button moved")
+        keepScreenshot(of: app, named: "camera-registra")
+        record.tap()
+
+        let notice = element(app, "camera.notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 20), "No answer after the stop")
+        XCTAssertTrue(notice.label.contains("Video salvato"), notice.label)
+        keepScreenshot(of: app, named: "camera-salvato")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(record.frame.midY, place.midY, accuracy: 0.5, "the button moved back")
+    }
+
+    /// The same page from «Impostazioni».
+    func testCameraSettingsFromTheSettingsTab() throws {
+        continueAfterFailure = false
+        let app = launch("settings")
+        let row = app.buttons["settings.camera"]
+        XCTAssertTrue(row.waitForExistence(timeout: 60))
+        row.tap()
+        XCTAssertTrue(element(app, "screen.cameraSettings").waitForExistence(timeout: 10))
+        let hd = app.buttons["Risoluzione 1080p"]
+        XCTAssertTrue(hd.waitForExistence(timeout: 20))
+        hd.tap()
+        let chosen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: hd)
+        wait(for: [chosen], timeout: 10)
+        keepScreenshot(of: app, named: "impostazioni-camera")
     }
 
     private func keepScreenshot(of app: XCUIApplication, named name: String) {

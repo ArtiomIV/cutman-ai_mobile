@@ -5,11 +5,22 @@ import SwiftUI
 /// state, and for a stopped one the reason, what to do and the buttons.
 struct TransfersScreen: View {
     let model: AppModel
+    /// Shown as a sheet over the camera: how to leave it.
+    var close: (() -> Void)?
 
     var body: some View {
-        Screen(tab: .transfers) {
+        Screen(tab: .transfers, close: close) {
             let summary = model.summary
             StatusPill(text: summary.text, role: summary.role)
+            if model.isSendingPausedForHeat {
+                Card(border: Palette.orange) {
+                    Text("Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("transfers.heat")
+            }
             if model.items.isEmpty {
                 Text("Nessun video in lista. Sceglili nella scheda Video.")
                     .font(.subheadline)

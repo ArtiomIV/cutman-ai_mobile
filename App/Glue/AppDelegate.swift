@@ -41,6 +41,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// The camera keeps the screen as it is while it records.
+    func application(
+        _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        ScreenOrientation.allowed
+    }
+
     func application(
         _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void

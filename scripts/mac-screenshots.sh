@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Screenshots of the app's screens on the Mac's simulator, one per fixture.
 #
-#   scripts/mac-screenshots.sh <local folder> [fixture[:big] ...]
+#   scripts/mac-screenshots.sh <local folder> [fixture[:land][:big] ...]
 #
 # Uses the Debug simulator build that scripts/mac-test.sh left in DerivedData
 # (run that first, and never at the same time). Each fixture is a screen state
 # loaded in memory with `-cutmanFixture <name>` (App/Fixtures, Debug only);
-# `name:big` launches it with the largest accessibility text size. The PNGs
+# `name:big` launches it with a large accessibility text size, `name:land`
+# in landscape (`-cutmanLandscape YES`). The PNGs
 # go to ~/dev/logs/screenshots/<run>/ on the Mac and are copied to <local
 # folder>. Without fixtures, every fixture is shot.
 #
@@ -19,7 +20,7 @@ local_env="$(git rev-parse --show-toplevel 2>/dev/null)/local.env"
 [ -f "$local_env" ] && . "$local_env"
 mac_host="${CUTMAN_MAC_HOST:?set CUTMAN_MAC_HOST (user@host) or local.env}"
 sim_name="${CUTMAN_SIM_NAME:-iPhone 17}"
-[ $# -ge 1 ] || { echo "usage: $0 <local folder> [fixture[:big] ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <local folder> [fixture[:land][:big] ...]" >&2; exit 2; }
 out="$1"
 shift
 if [ $# -eq 0 ]; then
@@ -27,10 +28,16 @@ if [ $# -eq 0 ]; then
         pairingExpired paired pairedNotAssigned pairedNoEvent pairedUnreachable pairingLost longLabel \
         videos videosNotice videosEmpty transfers transfersStopped transfersLongName settings confirmUnpair \
         eveningMode toastRefused toastWorking removeConfirm unpairing hotspotByHand hotspotUnreachable hotspotRescan notPaired:big transfersStopped:big paired:big \
-        toastRefused:big
+        toastRefused:big \
+        cameraReady cameraRecording cameraFormat cameraInterrupted cameraHeat cameraLowSpace cameraNoRegia \
+        cameraFast cameraPermissions cameraRefused cameraSettings \
+        cameraReady:land cameraRecording:land cameraFormat:land cameraInterrupted:land cameraHeat:land \
+        cameraLowSpace:land cameraNoRegia:land cameraFast:land cameraPermissions:land cameraRefused:land \
+        cameraSettings:land videos:land transfers:land paired:land settings:land scanner:land eveningMode:land \
+        cameraReady:big cameraInterrupted:big cameraPermissions:big cameraSettings:big
 fi
 for fixture in "$@"; do
-    [[ "$fixture" =~ ^[A-Za-z]+(:big)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }
+    [[ "$fixture" =~ ^[A-Za-z]+(:land)?(:big)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }
 done
 mkdir -p "$out"
 
@@ -66,13 +73,18 @@ for fixture in "$@"; do
     name="${fixture%%:*}"
     args=(-cutmanFixture "$name")
     file="$name"
-    if [ "$fixture" != "$name" ]; then
+    if [[ "$fixture" == *:land* ]]; then
+        args+=(-cutmanLandscape YES)
+        file="$file-land"
+    fi
+    if [[ "$fixture" == *:big ]]; then
         args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL)
-        file="$name-big"
+        file="$file-big"
     fi
     xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
     xcrun simctl launch "$udid" "$bundle" "${args[@]}" >/dev/null
-    sleep 4
+    # The camera's fixtures record and turn the screen first.
+    case "$name" in camera*) sleep 6 ;; *) sleep 4 ;; esac
     xcrun simctl io "$udid" screenshot --type=png "$dir/$file.png" >/dev/null 2>&1
     echo "shot: $file"
 done

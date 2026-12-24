@@ -1,0 +1,421 @@
+import CutmanAppModel
+import CutmanCamera
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import CutmanMobile
+
+/// The camera inside the app (T16.18.E), over the fixtures' false camera:
+/// real files, no sensor.
+@MainActor
+@Suite("Camera host", .serialized)
+struct CameraHostTests {
+    private final class Outside: @unchecked Sendable {
+        // @unchecked: every member is touched only under `lock`.
+        private let lock = NSLock()
+        private var answers: [CameraPermissions.Kind: CameraPermissions.Answer] = [
+            .camera: .granted, .microphone: .granted, .photos: .granted,
+        ]
+        private var asked: [CameraPermissions.Kind] = []
+        private var copied: [UUID] = []
+        private var copyWorks = true
+        private var charge = BatteryReading(percent: 80, isCharging: false)
+
+        subscript(_ kind: CameraPermissions.Kind) -> CameraPermissions.Answer {
+            get { lock.withLock { answers[kind] ?? .notAsked } }
+            set { lock.withLock { answers[kind] = newValue } }
+        }
+        var questions: [CameraPermissions.Kind] { lock.withLock { asked } }
+        var copies: [UUID] { lock.withLock { copied } }
+        var canCopy: Bool { get { lock.withLock { copyWorks } } set { lock.withLock { copyWorks = newValue } } }
+        var battery: BatteryReading { get { lock.withLock { charge } } set { lock.withLock { charge = newValue } } }
+
+        func ask(_ kind: CameraPermissions.Kind) {
+            lock.withLock {
+                asked.append(kind)
+                answers[kind] = .granted
+            }
+        }
+        func copy(_ id: UUID) -> Bool {
+            lock.withLock {
+                copied.append(id)
+                return copyWorks
+            }
+        }
+    }
+
+    private struct Rig {
+        let host: CameraHost
+        let model: AppModel
+        let camera: FixtureCamera
+        let outside: Outside
+        let store: RecordingStore
+    }
+
+    private func rig(_ outside: Outside = Outside(), memory: any KeyValueStore = InMemoryKeyValueStore()) throws -> Rig {
+        let model = Fixture.cameraReady.makeModel()
+        let camera = FixtureCamera(now: { Date() })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)")
+        let store = try RecordingStore(root: root)
+        let host = CameraHost(
+            model: model,
+            parts: CameraParts(
+                makeDriver: { camera }, store: store, saveCopy: { outside.copy($0) },
+                permissions: CameraPermissions(answer: { outside[$0] }, ask: { outside.ask($0) }), memory: memory,
+                freeSpace: { 200_000_000_000 }, battery: { outside.battery }, messageSeconds: 60))
+        return Rig(host: host, model: model, camera: camera, outside: outside, store: store)
+    }
+
+    private func until(_ what: Comment, _ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
+        #expect(condition(), what)
+    }
+
+    private func opened(_ outside: Outside = Outside()) async throws -> Rig {
+        let rig = try rig(outside)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.controller?.state == .ready)
+        return rig
+    }
+
+    // MARK: - Life
+
+    @Test("open only on its tab, on screen, with no cover; the background closes it, Control Centre does not")
+    func life() async throws {
+        let rig = try rig()
+        await rig.host.settled()
+        #expect(rig.host.controller == nil, "not before the scene is on screen")
+
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.isOpen)
+
+        rig.host.scene(isActive: false, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.isOpen, "inactive is not away")
+
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(!rig.host.isOpen && rig.host.controller?.state == .off)
+
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.isOpen)
+
+        rig.model.selectedTab = .settings
+        await until("another tab closes it") { !rig.host.isOpen }
+        rig.model.selectedTab = .camera
+        await until("and its own opens it") { rig.host.isOpen }
+        rig.host.scanner(isShown: true)
+        await rig.host.settled()
+        #expect(!rig.host.isOpen, "the scanner has its own session")
+        rig.host.scanner(isShown: false)
+        await until("back") { rig.host.isOpen }
+        rig.model.isEveningMode = true
+        await until("«modalità serata»") { !rig.host.isOpen }
+    }
+
+    @Test("permissions: explained first, asked in order; a refused camera comes back by itself")
+    func permissions() async throws {
+        let outside = Outside()
+        for kind in CameraPermissions.Kind.allCases { outside[kind] = .notAsked }
+        let rig = try rig(outside)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.access == .explain && !rig.host.isOpen && outside.questions.isEmpty)
+        await rig.host.askPermissions()
+        await rig.host.settled()
+        #expect(outside.questions == [.camera, .microphone, .photos])
+        #expect(rig.host.access == .ready && rig.host.isOpen)
+
+        let refused = Outside()
+        refused[.camera] = .denied
+        let other = try self.rig(refused)
+        other.host.scene(isActive: true, isBackground: false)
+        await other.host.settled()
+        #expect(other.host.access == .refused && !other.host.isOpen)
+        refused[.camera] = .granted
+        other.host.scene(isActive: true, isBackground: false)
+        await other.host.settled()
+        #expect(other.host.isOpen, "back from Settings")
+    }
+
+    @Test("without microphone and photos it records, and says what is missing")
+    func missingPermissions() async throws {
+        let outside = Outside()
+        outside[.microphone] = .denied
+        outside[.photos] = .denied
+        let rig = try await opened(outside)
+        #expect(rig.host.message?.title == "Senza copia in galleria")
+        #expect(rig.host.controller?.active?.hasAudio == false)
+        await rig.host.record()
+        #expect(rig.host.controller?.state == .recording)
+        await rig.host.toggleRecording()
+        #expect(rig.store.all.first?.state == .finished)
+    }
+
+    // MARK: - Recording
+
+    @Test("stop: the file is closed, copied and said; the screen turns again only then")
+    func stop() async throws {
+        let rig = try await opened()
+        #expect(ScreenOrientation.allowed == .allButUpsideDown)
+        await rig.host.toggleRecording()
+        #expect(rig.host.isRecording)
+        #expect(ScreenOrientation.allowed == .portrait, "held as it was at the start")
+        await rig.host.toggleRecording()
+        await until("said") { rig.host.message != nil }
+        #expect(rig.host.message?.title.hasPrefix("Video salvato") == true)
+        await rig.host.settled()
+        let item = try #require(rig.store.all.first)
+        #expect(item.state == .finished && rig.outside.copies == [item.id])
+        await until("free again") { ScreenOrientation.allowed == .allButUpsideDown }
+        #expect(rig.host.cut == nil)
+    }
+
+    @Test("a copy that fails is said")
+    func failedCopy() async throws {
+        let rig = try await opened()
+        rig.outside.canCopy = false
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await until("said") { rig.host.message?.title == "Video salvato, ma non in galleria" }
+    }
+
+    @Test("a call: the card, true to the file; «Chiudi» takes it away")
+    func call() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        rig.camera.happen(.interrupted(.phoneCall))
+        await until("the card") { rig.host.cut != nil }
+        #expect(rig.host.cut?.cause == .phoneCall && rig.host.cut?.files == 1)
+        rig.camera.happen(.interruptionEnded)
+        await until("«Riprendi» works") { rig.host.resumeBlock == nil }
+        rig.host.dismissCut()
+        #expect(rig.host.cut == nil && rig.host.controller?.state == .ready)
+        // «Riprendi» on a second one: a new file.
+        await rig.host.record()
+        rig.camera.happen(.interrupted(.otherApp))
+        await until("again") { rig.host.cut != nil }
+        rig.camera.happen(.interruptionEnded)
+        await until("free") { rig.host.resumeBlock == nil }
+        await rig.host.record()
+        #expect(rig.host.controller?.state == .recording && rig.host.cut == nil)
+        #expect(rig.store.all.count == 3)
+        await rig.host.toggleRecording()
+    }
+
+    @Test("leaving the app while recording: the file is closed, and it is said on the way back")
+    func background() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(rig.store.all.map(\.state) == [.finished])
+        #expect(rig.outside.copies.count == 1)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.controller?.state == .ready)
+        #expect(rig.host.cut?.cause == .background)
+        #expect(rig.host.canRecord)
+    }
+
+    @Test("heat: sending waits while the camera works, and never after")
+    func heat() async throws {
+        let rig = try await opened()
+        rig.camera.happen(.pressure(.serious))
+        await until("paused") { rig.model.isSendingPausedForHeat }
+        #expect(rig.host.notice?.title == "Telefono caldo: invio in pausa")
+        rig.camera.happen(.pressure(.normal))
+        await until("resumed") { !rig.model.isSendingPausedForHeat }
+        rig.camera.happen(.pressure(.serious))
+        await until("paused again") { rig.model.isSendingPausedForHeat }
+        rig.model.selectedTab = .videos
+        await until("the camera closed") { !rig.host.isOpen && !rig.model.isSendingPausedForHeat }
+    }
+
+    @Test("battery: once at 20 %, once at 10 %, never on charge")
+    func battery() async throws {
+        let rig = try await opened()
+        #expect(rig.host.batteryNotice == nil)
+        rig.outside.battery.percent = 20
+        await rig.host.beat()
+        #expect(rig.host.batteryNotice?.title == "Batteria al 20 %")
+        rig.outside.battery.percent = 19
+        await rig.host.beat()
+        #expect(rig.host.batteryNotice?.title == "Batteria al 20 %", "not again")
+        rig.outside.battery.percent = 10
+        await rig.host.beat()
+        #expect(rig.host.batteryNotice?.title == "Batteria al 10 %")
+
+        let charging = Outside()
+        charging.battery = BatteryReading(percent: 5, isCharging: true)
+        let other = try await opened(charging)
+        await other.host.beat()
+        #expect(other.host.batteryNotice == nil)
+    }
+
+    // MARK: - Choices
+
+    @Test("a lens without the wanted rate: said, and the wanted rate comes back")
+    func rates() async throws {
+        let rig = try await opened()
+        await rig.host.change { $0.wantedFPS = 120 }
+        await until("stabilization off") { rig.host.message?.title == "A 120 fps la stabilizzazione è spenta" }
+        await rig.host.select(lens: "tele")
+        await until("60 with the 5x") { rig.host.message?.detail == "Il 5x arriva a 60 fps. Con 1x torna 120." }
+        #expect(rig.host.controller?.active?.fps == 60)
+        await rig.host.select(lens: "wide")
+        #expect(rig.host.controller?.active?.fps == 120)
+        await rig.host.record()
+        await rig.host.select(lens: "tele")
+        #expect(rig.host.message?.title == "5x non disponibile adesso")
+        #expect(rig.host.controller?.lensID == "wide")
+        await rig.host.toggleRecording()
+    }
+
+    @Test("the choices are there at the next launch")
+    func memory() async throws {
+        let memory = InMemoryKeyValueStore()
+        let first = try rig(memory: memory)
+        await first.host.prepare()
+        await first.host.change { $0.resolution = .hd1080 }
+        first.host.controller?.setGalleryCopy(false)
+        let second = try rig(memory: memory)
+        await second.host.prepare()
+        #expect(second.host.controller?.book.current.resolution == .hd1080)
+        #expect(second.host.controller?.galleryCopy == false)
+    }
+}
+
+@Suite("Camera words and places")
+struct CameraWordsTests {
+    private let good = CameraNotice(tone: .good, title: "Fatto")
+
+    @Test("one notice at a time, the most important")
+    func priority() {
+        var all = CameraNotice.Inputs(
+            startFailed: true, isSessionInterrupted: true, isTooHotForRate: true, fps: 120, isPausedForHeat: true,
+            isRecording: false, space: .stop, message: good, battery: CameraNotice(tone: .bad, title: "Batteria"),
+            connection: .unreachable, waiting: 3, hasAudio: false)
+        var seen: [String?] = []
+        func note() { seen.append(CameraNotice.current(all)?.title) }
+        note()
+        all.startFailed = false
+        note()
+        all.message = nil
+        note()
+        all.isSessionInterrupted = false
+        note()
+        all.isTooHotForRate = false
+        note()
+        all.space = .warning(minutes: 6)
+        note()
+        all.isPausedForHeat = false
+        note()
+        all.space = .enough
+        note()
+        all.battery = nil
+        note()
+        all.connection = .connected(label: "CAM1", eventName: "Mestre")
+        note()
+        all.hasAudio = true
+        note()
+        #expect(
+            seen == [
+                "La registrazione non è partita", "Fatto", "Fotocamera occupata", "Telefono troppo caldo",
+                "Spazio finito", "Telefono caldo: invio in pausa", "Restano circa 6 minuti", "Batteria",
+                "Regia non collegata", "Video senza audio", nil,
+            ])
+    }
+
+    @Test("without the regia: how many wait; while recording only the dot")
+    func regia() {
+        var inputs = CameraNotice.Inputs(connection: .unreachable, waiting: 3)
+        #expect(CameraNotice.current(inputs)?.detail == "Registra pure: 3 video aspettano in coda.")
+        #expect(CameraNotice.current(inputs)?.connects == true)
+        inputs.isRecording = true
+        #expect(CameraNotice.current(inputs) == nil)
+    }
+
+    @Test("the card never promises a video that is not there")
+    func cut() {
+        let on = ConnectionStatus.connected(label: "CAM1", eventName: "Mestre")
+        #expect(
+            CameraWords.cutText(ClosedRecording(seconds: 83, files: 1, cause: .phoneCall), connection: on)
+                == "Il video di 01:23 è salvo ed è in invio alla regia.")
+        #expect(
+            CameraWords.cutText(ClosedRecording(seconds: 83, files: 1, cause: .phoneCall), connection: .unreachable)
+                == "Il video di 01:23 è salvo ed è in coda: parte quando la regia è collegata.")
+        for problem in [ClosedRecording.Problem.empty, .damaged] {
+            let text = CameraWords.cutText(
+                ClosedRecording(seconds: 0, files: 0, cause: .heat, problem: problem), connection: on)
+            #expect(!text.contains("salvo") && !text.contains("in invio"))
+            let stopped = CameraWords.saved(
+                ClosedRecording(seconds: 0, files: 0, problem: problem), connection: on, copy: true)
+            #expect(stopped.tone == .bad && stopped.title == "Nessun video salvato")
+        }
+        #expect(
+            CameraWords.cutText(ClosedRecording(seconds: 3723, files: 2, cause: .heat, problem: .damaged), connection: on)
+                .contains("Un pezzo non si può leggere"))
+    }
+
+    @Test("numbers as the Italian screens write them")
+    func numbers() {
+        #expect([0.5, 1, 1.44, 2, 5].map(CameraWords.lens) == ["0,5x", "1x", "1,4x", "2x", "5x"])
+        #expect(CameraWords.timer(84.9) == "00:01:24")
+        #expect(CameraWords.timer(3_661) == "01:01:01")
+    }
+
+    @Test("a point of the sensor is drawn where it was touched", arguments: [0, 90, 180, 270])
+    func focusSquare(rotation: Int) throws {
+        let size = rotation % 180 == 90 ? CGSize(width: 90, height: 160) : CGSize(width: 160, height: 90)
+        let geometry = PreviewGeometry(frame: PreviewGeometry.sensor, view: size, rotation: rotation)
+        let touch = CGPoint(x: 20, y: 70)
+        let back = PreviewGeometry.viewPoint(of: try #require(geometry.sensorPoint(at: touch)), in: size, rotation: rotation)
+        #expect(abs(back.x - touch.x) < 0.01 && abs(back.y - touch.y) < 0.01)
+    }
+
+    @Test(
+        "the picture is whole and nothing is outside the screen",
+        arguments: [
+            // iPhone 17, 16e, 17 Pro Max, SE.
+            (CGSize(width: 402, height: 874), EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)),
+            (CGSize(width: 390, height: 844), EdgeInsets(top: 47, leading: 0, bottom: 34, trailing: 0)),
+            (CGSize(width: 440, height: 956), EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)),
+            (CGSize(width: 375, height: 667), EdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0)),
+        ])
+    func layout(size: CGSize, insets: EdgeInsets) {
+        let screen = CGRect(origin: .zero, size: size)
+        let portrait = CameraLayout(size: size, insets: insets, orientation: .portrait)
+        #expect(abs(portrait.video.width / portrait.video.height - 9.0 / 16) < 0.001)
+        #expect(screen.contains(portrait.video) && screen.contains(portrait.controls))
+        #expect(portrait.video.minY >= insets.top)
+        #expect(portrait.controls.maxY <= size.height - insets.bottom - 48, "above the tab bar")
+
+        let side = insets.top > 20 ? insets.top : 0
+        let wide = CGSize(width: size.height, height: size.width)
+        let lying = EdgeInsets(top: 0, leading: side, bottom: 20, trailing: side)
+        let right = CameraLayout(size: wide, insets: lying, orientation: .landscapeRight)
+        let left = CameraLayout(size: wide, insets: lying, orientation: .landscapeLeft)
+        for layout in [right, left] {
+            #expect(abs(layout.video.width / layout.video.height - 16.0 / 9) < 0.001)
+            #expect(CGRect(origin: .zero, size: wide).contains(layout.video.insetBy(dx: 0.01, dy: 0.01)))
+            #expect(layout.controls.width >= CameraLayout.recordSide + 8)
+            #expect(!layout.controls.insetBy(dx: 0.01, dy: 0).intersects(layout.video))
+        }
+        // The island is on the left in landscapeRight: the button opposite.
+        #expect(right.controls.minX > right.video.midX && left.controls.maxX < left.video.midX)
+    }
+
+    @Test("the way the sensor is turned for each way of the screen")
+    @MainActor
+    func rotation() {
+        #expect(
+            [UIInterfaceOrientation.portrait, .landscapeRight, .landscapeLeft].map(ScreenOrientation.rotation)
+                == [90, 0, 180])
+    }
+}

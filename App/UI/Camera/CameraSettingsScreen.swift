@@ -1,0 +1,163 @@
+import CutmanCamera
+import SwiftUI
+import UIKit
+
+/// «Impostazioni › Camera» (O6): pushed from the settings, or a sheet over
+/// the camera (`CameraSettingsSheet`). Every choice is kept at once.
+struct CameraSettingsScreen: View {
+    let host: CameraHost
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let controller = host.controller {
+                    if controller.capabilities.lenses.isEmpty {
+                        note("La fotocamera non è disponibile su questo dispositivo.")
+                    } else {
+                        format(controller)
+                        stabilization(controller)
+                    }
+                    gallery(controller)
+                } else if host.failure != nil {
+                    note("La fotocamera non si è accesa: apri la scheda Camera per riprovare.")
+                } else {
+                    ProgressView().tint(Palette.yellow).frame(maxWidth: .infinity).padding(40)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Palette.background)
+        .navigationTitle("Camera")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("screen.cameraSettings")
+        .task { await host.prepare() }
+    }
+
+    private func format(_ controller: CameraController) -> some View {
+        let lens = controller.capabilities.lens(controller.lensID).map { CameraWords.lens($0.zoom) } ?? ""
+        return Card {
+            row("Risoluzione", nil) { ResolutionSegments(host: host, controller: controller) }
+            Divider().overlay(Palette.border)
+            row("FPS", "con \(lens)") { FrameRateSegments(host: host, controller: controller) }
+            if let lower = CameraWords.lowerRate(controller) { note(lower) }
+        }
+        .disabled(host.isRecording)
+    }
+
+    private func row(_ title: String, _ detail: String?, @ViewBuilder _ control: () -> some View) -> some View {
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(title).foregroundStyle(Palette.text)
+            if let detail { Text(detail).font(.footnote).foregroundStyle(Palette.muted) }
+        }
+        let control = control()
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label.fixedSize()
+                Spacer(minLength: 12)
+                control
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                label
+                control
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func stabilization(_ controller: CameraController) -> some View {
+        let settings = controller.book.current
+        let fps =
+            controller.capabilities.resolve(
+                wanted: settings.wantedFPS, lens: controller.lensID, resolution: settings.resolution)?.fps ?? 30
+        let format = controller.capabilities.format(lens: controller.lensID, resolution: settings.resolution, fps: fps)
+        let modes = StabilizationMode.allCases.filter { $0 == .off || format?.stabilization.contains($0) ?? false }
+        // What is used when this format lacks the wanted one.
+        let used =
+            modes.contains(settings.stabilization)
+            ? settings.stabilization : format?.fitted(settings, fps: fps) ?? .off
+        Card {
+            Text("Stabilizzazione").font(.headline).foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(modes, id: \.self) { mode in
+                Button {
+                    Task { await host.change { $0.stabilization = mode } }
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(CameraWords.stabilization(mode)).foregroundStyle(Palette.text)
+                            Text(CameraWords.stabilizationHelp(mode)).font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: mode == used ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(mode == used ? Palette.yellow : Palette.dim)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(mode == used ? .isSelected : [])
+            }
+            if fps > 60 {
+                note("A \(fps) fps si spegne da sola. Torna a 60 fps o meno.")
+            } else if used != settings.stabilization {
+                note("«\(CameraWords.stabilization(settings.stabilization))» non c'è con questo obiettivo e questo formato.")
+            }
+            if host.isRecording { note("Bloccata mentre registri.") }
+        }
+        .disabled(host.isRecording)
+    }
+
+    private func gallery(_ controller: CameraController) -> some View {
+        Card {
+            SwitchRow(
+                title: "Copia in galleria", detail: "Una copia di sicurezza di ogni video.",
+                isOn: Binding(get: { controller.galleryCopy }, set: { controller.setGalleryCopy($0) }))
+            if controller.galleryCopy, host.access == .ready, !host.hasPhotos {
+                note("Manca il permesso Foto: le copie non si fanno.")
+                Button("Apri Impostazioni") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(.small)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Palette.yellow)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension FormatCapability {
+    fileprivate func fitted(_ settings: CameraSettings, fps: Int) -> StabilizationMode {
+        settings.fitted(to: self, fps: fps).stabilization
+    }
+}
+
+/// The gear: the same page over the camera, which stays on.
+struct CameraSettingsSheet: View {
+    let host: CameraHost
+
+    var body: some View {
+        NavigationStack {
+            CameraSettingsScreen(host: host)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fatto") { host.sheet = nil }
+                    }
+                }
+        }
+        .tint(Palette.yellow)
+    }
+}

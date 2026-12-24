@@ -7,13 +7,14 @@ import UIKit
 /// every rule is in `AppModel` (package CutmanAppModel).
 struct RootView: View {
     @Bindable var model: AppModel
+    let camera: CameraHost
     /// Fixtures freeze the screen (no loop, no camera check).
     var isLive = true
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $model.selectedTab) {
-            CameraScreen()
+            CameraScreen(host: camera, model: model)
                 .tabItem { Label(AppTab.camera.title, systemImage: AppTab.camera.systemImage) }
                 .tag(AppTab.camera)
             VideoScreen(model: model)
@@ -25,16 +26,18 @@ struct RootView: View {
             ConnectionScreen(model: model)
                 .tabItem { Label(AppTab.connection.title, systemImage: AppTab.connection.systemImage) }
                 .tag(AppTab.connection)
-            SettingsScreen(model: model)
+            SettingsScreen(model: model, camera: camera)
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.systemImage) }
                 .tag(AppTab.settings)
         }
         .tint(Palette.yellow)
         .toasts(model.toast)
         .fullScreenCover(isPresented: $model.isScannerOpen) {
-            ScannerScreen(model: model, checksCamera: isLive)
+            ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
                 .toasts(model.toast)
                 .preferredColorScheme(.dark)
+                .onAppear { camera.scanner(isShown: true) }
+                .onDisappear { camera.scanner(isShown: false) }
         }
         .fullScreenCover(isPresented: $model.isEveningMode) {
             EveningModeView(model: model)
@@ -42,19 +45,22 @@ struct RootView: View {
                 .preferredColorScheme(.dark)
         }
         .preferredColorScheme(.dark)
-        .onChange(of: model.isEveningMode, initial: true) { _, on in
-            // «Modalità serata»: the screen stays on while it is shown.
+        .onChange(of: model.isEveningMode || camera.isRecording, initial: true) { _, on in
+            // The only place that keeps the screen on: «modalità serata», or
+            // the camera recording.
             UIApplication.shared.isIdleTimerDisabled = on
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // `initial`: after a background launch (T16.13) the model waits
             // inactive, and the scene may appear already active.
+            if isLive { model.setActive(phase == .active) }
+            camera.scene(isActive: phase == .active, isBackground: phase == .background)
             guard isLive else { return }
-            model.setActive(phase == .active)
             if phase == .background {
                 // The seconds iOS gives after leaving: what was recorded is
-                // queued and its parts handed to the background session.
-                BackgroundWork.wakeWithBackgroundTime(model)
+                // queued and its parts handed to the background session; the
+                // recording that was running is closed first.
+                BackgroundWork.wakeWithBackgroundTime(model) { await camera.settled() }
             }
         }
         .task {

@@ -40,6 +40,18 @@
         case hotspotByHand
         case hotspotUnreachable
         case hotspotRescan
+        // The camera (T16.18.E): CameraFixtures.swift.
+        case cameraReady
+        case cameraRecording
+        case cameraFormat
+        case cameraInterrupted
+        case cameraHeat
+        case cameraLowSpace
+        case cameraNoRegia
+        case cameraFast
+        case cameraPermissions
+        case cameraRefused
+        case cameraSettings
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
@@ -65,7 +77,7 @@
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: Self.evening)))
             case .pairedNoEvent:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: nil)))
-            case .pairedUnreachable, .hotspotUnreachable:
+            case .pairedUnreachable, .hotspotUnreachable, .cameraNoRegia:
                 .answers(.failure(.transport(.timedOut)))
             case .pairingLost:
                 .answers(
@@ -86,9 +98,11 @@
             case .videos, .videosNotice, .videosEmpty, .toastRefused: .videos
             case .transfers, .transfersStopped, .transfersLongName, .removeConfirm: .transfers
             case .settings, .confirmUnpair, .eveningMode, .toastWorking, .unpairing: .settings
-            default: .connection
+            default: isCamera ? .camera : .connection
             }
         }
+
+        var isCamera: Bool { rawValue.hasPrefix("camera") && self != .cameraDenied }
 
         private var pairingPhase: PairingPhase {
             switch self {
@@ -212,6 +226,13 @@
                 _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
                 _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)
+            case .cameraNoRegia:
+                for name in ["CUT_20261219_211402.MOV", "CUT_20261219_212210.MOV", "CUT_20261219_213355.MOV"] {
+                    _ = try await seeds.queued(name, size: 900_000_000)
+                }
+            case .cameraReady, .cameraRecording, .cameraFormat, .cameraInterrupted, .cameraHeat, .cameraLowSpace,
+                .cameraFast:
+                _ = try await seeds.sending("CUT_20261219_211402.MOV", size: 900_000_000, fraction: 0.4)
             case .settings, .confirmUnpair, .toastWorking, .unpairing:
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
                 _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)

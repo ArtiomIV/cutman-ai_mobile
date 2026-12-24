@@ -1,0 +1,121 @@
+import AVFoundation
+import CutmanAppModel
+import CutmanCamera
+import CutmanLibrary
+import Foundation
+import UIKit
+
+/// The three permissions of the camera (O14), asked one at a time.
+struct CameraPermissions {
+    enum Answer: Equatable, Sendable {
+        case notAsked, granted, denied
+    }
+
+    enum Kind: CaseIterable, Sendable {
+        case camera, microphone, photos
+    }
+
+    var answer: @MainActor (Kind) -> Answer
+    var ask: @MainActor (Kind) async -> Void
+
+    static let live = CameraPermissions(
+        answer: { kind in
+            switch kind {
+            case .camera: answer(AVCaptureDevice.authorizationStatus(for: .video))
+            case .microphone: answer(AVCaptureDevice.authorizationStatus(for: .audio))
+            case .photos:
+                switch PhotoLibraryAccess.current() {
+                case .notDetermined: .notAsked
+                // Limited is enough to add a video.
+                case .limited, .full: .granted
+                case .restricted, .denied: .denied
+                }
+            }
+        },
+        ask: { kind in
+            switch kind {
+            case .camera: _ = await AVCaptureDevice.requestAccess(for: .video)
+            case .microphone: _ = await AVCaptureDevice.requestAccess(for: .audio)
+            case .photos: _ = await PhotoLibraryAccess.request()
+            }
+        })
+
+    private static func answer(_ status: AVAuthorizationStatus) -> Answer {
+        switch status {
+        case .authorized: .granted
+        case .notDetermined: .notAsked
+        default: .denied
+        }
+    }
+}
+
+struct BatteryReading: Equatable, Sendable {
+    var percent: Int
+    var isCharging: Bool
+
+    @MainActor
+    static func live() -> BatteryReading? {
+        let device = UIDevice.current
+        device.isBatteryMonitoringEnabled = true
+        guard device.batteryLevel >= 0 else { return nil }
+        return BatteryReading(
+            percent: Int((device.batteryLevel * 100).rounded()),
+            isCharging: device.batteryState == .charging || device.batteryState == .full)
+    }
+}
+
+/// The phone's free space. iOS answers slowly: it is read off the main
+/// thread, and the camera uses the last answer.
+final class FreeSpace: @unchecked Sendable {
+    // @unchecked: `value` is touched only under `lock`.
+    private let lock = NSLock()
+    private var value: Int64?
+    private let read: @Sendable () -> Int64?
+
+    init(read: @escaping @Sendable () -> Int64?) {
+        self.read = read
+    }
+
+    var bytes: Int64? { lock.withLock { value } }
+
+    func refresh() async {
+        await Task.detached { [self] in
+            let now = read()
+            lock.withLock { value = now }
+        }.value
+    }
+
+    /// What iOS can give to something the user asked for: it empties its
+    /// own caches if needed.
+    static let live: @Sendable () -> Int64? = {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let values = try? home.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+        ])
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+}
+
+/// What `CameraHost` is made of: the phone's, or a fixture's.
+struct CameraParts {
+    /// Off the main thread: it reads every lens and compiles the shader.
+    var makeDriver: @Sendable () async throws -> any CaptureDriving
+    var store: RecordingStore?
+    var saveCopy: @Sendable (UUID) async -> Bool
+    var permissions: CameraPermissions
+    var memory: any KeyValueStore
+    var freeSpace: @Sendable () -> Int64?
+    var battery: @MainActor () -> BatteryReading?
+    var now: @Sendable () -> Date = { Date() }
+    /// How long a passing message stays.
+    var messageSeconds = 5.0
+
+    static func live() -> CameraParts {
+        let archive = CameraArchive.live
+        return CameraParts(
+            makeDriver: { try CaptureEngine.make() }, store: archive?.store,
+            saveCopy: { id in await archive?.saveCopy(id) ?? false }, permissions: .live, memory: UserDefaultsStore(),
+            freeSpace: FreeSpace.live, battery: BatteryReading.live)
+    }
+}

@@ -1,0 +1,581 @@
+import CutmanAppModel
+import CutmanCamera
+import Foundation
+import Observation
+import UIKit
+
+/// The camera inside the app (T16.18): opens and closes it with the screen,
+/// joins `CameraController` to the queue, the gallery, the heat pause and
+/// iOS. What to draw is in `CameraScreen`; every rule of the recording is in
+/// CutmanCamera.
+@MainActor
+@Observable
+final class CameraHost {
+    enum Access: Equatable {
+        /// Something was never asked: the explanation first (O14a).
+        case explain
+        /// Without the camera there is nothing to do here (O14b).
+        case refused
+        case ready
+    }
+
+    enum Failure: Equatable {
+        /// The folder of the recordings could not be made.
+        case noFolder
+        case noEngine
+    }
+
+    enum Sheet: String, Identifiable {
+        case settings, transfers
+        var id: String { rawValue }
+    }
+
+    /// Where the focus was set, on the sensor.
+    struct FocusMark: Equatable {
+        var point: SIMD2<Double>
+        var id = UUID()
+    }
+
+    let model: AppModel
+    private(set) var controller: CameraController?
+    private(set) var failure: Failure?
+    private(set) var access: Access
+    private(set) var isAsking = false
+    private(set) var hasMicrophone = false
+    private(set) var hasPhotos = false
+    private(set) var place = ScreenPlace()
+    private(set) var battery: BatteryReading?
+    private(set) var freeBytes: Int64?
+    /// What the last action did; it goes away by itself.
+    private(set) var message: CameraNotice?
+    private(set) var batteryNotice: CameraNotice?
+    /// A recording something else ended: its card stays until the operator
+    /// answers, also after the app was away.
+    private(set) var cut: ClosedRecording?
+    /// The label of the evening, kept while the regia does not answer.
+    private(set) var label: String?
+    private(set) var focusMark: FocusMark?
+    private(set) var isStarting = false
+    var isFormatOpen = false
+    var sheet: Sheet?
+
+    @ObservationIgnored private let parts: CameraParts
+    @ObservationIgnored private let space: FreeSpace
+    @ObservationIgnored private(set) var driver: (any CaptureDriving)?
+    @ObservationIgnored private var sceneIsOn = false
+    @ObservationIgnored private var sceneIsActive = false
+    @ObservationIgnored private var scannerIsShown = false
+    @ObservationIgnored private var wanted = false
+    @ObservationIgnored private(set) var isOpen = false
+    /// Opening and closing, one at a time, in the order they were asked.
+    @ObservationIgnored private var life: Task<Void, Never>?
+    @ObservationIgnored private var copying: Task<Void, Never>?
+    @ObservationIgnored private var pulse: Task<Void, Never>?
+    @ObservationIgnored private var hideMessage: Task<Void, Never>?
+    @ObservationIgnored private var hideBattery: Task<Void, Never>?
+    @ObservationIgnored private var hideFocus: Task<Void, Never>?
+    @ObservationIgnored private var zoomWanted: Double?
+    @ObservationIgnored private var warnedBattery: Set<Int> = []
+    @ObservationIgnored private var seenClosed: ClosedRecording?
+    @ObservationIgnored private var seenRate: String?
+    @ObservationIgnored private var seenSteady = true
+    @ObservationIgnored private var regiaWasMissing = false
+    @ObservationIgnored private var saidNoPhotos = false
+
+    init(model: AppModel, parts: CameraParts, label: String? = nil) {
+        self.model = model
+        self.parts = parts
+        self.label = label
+        space = FreeSpace(read: parts.freeSpace)
+        access = Self.access(parts.permissions)
+        readPermissions()
+        track()
+    }
+
+    // MARK: - What the screen reads
+
+    var isRecording: Bool {
+        guard let state = controller?.state else { return false }
+        if case .closing = state { return true }
+        return state == .recording
+    }
+
+    var isClosing: Bool {
+        if case .closing = controller?.state { return true }
+        return false
+    }
+
+    /// The camera works and nothing forbids a new recording.
+    var canRecord: Bool {
+        guard let controller, !isStarting, !controller.isSessionInterrupted, controller.space != .stop,
+            !controller.isTooHotForRate
+        else { return false }
+        if case .interrupted = controller.state { return true }
+        return controller.state == .ready
+    }
+
+    var rotation: Int { ScreenOrientation.rotation(place.orientation) }
+
+    var notice: CameraNotice? {
+        CameraNotice.current(
+            .init(
+                startFailed: controller?.startFailed ?? false,
+                isSessionInterrupted: controller?.isSessionInterrupted ?? false, isTooHotForRate: controller?.isTooHotForRate ?? false,
+                fps: controller?.active?.fps ?? 0, isPausedForHeat: model.isSendingPausedForHeat,
+                isRecording: isRecording, space: controller?.space ?? .enough, message: message,
+                battery: batteryNotice, connection: model.connection, waiting: model.liveItemCount,
+                hasAudio: hasMicrophone))
+    }
+
+    /// Why «Riprendi» does not work now; `nil` = it does.
+    var resumeBlock: String? {
+        guard let controller, !canRecord else { return nil }
+        if controller.isSessionInterrupted { return "La fotocamera è ancora occupata: «Riprendi» si accende da solo." }
+        if controller.isTooHotForRate { return CameraWords.tooHot(fps: controller.active?.fps ?? 0) }
+        if controller.space == .stop { return "Libera spazio sul telefono per riprendere." }
+        return "Riaccendo la fotocamera…"
+    }
+
+    // MARK: - Life
+
+    /// The scene. Only the background closes the camera: Control Centre or a
+    /// banner pulled down make it `inactive` and must not cut a recording.
+    func scene(isActive: Bool, isBackground: Bool) {
+        sceneIsActive = isActive
+        if isActive { sceneIsOn = true }
+        if isBackground { sceneIsOn = false }
+        // Back from Settings: the answers may be others.
+        if isActive, !isAsking { readPermissions() }
+        changed()
+    }
+
+    func screen(_ place: ScreenPlace) {
+        guard place != self.place else { return }
+        self.place = place
+    }
+
+    /// The scanner has a camera session of its own: never both.
+    func scanner(isShown: Bool) {
+        scannerIsShown = isShown
+        changed()
+    }
+
+    /// Everything asked so far is done: the camera is open or closed, and the
+    /// recordings closed are in the queue and copied.
+    func settled() async {
+        await life?.value
+        await copying?.value
+    }
+
+    /// «Continua» (O14a): iOS asks, one at a time.
+    func askPermissions() async {
+        guard !isAsking else { return }
+        isAsking = true
+        for kind in CameraPermissions.Kind.allCases where parts.permissions.answer(kind) == .notAsked {
+            await parts.permissions.ask(kind)
+        }
+        isAsking = false
+        readPermissions()
+        changed()
+    }
+
+    /// «Riprova» after the camera did not start.
+    func reopen() {
+        guard wanted else { return }
+        after { host in
+            if host.isOpen { await host.close() }
+            if host.wanted { await host.open() }
+        }
+    }
+
+    /// «Impostazioni › Camera» without the camera open: the choices need to
+    /// know the lenses.
+    func prepare() async {
+        guard controller == nil else { return }
+        guard let store = parts.store else {
+            failure = .noFolder
+            return
+        }
+        let make = parts.makeDriver
+        guard let driver = try? await Task.detached(operation: { try await make() }).value else {
+            failure = .noEngine
+            return
+        }
+        // Asked twice meanwhile (the camera and the settings): one is enough.
+        guard controller == nil else { return }
+        await space.refresh()
+        guard controller == nil else { return }
+        failure = nil
+        self.driver = driver
+        controller = CameraController(driver: driver, store: store, environment: environment())
+        freeBytes = space.bytes
+        track()
+    }
+
+    nonisolated private static let memoryKey = "camera.memory"
+    /// Saved choices this version cannot read, kept instead of overwritten.
+    nonisolated private static let asideKey = "camera.memory.unreadable"
+
+    private func environment() -> CameraEnvironment {
+        let memory = parts.memory
+        let space = space
+        return CameraEnvironment(
+            load: { memory.data(forKey: Self.memoryKey) }, save: { memory.set($0, forKey: Self.memoryKey) },
+            freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
+            recorded: { [weak self] in await self?.handOver($0) },
+            keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now)
+    }
+
+    private func readPermissions() {
+        access = Self.access(parts.permissions)
+        hasMicrophone = parts.permissions.answer(.microphone) == .granted
+        hasPhotos = parts.permissions.answer(.photos) == .granted
+    }
+
+    private static func access(_ permissions: CameraPermissions) -> Access {
+        if permissions.answer(.camera) == .denied { return .refused }
+        return CameraPermissions.Kind.allCases.contains { permissions.answer($0) == .notAsked } ? .explain : .ready
+    }
+
+    private func after(_ work: @escaping @MainActor (CameraHost) async -> Void) {
+        let previous = life
+        life = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await work(self)
+        }
+    }
+
+    private func updateLife() {
+        let wants =
+            model.selectedTab == .camera && sceneIsOn && !scannerIsShown && !model.isScannerOpen
+            && !model.isEveningMode && access == .ready
+        guard wants != wanted else { return }
+        wanted = wants
+        if wants {
+            after { host in
+                if host.wanted, !host.isOpen { await host.open() }
+            }
+        } else {
+            // The seconds iOS gives: asked now, given back when the file is
+            // closed, in the queue and copied.
+            let time = BackgroundTime()
+            after { host in
+                if !host.wanted, host.isOpen { await host.close() }
+                await host.copying?.value
+                time.end()
+            }
+        }
+    }
+
+    private func open() async {
+        await prepare()
+        guard let controller, wanted else { return }
+        await QRScannerController.cameraIsFree()
+        isOpen = true
+        await controller.open(camera: true, microphone: hasMicrophone)
+        startPulse()
+        if !hasPhotos, controller.galleryCopy, !saidNoPhotos {
+            saidNoPhotos = true
+            show(CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: CameraWords.photosMissing))
+        }
+        changed()
+    }
+
+    private func close() async {
+        pulse?.cancel()
+        pulse = nil
+        isFormatOpen = false
+        focusMark = nil
+        await controller?.close()
+        isOpen = false
+        await syncHeat()
+    }
+
+    // MARK: - Recording
+
+    func toggleRecording() async {
+        if controller?.state == .recording {
+            await controller?.stop()
+        } else {
+            await record()
+        }
+    }
+
+    /// «Registra» and «Riprendi».
+    func record() async {
+        guard canRecord, let controller, let driver else { return }
+        isStarting = true
+        cut = nil
+        message = nil
+        isFormatOpen = false
+        ScreenOrientation.lock(to: place.orientation)
+        let level = await driver.captureRotation()
+        await controller.record(rotation: level ?? rotation)
+        isStarting = false
+        changed()
+    }
+
+    /// «Chiudi» on the card.
+    func dismissCut() {
+        cut = nil
+        controller?.dismissInterruption()
+    }
+
+    /// Closed files: to the queue at once, then to the gallery. The copy does
+    /// not hold the camera: a new recording may already be running.
+    private func handOver(_ items: [StoredRecording]) async {
+        await model.queueCameraRecordings()
+        let wanted = items.filter { $0.gallery != .off }.map(\.id)
+        guard !wanted.isEmpty else { return }
+        let previous = copying
+        let save = parts.saveCopy
+        copying = Task { [weak self] in
+            await previous?.value
+            var failed = 0
+            for id in wanted where await !save(id) { failed += 1 }
+            guard failed > 0, let self else { return }
+            show(
+                CameraNotice(
+                    tone: .warning, title: "Video salvato, ma non in galleria",
+                    detail: hasPhotos
+                        ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
+                        : CameraWords.photosMissing))
+        }
+    }
+
+    // MARK: - Choices
+
+    func select(lens id: String) async {
+        guard let controller, let lens = controller.capabilities.lens(id), id != controller.lensID else {
+            // A second tap: back to the lens as it is.
+            await controller?.setZoom(1)
+            return
+        }
+        guard controller.canSelect(lens: id) else {
+            let fps = controller.active?.fps ?? 0
+            show(
+                CameraNotice(
+                    tone: .warning, title: "\(CameraWords.lens(lens.zoom)) non disponibile adesso",
+                    detail: "Stai registrando a \(fps) fps e questo obiettivo non ci arriva."))
+            return
+        }
+        focusMark = nil
+        if await !controller.select(lens: id) { showRefusal() }
+    }
+
+    func change(_ edit: (inout CameraSettings) -> Void) async {
+        if await controller?.change(edit) == false { showRefusal() }
+    }
+
+    private func showRefusal() {
+        show(
+            CameraNotice(
+                tone: .bad, title: "Non cambiato",
+                detail: isRecording
+                    ? "Mentre registri il formato resta fermo." : "La fotocamera non ha accettato questa scelta."))
+    }
+
+    func focus(at point: SIMD2<Double>, locked: Bool) async {
+        let mark = FocusMark(point: point)
+        focusMark = mark
+        await controller?.focus(at: point, locked: locked)
+        hideFocus?.cancel()
+        guard !locked else { return }
+        hideFocus = Task { [weak self, seconds = min(parts.messageSeconds, 1.5)] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, focusMark == mark else { return }
+            focusMark = nil
+        }
+    }
+
+    /// The padlock: locks where the focus is (the middle, if nowhere), or
+    /// gives focus and exposure back to iOS.
+    func toggleFocusLock() async {
+        guard let controller else { return }
+        if controller.isFocusLocked {
+            focusMark = nil
+            await controller.focus(at: nil, locked: false)
+        } else {
+            await focus(at: focusMark?.point ?? SIMD2(0.5, 0.5), locked: true)
+        }
+    }
+
+    static let maxZoom = 10.0
+
+    /// A pinch sends many values: the camera gets the latest one.
+    func zoom(to factor: Double) {
+        let isRunning = zoomWanted != nil
+        zoomWanted = min(max(1, factor), Self.maxZoom)
+        guard !isRunning else { return }
+        Task {
+            while let next = zoomWanted {
+                await controller?.setZoom(next)
+                if zoomWanted == next { zoomWanted = nil }
+            }
+        }
+    }
+
+    // MARK: - Following
+
+    /// Runs `changed` whenever something it looks at is another.
+    private func track() {
+        withObservationTracking {
+            _ = (model.selectedTab, model.isScannerOpen, model.isEveningMode, model.connection)
+            _ = (model.isSendingPausedForHeat, model.record)
+            guard let controller else { return }
+            _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
+            _ = (controller.frameRateLimit, controller.startFailed, controller.book)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                track()
+                changed()
+            }
+        }
+    }
+
+    private func changed() {
+        updateLife()
+        if let known = model.label { label = known }
+        if model.connection == .notPaired { label = nil }
+        followRegia()
+        // Locked by `record`, to the way the screen was then.
+        if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
+        followClosed()
+        followRate()
+        Task { await syncHeat() }
+    }
+
+    private func followClosed() {
+        guard let controller, controller.lastClosed != seenClosed else { return }
+        seenClosed = controller.lastClosed
+        guard let closed = seenClosed else { return }
+        if closed.cause == nil {
+            show(CameraWords.saved(closed, connection: model.connection, copy: controller.galleryCopy && hasPhotos))
+        } else {
+            cut = closed
+            message = nil
+            isFormatOpen = false
+            sheet = nil
+        }
+    }
+
+    private func followRate() {
+        guard let controller, let active = controller.active, isOpen else { return }
+        let settings = controller.book.current
+        let rate = controller.frameRateLimit == nil ? nil : "\(active.lensID) \(active.fps) \(settings.wantedFPS)"
+        if rate != seenRate {
+            seenRate = rate
+            // The open panel says it already.
+            if rate != nil, !isFormatOpen, let detail = CameraWords.lowerRate(controller) {
+                show(CameraNotice(tone: .warning, title: "Si registra a \(active.fps) fps", detail: detail))
+            }
+        }
+        let steady = !controller.isStabilizationOffForRate
+        if steady != seenSteady {
+            seenSteady = steady
+            if !steady {
+                show(
+                    CameraNotice(
+                        tone: .warning, title: "A \(active.fps) fps la stabilizzazione è spenta",
+                        detail: "Torna da sola a 60 fps o meno."))
+            }
+        }
+    }
+
+    private func followRegia() {
+        let missing = CameraNotice.regia(model.connection, waiting: 0) != nil
+        if case .connected = model.connection {
+            if regiaWasMissing, isOpen, !isRecording {
+                let count = model.liveItemCount
+                show(
+                    CameraNotice(
+                        tone: .good, title: "Regia collegata",
+                        detail: count == 0 ? "I video partono da soli." : "\(count) video in invio."))
+            }
+            regiaWasMissing = false
+        } else if missing {
+            regiaWasMissing = true
+        }
+    }
+
+    /// Sending waits while the phone is hot and the camera works.
+    private func syncHeat() async {
+        let hot = isOpen && wanted && (controller?.heat ?? .normal) != .normal
+        // Off screen the model takes the pause away: not put back there.
+        guard hot != model.isSendingPausedForHeat, !hot || sceneIsActive else { return }
+        await model.setSendingPausedForHeat(hot)
+    }
+
+    private func startPulse() {
+        pulse?.cancel()
+        pulse = Task { [weak self] in
+            var seconds = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                if seconds % 5 == 0 { await space.refresh() }
+                await beat()
+                seconds += 1
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Once a second while the camera is open.
+    func beat() async {
+        if freeBytes != space.bytes { freeBytes = space.bytes }
+        await controller?.tick()
+        await syncHeat()
+        let now = parts.battery()
+        if now != battery { battery = now }
+        warnBattery()
+    }
+
+    /// At 20 % and at 10 %, once each.
+    private func warnBattery() {
+        guard let battery else { return }
+        if battery.isCharging || battery.percent > 20 { warnedBattery = [] }
+        guard !battery.isCharging, let level = [10, 20].first(where: { battery.percent <= $0 }),
+            warnedBattery.insert(level).inserted
+        else { return }
+        // At 9 % the warning of 20 % has nothing to add.
+        warnedBattery.insert(20)
+        batteryNotice = CameraNotice(
+            tone: level == 10 ? .bad : .warning, title: "Batteria al \(battery.percent) %",
+            detail: "Collega il telefono alla carica.")
+        hideBattery?.cancel()
+        hideBattery = Task { [weak self, seconds = parts.messageSeconds * 2] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.batteryNotice = nil }
+        }
+    }
+
+    func show(_ notice: CameraNotice) {
+        message = notice
+        UIAccessibility.post(notification: .announcement, argument: notice.spoken)
+        hideMessage?.cancel()
+        hideMessage = Task { [weak self, seconds = parts.messageSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.message = nil }
+        }
+    }
+}
+
+/// The time iOS gives to finish something after the app left the screen.
+@MainActor
+final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "cutman.camera.close") { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}

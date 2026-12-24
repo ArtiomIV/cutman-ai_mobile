@@ -5,9 +5,31 @@ import SwiftUI
 /// «Impostazioni» (N6, second phone).
 struct SettingsScreen: View {
     @Bindable var model: AppModel
+    let camera: CameraHost
 
     var body: some View {
         Screen(tab: .settings) {
+            NavigationLink {
+                CameraSettingsScreen(host: camera)
+            } label: {
+                Card {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Camera").font(.headline).foregroundStyle(Palette.text)
+                            Text("Risoluzione, FPS, stabilizzazione, copia in galleria")
+                                .font(.footnote)
+                                .foregroundStyle(Palette.muted)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .accessibilityIdentifier("settings.camera")
             Card {
                 SwitchRow(
                     title: "Modalità serata",
@@ -85,8 +107,23 @@ struct EveningModeView: View {
     let model: AppModel
 
     var body: some View {
+        // Landscape or a big text: it scrolls instead of being cut.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .contentShape(Rectangle())
+        .onTapGesture { model.isEveningMode = false }
+        .accessibilityIdentifier("screen.evening")
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+    }
+
+    private var content: some View {
         let line = model.eveningLine
-        VStack(spacing: 18) {
+        return VStack(spacing: 18) {
             Spacer()
             Text(model.label ?? "—")
                 .font(.system(size: 96, weight: .bold, design: .rounded))
@@ -114,12 +151,6 @@ struct EveningModeView: View {
                 .buttonStyle(CapsuleButtonStyle(foreground: Palette.dim, fill: .clear, border: Palette.border))
                 .padding(.bottom, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
-        .contentShape(Rectangle())
-        .onTapGesture { model.isEveningMode = false }
-        .accessibilityIdentifier("screen.evening")
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
+        .frame(maxWidth: .infinity)
     }
 }

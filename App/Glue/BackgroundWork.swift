@@ -45,9 +45,13 @@ enum BackgroundWork {
     /// The user left the app (or iOS woke it for its background session):
     /// one background wake, inside a background task so iOS does not
     /// suspend the app in the middle of it.
+    ///
+    /// `first`: what must end before the queue is looked at (the camera
+    /// closing its last file).
     @MainActor
-    static func wakeWithBackgroundTime(_ model: AppModel) {
+    static func wakeWithBackgroundTime(_ model: AppModel, after first: @escaping @MainActor () async -> Void = {}) {
         runInGrant(BackgroundGrant()) {
+            await first()
             await model.backgroundWake(timeLeft: { grantTimeLeft() })
         }
         scheduleRefresh()
