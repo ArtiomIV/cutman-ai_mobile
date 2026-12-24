@@ -2,6 +2,14 @@
     import CutmanCamera
     import Foundation
 
+    extension Fixture {
+        /// «Invio automatico» off from the start.
+        var isByHand: Bool {
+            self == .cameraNotSending
+                || self == .cameraSSD && [.byHand, .missingByHand].contains(FixtureSSD.requested)
+        }
+    }
+
     /// What the drive of `cameraSSD` does (`-cutmanSSD unplugged`).
     enum FixtureSSD: String {
         /// Connected, before recording.
@@ -13,6 +21,8 @@
         case opening, recording, unplugged
         /// After the stop.
         case writing, lost
+        /// «Invio automatico» off, the drive there or not.
+        case byHand, missingByHand
 
         static let requested =
             UserDefaults.standard.string(forKey: "cutmanSSD").flatMap(FixtureSSD.init(rawValue:)) ?? .ready
@@ -25,7 +35,7 @@
             full.freeBytes = 1_000_000_000
             return switch self {
             case .absent: try? FixtureDrive([])
-            case .missing: try? FixtureDrive(isHere: false)
+            case .missing, .missingByHand: try? FixtureDrive(isHere: false)
             case .full: try? FixtureDrive([full])
             case .many:
                 try? FixtureDrive([

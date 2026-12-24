@@ -45,6 +45,18 @@ final class StorageUITests: CutmanUITestCase {
         XCTAssertFalse(drive.exists)
     }
 
+    /// «Invio automatico» off: the Standard for the regia is there all the same.
+    func testWhatIsSentByHand() throws {
+        continueAfterFailure = false
+        for (state, hasLog) in [("byHand", true), ("missingByHand", false)] {
+            let app = launch("cameraSSD", ["-cutmanSSD", state, "-cutmanPage", "file"])
+            let files = element(app, "file.next")
+            waitFor("label CONTAINS 'in regia lo mandi tu'", files, 60)
+            waitFor(hasLog ? "label CONTAINS 'file Log'" : "NOT label CONTAINS 'file Log'", files)
+            XCTAssertTrue(app.staticTexts["file.explained"].label.contains("L'invio automatico è spento"))
+        }
+    }
+
     /// iOS asks only after a tap here.
     func testThePermission() throws {
         continueAfterFailure = false

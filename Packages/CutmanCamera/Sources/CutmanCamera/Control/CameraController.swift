@@ -16,9 +16,8 @@ public struct CameraEnvironment: Sendable {
     /// Saved data that cannot be read, kept somewhere before it is written over.
     public var keepAside: @Sendable (Data) -> Void
     public var now: @Sendable () -> Date
-    /// The regia does not get the next take: the file it would get goes to the
-    /// gallery whatever `galleryCopy` says, or it would be nowhere.
-    public var mustCopyToGallery: @MainActor @Sendable () -> Bool
+    /// What becomes of the Standard of the next take.
+    public var regia: @MainActor @Sendable () -> RegiaUse
     /// The external drives of the phone.
     public var drives: any DriveProviding
 
@@ -27,7 +26,7 @@ public struct CameraEnvironment: Sendable {
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
         keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
-        library: LUTLibrary? = nil, mustCopyToGallery: @escaping @MainActor @Sendable () -> Bool = { false },
+        library: LUTLibrary? = nil, regia: @escaping @MainActor @Sendable () -> RegiaUse = { .byItself },
         drives: any DriveProviding = SystemDrives()
     ) {
         self.load = load
@@ -38,7 +37,7 @@ public struct CameraEnvironment: Sendable {
         self.keepAside = keepAside
         self.now = now
         self.library = library
-        self.mustCopyToGallery = mustCopyToGallery
+        self.regia = regia
         self.drives = drives
     }
 
@@ -782,8 +781,9 @@ public final class CameraController {
         storage.plan(book.current.saveFormat, conditions)
     }
 
-    private var conditions: SaveConditions {
-        storage.conditions(usesRegia: !environment.mustCopyToGallery(), hasLog: hasLog)
+    /// For `SaveRules`.
+    public var conditions: SaveConditions {
+        storage.conditions(regia: environment.regia(), hasLog: hasLog)
     }
 
     var rates: FormatRates {

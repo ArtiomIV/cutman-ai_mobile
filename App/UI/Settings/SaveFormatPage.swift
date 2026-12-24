@@ -10,7 +10,9 @@ struct SaveFormatPage: View {
         VStack(spacing: 8) {
             ForEach(SaveFormat.allCases, id: \.self) { row($0) }
         }
-        Text("Il Log non contiene il LUT: lo vedi sullo schermo e nel video Standard.")
+        Text(
+            "Il Log non contiene il LUT: lo vedi "
+                + (controller.conditions.regia == .notInUse ? "solo sullo schermo." : "sullo schermo e nel video Standard."))
             .font(.footnote)
             .foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)

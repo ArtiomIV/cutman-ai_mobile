@@ -152,6 +152,11 @@ public final class RecordingStore: @unchecked Sendable {
         }
     }
 
+    /// The file the operator keeps whose gallery copy this is.
+    public func original(copiedAs localIdentifier: String) -> StoredRecording? {
+        lock.withLock { items.values.first { $0.copyIdentifier == localIdentifier && !$0.kind.isForRegia } }
+    }
+
     // MARK: - A recording's life
 
     /// Written before the first frame: a crash leaves a trace to recover.

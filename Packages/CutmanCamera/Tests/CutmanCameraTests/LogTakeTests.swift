@@ -47,7 +47,7 @@ struct LogTakeTests {
         try drives.plug()
         var environment = outside.environment
         environment.drives = drives
-        environment.mustCopyToGallery = { !regia }
+        environment.regia = { regia ? .byItself : .notInUse }
         let camera = CameraController(driver: driver, store: store, environment: environment)
         await camera.open(camera: true, microphone: true)
         #expect(await camera.change { $0.saveFormat = format })
@@ -155,7 +155,9 @@ struct LogTakeTests {
         drives.hang()
         await camera.tick()
         try await until { camera.storage.testing == "T7" }
+        let tap = ContinuousClock.now
         await camera.record(rotation: 0)
+        #expect(tap.duration(to: .now) < .seconds(15), "half a second, and what a loaded Mac adds")
         #expect(camera.state == .recording && camera.recordingSince != nil)
         #expect(camera.storage.busy == ["T7"] && camera.storage.testing == "T7", "still hanging")
         #expect(camera.storage.takeNotice == .driveNotReady(.busy, then: regia ? .regia : .gallery(.log)))
@@ -185,6 +187,8 @@ struct LogTakeTests {
     @Test func theClockWaitsForTheDrive() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let camera = try await opened(try RecordingStore(root: root), regia: false)
+        // On a loaded Mac the usual ones can pass before `release`.
+        driver.patience = 60
         drives.hang()
         let recording = Task { await camera.record(rotation: 0) }
         try await until { camera.storage.takeNotice != nil }
@@ -202,12 +206,16 @@ struct LogTakeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try RecordingStore(root: root)
         let camera = try await opened(store, regia: false)
+        // Only `stop` ends the wait.
+        driver.patience = 60
         drives.hang()
         let recording = Task { await camera.record(rotation: 0) }
         try await until { camera.state == .opening && drives.waiting == 1 }
         // The drive never answers: this must.
+        let tap = ContinuousClock.now
         await camera.stop()
         await recording.value
+        #expect(tap.duration(to: .now) < .seconds(30))
         #expect(camera.state == .ready && camera.startFailed && camera.storage.takeNotice == .driveDidNotOpen)
         drives.release()
         try await until { drives.scoped == (1, 1) && store.unsettled.isEmpty }
@@ -276,7 +284,7 @@ struct LogTakeTests {
         let log = SIMD3<Float>(0.55, 0.45, 0.4)
         let store = try RecordingStore(root: root)
         let plan = TakePlan(
-            format: .log, target: .gallery, now: SaveConditions(usesRegia: true, hasLog: true, hasDrives: false),
+            format: .log, target: .gallery, now: SaveConditions(regia: .byItself, hasLog: true, hasDrives: false),
             drives: [], mode: .standardAfter)
         let take = Take(
             plan: plan, store: store, drives: drives, settings: CameraSettings(),

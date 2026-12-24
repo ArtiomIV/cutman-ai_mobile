@@ -11,7 +11,8 @@ public protocol VideoSource: Sendable {
     func requestAccess() async -> LibraryAccess
     /// The queue entry of a picked video; `nil` when it cannot be read.
     func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer?
-    /// The copy of a recording that never goes to the regia (a Log).
+    /// The copy of a Log, which never goes to the regia. `transfer` then gives
+    /// the Standard of the same recording, to be picked instead, if there is one.
     func isOriginal(localIdentifier id: String) -> Bool
     /// The bytes of a queued video; `nil` when it is gone.
     func chunkSource(for item: TransferItem) -> (any ChunkSource)?

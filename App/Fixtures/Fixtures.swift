@@ -164,7 +164,7 @@
                 root: FileManager.default.temporaryDirectory.appendingPathComponent("fixture-staging-\(UUID().uuidString)"))
             let preferences = AppPreferences(store: InMemoryKeyValueStore())
             preferences.remember(eventID: "evening-0", name: "Mestre 18/12")
-            if self == .videos || self == .videosNotice || (isCamera && self != .cameraNotSending) {
+            if self == .videos || self == .videosNotice || (isCamera && !isByHand) {
                 preferences.autoSend = AutoSendState(session: AutoSendSession(since: Date(), eventID: "evening-1"))
             }
             if self == .videosAutoEnded { preferences.autoSend = AutoSendState(ended: .eveningChanged) }

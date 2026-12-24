@@ -15,13 +15,22 @@ struct FilePage: View {
             row(.savePlace, controller.storage.drive == nil ? .gallery : .usb)
         }
         NextFiles(files: TakeFile.next(host, controller))
-        if !host.model.sendsCameraVideos {
-            Text(host.model.usesRegia ? "L'invio automatico è spento." : "La regia non è in uso.")
+        if let explained {
+            Text(explained)
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("file.explained")
         }
         missingCopies.freesMovies(host, $toFree)
+    }
+
+    /// Why the regia does not get the next one by itself.
+    private var explained: String? {
+        switch controller.conditions.regia {
+        case .byItself: nil
+        case .byHand: "L'invio automatico è spento."
+        case .notInUse: host.model.usesRegia ? "La regia non è collegata." : "La regia non è in uso."
+        }
     }
 
     private func row(_ page: SettingsPage, _ icon: PlainIcon.Name) -> some View {

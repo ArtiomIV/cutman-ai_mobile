@@ -283,6 +283,34 @@ struct CameraSendingTests {
         #expect(try await phone.queue().isEmpty)
     }
 
+    @Test("a file for the regia: whenever it is in use, whatever the switch; decided when the recording starts")
+    func forRegia() async throws {
+        let phone = try Phone(at: start)
+        let model = await phone.launch()
+        defer { model.stop() }
+        #expect(model.recordsForRegia && !model.sendsCameraVideos && !model.isLastTakeForRegia)
+        _ = phone.begin("off", model)
+        #expect(model.isLastTakeForRegia && !model.isLastTakeSent)
+        await model.setUsesRegia(false)
+        #expect(!model.recordsForRegia && model.isLastTakeForRegia)
+        _ = phone.begin("camera", model)
+        await model.setUsesRegia(true)
+        #expect(model.recordsForRegia && !model.isLastTakeForRegia)
+
+        let unpaired = await (try Phone(paired: false, at: start)).launch()
+        defer { unpaired.stop() }
+        #expect(!unpaired.recordsForRegia)
+        await unpaired.setAutoSend(true)
+        #expect(unpaired.recordsForRegia == unpaired.sendsCameraVideos)
+    }
+
+    @Test("a take written by the version before: for the regia if it was sent")
+    func olderTake() throws {
+        let old = Data(#"[{"since":1,"goesByItself":true}]"#.utf8)
+        let take = try #require(try JSONDecoder().decode([CameraTake].self, from: old).first)
+        #expect(take.isForRegia == nil && take.goesByItself)
+    }
+
     @Test("«a mano»: only with a regia in use, a phone paired to it, and the switch off")
     func byHand() async throws {
         let phone = try Phone(at: start)

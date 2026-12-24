@@ -12,11 +12,11 @@ struct TakeSignsTests {
     private static let ssd = FixtureDrive.ssd
 
     private func plan(
-        _ format: SaveFormat, _ target: SaveTarget = FixtureDrive.target, regia: Bool = true,
+        _ format: SaveFormat, _ target: SaveTarget = FixtureDrive.target, regia: RegiaUse = .byItself,
         drives: [ExternalDrive] = [ssd], access: DriveAccess = .granted
     ) -> TakePlan {
         TakePlan(
-            format: format, target: target, now: SaveConditions(usesRegia: regia, hasLog: true, hasDrives: true),
+            format: format, target: target, now: SaveConditions(regia: regia, hasLog: true, hasDrives: true),
             drives: drives, access: access)
     }
 
@@ -49,7 +49,7 @@ struct TakeSignsTests {
 
     @Test("only on the drive: the minutes are the drive's, said once")
     func onlyDrive() {
-        let signs = TakeSigns(plan(.log, regia: false), driveMinutes: 50, minutes: 50, space: .enough, isRoomy: true)
+        let signs = TakeSigns(plan(.log, regia: .notInUse), driveMinutes: 50, minutes: 50, space: .enough, isRoomy: true)
         #expect(signs.drive?.text == "50 min" && signs.minutes == nil)
     }
 
@@ -75,16 +75,25 @@ struct TakeSignsTests {
 
     @Test("«Allo stop»: every file and where it goes")
     func files() {
-        func files(_ plan: TakePlan, isSent: Bool = true, hasLUT: Bool = false) -> [String] {
-            TakeFile.files(of: plan, isSent: isSent, hasLUT: hasLUT).map { "\($0.name): \($0.place)" }
+        func files(
+            _ format: SaveFormat, _ target: SaveTarget = FixtureDrive.target, _ regia: RegiaUse = .byItself,
+            drives: [ExternalDrive] = [Self.ssd], hasLUT: Bool = false
+        ) -> [String] {
+            TakeFile.files(of: plan(format, target, regia: regia, drives: drives), regia: regia, hasLUT: hasLUT).map { "\($0.name): \($0.place)" }
         }
-        #expect(files(plan(.log), hasLUT: true) == [
+        #expect(files(.log, hasLUT: true) == [
             "1 file Log: Resta su Samsung T7, cartella DCIM", "1 file Standard con il LUT: Va in regia",
         ])
-        #expect(files(plan(.standard, .gallery)) == ["1 file Standard: Va in regia, con una copia in galleria"])
-        #expect(files(plan(.standard, .gallery, regia: false), isSent: false) == ["1 file Standard: Va in galleria"])
-        #expect(files(plan(.log, .gallery)) == ["1 file Log: Va in galleria", "1 file Standard: Va in regia"])
-        #expect(files(plan(.log, drives: [])) == ["1 file Standard: Va in regia"])
+        #expect(files(.standard, .gallery) == ["1 file Standard: Va in regia, con una copia in galleria"])
+        #expect(files(.standard, .gallery, .notInUse) == ["1 file Standard: Va in galleria"])
+        #expect(files(.log, .gallery, .notInUse) == ["1 file Log: Va in galleria"])
+        #expect(files(.log, .gallery) == ["1 file Log: Va in galleria", "1 file Standard: Va in regia"])
+        #expect(files(.log, drives: []) == ["1 file Standard: Va in regia"])
+        // «Invio automatico» off: the same files.
+        let byHand = "1 file Standard: Va in galleria: in regia lo mandi tu"
+        #expect(files(.log, .gallery, .byHand) == ["1 file Log: Va in galleria", byHand])
+        #expect(files(.log, FixtureDrive.target, .byHand) == ["1 file Log: Resta su Samsung T7, cartella DCIM", byHand])
+        #expect(files(.log, FixtureDrive.target, .byHand, drives: []) == [byHand])
     }
 
     @Test("what a drive is good for")
@@ -151,7 +160,9 @@ struct TakeSignsTests {
         #expect(host.refusal(of: .noCopy) == nil)
         await host.model.setAutoSend(false)
         #expect(host.refusal(of: .noCopy)?.hasPrefix("L'invio automatico è spento") == true)
+        host.save(to: FixtureDrive.target)
+        #expect(SettingsPage.file.value(host) == "Samsung T7, non collegato", "the copy for the regia is not the choice")
         await host.model.setUsesRegia(false)
-        #expect(host.refusal(of: .noCopy)?.hasPrefix("La regia non è in uso") == true)
+        #expect(host.refusal(of: .noCopy)?.hasPrefix("Senza la regia") == true)
     }
 }

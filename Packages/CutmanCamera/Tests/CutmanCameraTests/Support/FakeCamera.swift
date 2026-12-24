@@ -103,6 +103,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         url: URL(fileURLWithPath: "/"), seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
     /// What a take that ends well leaves.
     var whole: RecordedFile { get { lock.withLock { written } } set { lock.withLock { written = newValue } } }
+    /// How long a drive may take to open the only file.
+    private var seconds = SecondFile.patience
+    var patience: Double { get { lock.withLock { seconds } } set { lock.withLock { seconds = newValue } } }
     /// Off = a camera that knows only `configure`.
     var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
     var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
@@ -149,7 +152,7 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     private func film(_ take: Take) async throws {
         let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: 0, audio: nil) }
-        guard await recorder.opened() else {
+        guard await recorder.opened(within: patience) else {
             _ = await recorder.finish()
             throw CaptureError.noFile
         }

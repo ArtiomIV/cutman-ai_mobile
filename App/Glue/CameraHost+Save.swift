@@ -2,14 +2,10 @@ import CutmanCamera
 
 /// The pages «Salva» and «Dove salvare»: what can be chosen now, and why not.
 extension CameraHost {
-    private var saveConditions: SaveConditions? {
-        controller.map { $0.storage.conditions(usesRegia: model.sendsCameraVideos, hasLog: $0.hasLog) }
-    }
-
     /// `nil` = it can be chosen.
     func refusal(of format: SaveFormat) -> String? {
-        guard let controller, let now = saveConditions else { return nil }
-        if let refusal = SaveRules.refusal(format, now) { return refusal }
+        guard let controller else { return nil }
+        if let refusal = SaveRules.refusal(format, controller.conditions) { return refusal }
         guard format == .logProRes else { return nil }
         guard case .drive = controller.storage.target else {
             return "Si salva solo su un SSD: sceglilo prima in «Dove salvare»."
@@ -18,12 +14,8 @@ extension CameraHost {
     }
 
     func refusal(of target: SaveTarget) -> String? {
-        guard let controller, let now = saveConditions else { return nil }
-        let format = controller.book.current.saveFormat
-        if target == .noCopy, format == .standard, !now.usesRegia {
-            return CameraWords.nothingIsSent(usesRegia: model.usesRegia)
-        }
-        return SaveRules.refusal(target, for: format, now)
+        guard let controller else { return nil }
+        return SaveRules.refusal(target, for: controller.book.current.saveFormat, controller.conditions)
     }
 
     /// The chosen drive, as measured, for the ProRes in use.
@@ -44,12 +36,12 @@ struct TakeFile: Hashable {
     static func next(_ host: CameraHost, _ controller: CameraController) -> [TakeFile] {
         let settings = controller.book.current
         return files(
-            of: controller.nextPlan, isSent: host.model.sendsCameraVideos,
+            of: controller.nextPlan, regia: controller.conditions.regia,
             hasLUT: settings.lutID != nil && settings.lutInVideo && !controller.isLUTMissing)
     }
 
     /// The operator's file first.
-    static func files(of plan: TakePlan, isSent: Bool, hasLUT: Bool) -> [TakeFile] {
+    static func files(of plan: TakePlan, regia: RegiaUse, hasLUT: Bool) -> [TakeFile] {
         func name(_ format: SaveFormat) -> String {
             "1 file \(format.name)" + (format == .standard && hasLUT ? " con il LUT" : "")
         }
@@ -63,8 +55,12 @@ struct TakeFile: Hashable {
             files.append(TakeFile(name: name(second.format), place: place))
         }
         if plan.main != nil || plan.makesStandardAfter {
-            let copy = plan.main?.galleryCopy == true ? ", con una copia in galleria" : ""
-            let place = isSent ? "Va in regia\(copy)" : "Va in galleria"
+            let place =
+                switch regia {
+                case .notInUse: "Va in galleria"
+                case .byHand: "Va in galleria: in regia lo mandi tu"
+                case .byItself: plan.main?.galleryCopy == true ? "Va in regia, con una copia in galleria" : "Va in regia"
+                }
             files.append(TakeFile(name: name(.standard), place: place))
         }
         return files

@@ -555,6 +555,25 @@ struct AppModelTests {
         #expect(model.toast.current?.kind == .refused)
     }
 
+    @Test("picking the copy of a Log that has its Standard: that one is to be picked, and picking it works")
+    func pickLogWithStandard() async throws {
+        let h = try Harness(access: .full)
+        h.prefs.usesRegia = true
+        h.videos.add("log", name: "CUT_1.MOV", recordingID: "cam1-A")
+        h.videos.add("standard", name: "CUT_1.MOV", recordingID: "cam1-A")
+        h.videos.originals = ["log"]
+        let model = h.model()
+        await model.start(loop: false)
+        await model.addPicked(["log"])
+        #expect(model.toast.current?.text == "1 è in Log: scegli il suo video Standard")
+        #expect(model.items.isEmpty && model.toast.current?.kind == .refused)
+        await model.addPicked(["log", "standard"])
+        #expect(model.items.map(\.recordingID) == ["cam1-A"])
+        #expect(model.toast.current?.text == "1 video in coda: parte dopo il collegamento")
+        await model.addPicked(["log"])
+        #expect(model.toast.current?.text == "1 era già in lista" && model.items.count == 1)
+    }
+
     @Test("limited access: a picked video outside the allowed ones says why, and how to fix it")
     func pickOutsideSelection() async throws {
         let h = try Harness(access: .limited)

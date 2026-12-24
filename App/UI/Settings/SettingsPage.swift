@@ -67,6 +67,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .file:
             let place = CameraWords.place(controller)
             if settings.saveFormat.isLog { return "\(settings.saveFormat.name) · \(place)" }
+            if case .drive = controller.storage.target { return place }
             return controller.copiesToGallery ? "In galleria" : place
         case .saveFormat: return settings.saveFormat.name
         case .savePlace: return CameraWords.place(controller)

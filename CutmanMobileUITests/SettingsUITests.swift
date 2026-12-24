@@ -152,7 +152,7 @@ final class SettingsUITests: CutmanUITestCase {
             let none = app.buttons["place.none"]
             XCTAssertTrue(none.waitForExistence(timeout: 10))
             XCTAssertFalse(none.isEnabled)
-            XCTAssertTrue((none.value as? String ?? "").contains("La regia non è in uso"))
+            XCTAssertTrue((none.value as? String ?? "").contains("Senza la regia"))
             XCTAssertTrue(app.buttons["place.gallery"].isSelected)
         }
     }
