@@ -192,6 +192,8 @@ public final class CameraController {
     /// The interruption on the screen cut a recording: only the operator
     /// closes it.
     @ObservationIgnored private var wasRecordingCut = false
+    /// The camera is another session's (`lend`).
+    @ObservationIgnored private var isLent = false
     /// The session died; `driver.start()` brings it back.
     @ObservationIgnored private var isSessionDown = false
     /// `watchValues`: asked for, and going on. The first outlives `close`.
@@ -281,6 +283,7 @@ public final class CameraController {
     }
 
     private func openNow(camera: Bool, microphone: Bool) async {
+        isLent = false
         hasMicrophone = microphone
         configured = nil
         guard camera else {
@@ -327,6 +330,18 @@ public final class CameraController {
         if await late?.get(within: SecondFile.patience) == true { await handover?.value }
     }
 
+    /// Another session is about to use the camera (the QR scanner). Called
+    /// after `close`: from here to `takeBack`, or to the next `open`, nothing
+    /// touches it. What is chosen meanwhile is put in use by `open`.
+    public func lend() async {
+        isLent = true
+        await lastChange?.value
+        // What was already on its way to the camera comes before this.
+        await driver.stop()
+    }
+
+    public func takeBack() { isLent = false }
+
     private func inOrder(_ work: @escaping @MainActor () async -> Void) async {
         let previous = life
         let mine = Task {
@@ -338,6 +353,7 @@ public final class CameraController {
     }
 
     private func startSession() async {
+        guard !isLent else { return }
         isSessionDown = false
         await driver.start()
     }
@@ -474,13 +490,14 @@ public final class CameraController {
     }
 
     public func setZoom(_ factor: Double) async {
-        guard factor.isFinite else { return }
+        guard factor.isFinite, !isLent else { return }
         zoom = await driver.setZoom(factor)
     }
 
     /// A tap (`locked` false) or a long press. What is fixed in the PRO panel
     /// stays: with the focus fixed only the exposure moves to the point.
     public func focus(at point: SIMD2<Double>?, locked: Bool) async {
+        if isLent { return }
         if let point, !point.x.isFinite || !point.y.isFinite { return }
         isFocusLocked = locked
         await driver.focus(at: point, locked: locked)
@@ -790,6 +807,7 @@ public final class CameraController {
     }
 
     private func reconfigureNow() async -> Bool {
+        guard !isLent else { return true }
         let settings = book.current
         // First: whatever is decided below is about the state of after.
         let table: CubeLUT? = if let id = settings.lutID { await environment.loadedTable(id) } else { nil }

@@ -39,13 +39,14 @@ struct CameraQueueTests {
 
     private func model(_ h: Harness, _ camera: FakeCamera) -> AppModel {
         h.prefs.usesRegia = true
+        h.leaveAutoSendOn(since: Date().addingTimeInterval(-60))
         var deps = h.dependencies()
         deps.camera = camera
         return AppModel(dependencies: deps)
     }
 
-    @Test("queued with «Invio automatico» off and without library access, once")
-    func alwaysQueued() async throws {
+    @Test("queued without library access too, once")
+    func queuedOnce() async throws {
         let h = try Harness(access: .denied)
         let model = model(h, FakeCamera([video]))
         await model.start(loop: false)

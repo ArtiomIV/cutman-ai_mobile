@@ -88,15 +88,15 @@ enum CameraWords {
     static let photosNeeded = "Manca il permesso Foto: dallo in Impostazioni › CutManAI › Foto."
 
     /// Before recording, without the Photos permission.
-    static func noPhotos(usesRegia: Bool) -> CameraNotice {
-        usesRegia
+    static func noPhotos(isSent: Bool) -> CameraNotice {
+        isSent
             ? CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: photosMissing)
             : CameraNotice(tone: .bad, title: "I video restano solo nell'app", detail: photosNeeded)
     }
 
     /// The gallery copy of a recording failed: the video is still in the app.
-    static func copyFailed(usesRegia: Bool, hasPhotos: Bool) -> CameraNotice {
-        if usesRegia {
+    static func copyFailed(isSent: Bool, hasPhotos: Bool) -> CameraNotice {
+        if isSent {
             return CameraNotice(
                 tone: .warning, title: "Video salvato, ma non in galleria",
                 detail: hasPhotos

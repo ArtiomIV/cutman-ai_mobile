@@ -57,7 +57,7 @@ struct CameraTopBar: View {
                 .foregroundStyle(Palette.yellow)
                 .minimumScaleFactor(0.6)
             Circle().fill(host.model.connection.role.dotColor).frame(width: 8, height: 8)
-            Text(layout.isLandscape ? CameraWords.regia(host.model.connection) : "Regia")
+            Text(CameraWords.regiaShort(host.model, isLandscape: layout.isLandscape))
                 .font(.footnote)
                 .foregroundStyle(Palette.text)
                 .minimumScaleFactor(0.8)
@@ -65,7 +65,7 @@ struct CameraTopBar: View {
         .frame(maxWidth: layout.isLandscape ? layout.topBar.width * 0.36 : layout.topBar.width * 0.32, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            [host.label.map { "Etichetta \($0)" }, CameraWords.regia(host.model.connection)]
+            [host.label.map { "Etichetta \($0)" }, CameraWords.regiaSpoken(host.model)]
                 .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("camera.regia")
     }

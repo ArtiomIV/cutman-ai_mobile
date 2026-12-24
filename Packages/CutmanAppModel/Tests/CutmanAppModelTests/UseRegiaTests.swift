@@ -298,6 +298,8 @@ struct UseRegiaTests {
         let camera = FakeCamera([])
         let first = model(h, camera)
         await first.start(loop: false)
+        await first.setAutoSend(true)
+        try await Task.sleep(for: .milliseconds(20))
         // Closed while it was on, not queued yet.
         camera.add(recording("before"))
         await first.setUsesRegia(false)
@@ -316,6 +318,8 @@ struct UseRegiaTests {
         let second = model(h, camera)
         await second.start(loop: false)
         await second.setUsesRegia(true)
+        await second.setAutoSend(true)
+        try await Task.sleep(for: .milliseconds(20))
         camera.add(recording("on"))
         await second.catchUpRecordings()
         #expect(Set(second.items.map(\.recordingID)) == ["cam1-before", "cam1-on"])

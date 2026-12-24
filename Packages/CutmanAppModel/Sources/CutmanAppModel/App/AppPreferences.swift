@@ -66,6 +66,12 @@ public struct AppPreferences: Sendable {
         nonmutating set { write(newValue, "autoSend") }
     }
 
+    /// The last takes of the app's camera, oldest first.
+    var cameraTakes: [CameraTake] {
+        get { read("cameraTakes", as: [CameraTake].self) ?? [] }
+        nonmutating set { write(newValue, "cameraTakes") }
+    }
+
     /// «Usa la regia»; `nil`: never chosen.
     public var usesRegia: Bool? {
         get { read("usesRegia", as: Bool.self) }
