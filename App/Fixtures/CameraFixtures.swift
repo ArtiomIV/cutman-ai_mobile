@@ -20,9 +20,6 @@
         private var running: (recorder: TakeRecorder, since: Date)?
         /// Seconds in the files already (`write`).
         private var rolled: Double?
-        private var missing = 0
-        /// Frames the second file will say it lost.
-        var lost: Int { get { lock.withLock { missing } } set { lock.withLock { missing = newValue } } }
         private var mode = StabilizationMode.off
         private var shown = FixtureLook()
         private var changes = 0
@@ -164,9 +161,7 @@
             guard let (recorder, since) = ended else { return .init() }
             // The first and the last frame: a file as long as it looked.
             write(until: max((lock.withLock { rolled } ?? 0) + 1, now().timeIntervalSince(since)), to: recorder)
-            var outcome = await recorder.finish()
-            if lost > 0 { outcome.dropped = lost }
-            return outcome
+            return await recorder.finish()
         }
 
         private static func black() throws -> CVPixelBuffer {

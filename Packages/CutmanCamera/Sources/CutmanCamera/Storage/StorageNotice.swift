@@ -46,7 +46,7 @@ public enum StorageNotice: Sendable, Equatable {
         case .tooSlowForProRes: "SSD troppo lento"
         case .openingDrive: "Sto aprendo l'SSD"
         case .driveDidNotOpen: "L'SSD non si apre"
-        case .standardMissing: "La regia non riceve immagini"
+        case .standardMissing: "Il video Standard è senza immagini"
         case .framesLost(let count, _): count == 1 ? "Un fotogramma perso" : "\(count) fotogrammi persi"
         case .stillWriting: "L'SSD sta ancora scrivendo"
         case .secondStopped(let cause, _, _, _):
@@ -69,7 +69,7 @@ public enum StorageNotice: Sendable, Equatable {
         case .formatChanged(_, let to): "Se registri adesso, il video si salva in \(to.name)."
         case .keptInGallery: "Il file che salvi non va in regia: se registri adesso, ne resta una copia in galleria."
         case .tooSlowForProRes(let reason): reason
-        case .openingDrive: "La ripresa parte appena è pronta."
+        case .openingDrive: "La ripresa parte appena è pronto."
         case .driveDidNotOpen: "La ripresa non è partita. Riprova, o scegli un altro posto dove salvare."
         case .standardMissing(let kept):
             "Le immagini Log non si convertono."
@@ -79,9 +79,18 @@ public enum StorageNotice: Sendable, Equatable {
         case .stillWriting: "Non staccarlo."
         case .secondStopped(_, let format, let seconds, let goesOn):
             goesOn
-                ? "La ripresa per la regia continua. Il file \(format.name) si ferma a \(Self.clock(seconds))."
+                ? "La ripresa continua. Il file \(format.name) si ferma a \(Self.clock(seconds))."
                 : "La ripresa si è fermata. Il file \(format.name) è salvo fino a \(Self.clock(seconds))."
         }
+    }
+
+    /// The same, about the take before the one on the screen.
+    public var ofEarlierTake: (title: String, detail: String) {
+        var detail = detail
+        if case .secondStopped(_, let format, let seconds, _) = self {
+            detail = "Il file \(format.name) è salvo fino a \(Self.clock(seconds))."
+        }
+        return ("Ripresa precedente: \(title)", detail)
     }
 
     /// «1:20».

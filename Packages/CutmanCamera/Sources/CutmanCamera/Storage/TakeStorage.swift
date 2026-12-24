@@ -18,6 +18,9 @@ public final class TakeStorage {
     public private(set) var testing: String?
     /// About the take that runs, or the last one; cleared by the next.
     public private(set) var takeNotice: StorageNotice?
+    /// How the file of an earlier take ended, when the drive closed it after
+    /// the next one had begun.
+    public private(set) var earlierNotice: StorageNotice?
     /// Until every file on the drive is closed, whatever else happens.
     public var closingNotice: StorageNotice? { closing.isEmpty ? nil : .stillWriting }
     /// What the take that runs, or the last one, writes and where.
@@ -40,6 +43,8 @@ public final class TakeStorage {
     /// The take that runs, or the last one, and how its second file stopped.
     @ObservationIgnored private var current: (id: UUID, plan: TakePlan, hasBegun: Bool, isOver: Bool)?
     @ObservationIgnored private(set) var secondStop: SecondFile.Stop?
+    /// The takes whose stop was said.
+    @ObservationIgnored private var toldStops: Set<UUID> = []
     /// A drive appeared: the files cut there can be looked at now
     /// (`RecordingStore.recoverFromDrives`).
     @ObservationIgnored public var driveAppeared: (@MainActor () -> Void)?
@@ -188,6 +193,7 @@ public final class TakeStorage {
         let id = UUID()
         current = (id, plan, hasBegun: false, isOver: false)
         secondStop = nil
+        earlierNotice = nil
         takeNotice = plan.waitsForDrive ? .openingDrive : nil
         // Shown nowhere until now: it was found out here.
         if case .driveNotReady(.busy, _) = plan.notice { takeNotice = plan.notice }
@@ -228,19 +234,29 @@ public final class TakeStorage {
 
     private func tell(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         if let stop = outcome.stopped { return stopped(stop, take.plan, take.id) }
-        guard take.id == current?.id, let second = take.plan.second, outcome.dropped > 0, takeNotice == nil else {
-            return
+        guard let second = take.plan.second, outcome.dropped > 0 else { return }
+        let lost = StorageNotice.framesLost(outcome.dropped, second.format)
+        if take.id != current?.id {
+            earlierNotice = lost
+        } else if takeNotice == nil {
+            takeNotice = lost
         }
-        takeNotice = .framesLost(outcome.dropped, second.format)
     }
 
     private func stopped(_ stop: SecondFile.Stop, _ plan: TakePlan, _ id: UUID) {
+        guard let second = plan.second else { return }
         // By now the notices may be of another take.
-        guard id == current?.id, let second = plan.second else { return }
+        guard id == current?.id else {
+            if toldStops.insert(id).inserted {
+                earlierNotice = .secondStopped(stop.cause, second.format, seconds: stop.seconds, goesOn: false)
+            }
+            return
+        }
         refresh()
         // It never opened, and nothing was recorded: `didNotBegin` says so.
         guard current?.hasBegun == true || !plan.waitsForDrive else { return }
         secondStop = stop
+        toldStops.insert(id)
         takeNotice = .secondStopped(
             stop.cause, second.format, seconds: stop.seconds, goesOn: plan.main != nil && current?.isOver == false)
     }
@@ -257,5 +273,8 @@ public final class TakeStorage {
             tried.insert(id)
             speeds[id] = speed
         }
+
+        /// The last take lost these.
+        public func pretend(lost frames: Int) { takeNotice = .framesLost(frames, .log) }
     }
 #endif

@@ -77,7 +77,7 @@ final class StorageUITests: CutmanUITestCase {
         for landscape in [false, true] {
             let app = launch("cameraSSD", landscape: landscape, ["-cutmanSSD", "unplugged"])
             waitFor("label == 'SSD: scollegato'", element(app, "camera.drive"), 60)
-            XCTAssertTrue(element(app, "camera.notice").label.contains("La ripresa per la regia continua"))
+            XCTAssertTrue(element(app, "camera.notice").label.contains("La ripresa continua"))
             let record = app.buttons["camera.record"]
             XCTAssertEqual(record.label, "Ferma")
             keepScreenshot(of: app, named: landscape ? "ssd-scollegato-land" : "ssd-scollegato")

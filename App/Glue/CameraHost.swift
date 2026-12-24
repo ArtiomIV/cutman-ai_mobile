@@ -70,7 +70,7 @@ final class CameraHost {
     private(set) var battery: BatteryReading?
     private(set) var freeBytes: Int64?
     /// What the last action did; it goes away by itself.
-    private(set) var message: CameraNotice?
+    var message: CameraNotice?
     private(set) var batteryNotice: CameraNotice?
     /// «Annulla», for the seconds it is offered (`CameraHost+Presets`).
     private(set) var undoNotice: CameraNotice?
@@ -134,13 +134,15 @@ final class CameraHost {
     @ObservationIgnored private var life: Task<Void, Never>?
     @ObservationIgnored private var copying: Task<Void, Never>?
     @ObservationIgnored private var pulse: Task<Void, Never>?
-    @ObservationIgnored private var hideMessage: Task<Void, Never>?
+    @ObservationIgnored var hideMessage: Task<Void, Never>?
     @ObservationIgnored private var hideBattery: Task<Void, Never>?
     @ObservationIgnored private var hideUndo: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingUndo: PresetBook.Undo?
     /// Nobody asked for them: said one after the other, when «Annulla» leaves
     /// the place.
-    @ObservationIgnored private var waitingNotices: [CameraNotice] = []
+    @ObservationIgnored var waitingNotices: [CameraNotice] = []
+    /// One of them, on the screen for less than its seconds.
+    @ObservationIgnored var unread: CameraNotice?
     /// The LUT it was said about, and what was said.
     @ObservationIgnored private var seenMissingLUT: String?
     @ObservationIgnored private var missingLUTNotice: CameraNotice?
@@ -419,7 +421,9 @@ final class CameraHost {
         isStarting = true
         cut = nil
         withdrawUndo()
-        message = nil
+        clearMessage()
+        // It may be written again from now.
+        waitingNotices.removeAll { $0 == CameraWords.driveIsFree }
         tellWaiting()
         // The others stay: they work while recording too.
         if panel == .format { panel = nil }
@@ -475,7 +479,7 @@ final class CameraHost {
         if isLaterAnAnswer { show(notice) } else { tell(notice) }
     }
 
-    private var isInSight: Bool {
+    var isInSight: Bool {
         !isClean && cut == nil && model.sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
     }
 
@@ -690,7 +694,7 @@ final class CameraHost {
             cut = closed
             showControls()
             withdrawUndo()
-            message = nil
+            clearMessage()
             panel = nil
             model.sheet = nil
         }
@@ -711,6 +715,7 @@ final class CameraHost {
         seenMissingLUT = id
         // The other one is not in use any more.
         waitingNotices.removeAll { $0 == missingLUTNotice }
+        if unread == missingLUTNotice { unread = nil }
         guard let id else { return }
         let isThere = controller.luts.contains { $0.id == id }
         let notice = CameraNotice(
@@ -807,7 +812,7 @@ final class CameraHost {
     /// The way back, for a few seconds.
     func offer(_ undo: PresetBook.Undo, _ notice: CameraNotice) {
         withdrawUndo()
-        message = nil
+        clearMessage()
         pendingUndo = undo
         undoNotice = notice
         UIAccessibility.post(notification: .announcement, argument: notice.spoken)
@@ -823,42 +828,6 @@ final class CameraHost {
         hideUndo?.cancel()
         pendingUndo = nil
         undoNotice = nil
-    }
-
-    /// What nobody asked for: it does not take «Annulla» away.
-    func tell(_ notice: CameraNotice) {
-        if undoNotice != nil || !isInSight || !waitingNotices.isEmpty {
-            tellNext(notice)
-        } else {
-            show(notice)
-        }
-    }
-
-    /// The same, and what is on the screen stays until its time is over.
-    func tellNext(_ notice: CameraNotice) {
-        // The same news again: only the last.
-        waitingNotices.removeAll { $0.title == notice.title }
-        waitingNotices.append(notice)
-        tellWaiting()
-    }
-
-    /// Its turn: no offer and no answer is on the screen.
-    func tellWaiting() {
-        guard undoNotice == nil, message == nil, isInSight, !waitingNotices.isEmpty else { return }
-        show(waitingNotices.removeFirst())
-    }
-
-    /// The answer to an action: at once, whatever is there.
-    func show(_ notice: CameraNotice) {
-        message = notice
-        UIAccessibility.post(notification: .announcement, argument: notice.spoken)
-        hideMessage?.cancel()
-        hideMessage = Task { [weak self, seconds = parts.messageSeconds] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, let self else { return }
-            message = nil
-            tellWaiting()
-        }
     }
 }
 

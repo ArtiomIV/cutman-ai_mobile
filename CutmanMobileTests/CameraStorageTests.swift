@@ -276,6 +276,57 @@ struct CameraStorageTests {
         #expect(rig.host.closingNotice == nil)
     }
 
+    @Test("while the next take writes on the SSD nobody says «lo puoi staccare»")
+    func notFreeYet() async throws {
+        let rig = try await opened(.byItself, .log, FixtureDrive.target)
+        await rig.host.record()
+        rig.drive.hang(at: .closing)
+        await rig.host.toggleRecording()
+        #expect(rig.host.closingNotice != nil)
+        await rig.host.record()
+        rig.drive.release()
+        try await until("closed") { rig.host.closingNotice == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.host.isRecording && rig.host.message != CameraWords.driveIsFree)
+        #expect(!rig.host.waitingNotices.contains(CameraWords.driveIsFree))
+        await rig.host.toggleRecording()
+    }
+
+    @Test("frames lost: said after «Video salvato», and again until it was there for its whole time")
+    func framesLost() async throws {
+        let rig = try await opened(.byItself, .log, FixtureDrive.target, messageSeconds: 1)
+        func isSaid() -> Bool { rig.host.message?.title == "12 fotogrammi persi" }
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        try await until("saved") { rig.host.message?.title.hasPrefix("Video salvato") == true }
+        try rig.controller.storage.pretend(lost: 12)
+        try await until("its turn") { isSaid() }
+        let answer = CameraNotice(tone: .good, title: "Preset salvato")
+        rig.host.show(answer)
+        #expect(rig.host.message == answer)
+        try await until("after the answer") { isSaid() }
+        rig.model.sheet = .settings
+        try await until("nobody read it") { rig.host.message == nil }
+        rig.model.sheet = nil
+        try await until("after the sheet") { isSaid() }
+        try await until("read") { rig.host.message == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.host.message == nil && rig.host.waitingNotices.isEmpty)
+    }
+
+    @Test("frames lost by the only file, on the drive, of a take that was cut: said after the card")
+    func framesLostAfterACut() async throws {
+        let rig = try await opened(.notInUse, .log, FixtureDrive.target, messageSeconds: 1)
+        await rig.host.record()
+        try #require(rig.host.driver as? FixtureCamera).happen(.interrupted(.phoneCall))
+        try await until("the card") { rig.host.cut != nil }
+        try rig.controller.storage.pretend(lost: 12)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.host.message == nil)
+        rig.host.dismissCut()
+        try await until("said") { rig.host.message?.title == "12 fotogrammi persi" }
+    }
+
     @Test("pulled out while recording, with a clean screen: the controls come back and say it")
     func pulled() async throws {
         let rig = try await opened(.byItself, .log, FixtureDrive.target)

@@ -80,9 +80,9 @@
                 await host.toggleRecording()
             case .lost:
                 await record()
-                camera?.lost = 12
                 await host.toggleRecording()
-                for _ in 0..<50 where storage.takeNotice == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                for _ in 0..<100 where storage.closingNotice != nil { try? await Task.sleep(for: .milliseconds(100)) }
+                storage.pretend(lost: 12)
                 // At once, without the seconds of «Video salvato».
                 if let notice = storage.takeNotice { host.show(CameraWords.storage(notice)) }
             default: break

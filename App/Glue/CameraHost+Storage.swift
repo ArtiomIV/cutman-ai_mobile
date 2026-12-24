@@ -8,6 +8,7 @@ extension CameraHost {
     /// What was said already.
     struct StorageSeen {
         var take: StorageNotice?
+        var earlier: StorageNotice?
         var isClosing = false
     }
 
@@ -60,18 +61,24 @@ extension CameraHost {
     func followStorage() {
         guard let storage = controller?.storage else { return }
         let before = seenStorage
-        seenStorage = StorageSeen(take: storage.takeNotice, isClosing: storage.closingNotice != nil)
-        // The card of a recording that was cut says it.
-        let isOnCard = cut != nil && isLastTakeOnlyOnDrive
-        if let notice = storage.takeNotice, notice != before.take, !isOnCard {
+        seenStorage = StorageSeen(
+            take: storage.takeNotice, earlier: storage.earlierNotice, isClosing: storage.closingNotice != nil)
+        if let notice = storage.earlierNotice, notice != before.earlier {
+            showControls()
+            tellNext(CameraWords.earlier(notice))
+        }
+        if let notice = storage.takeNotice, notice != before.take {
             switch notice {
             case .openingDrive, .driveDidNotOpen: break
+            // The card of a recording that was cut says it.
+            case .secondStopped where cut != nil && isLastTakeOnlyOnDrive: break
             default:
                 showControls()
                 tellNext(CameraWords.storage(notice))
             }
         }
-        if before.isClosing, !seenStorage.isClosing {
+        // Not while the next take writes there.
+        if before.isClosing, !seenStorage.isClosing, !(isRecording && lastSecond?.isOnDrive == true) {
             // How it stopped was said just above.
             if case .secondStopped = storage.takeNotice { return }
             tellNext(CameraWords.driveIsFree)
@@ -153,6 +160,11 @@ extension CameraWords {
             default: .warning
             }
         return CameraNotice(tone: tone, title: notice.title, detail: notice.detail)
+    }
+
+    static func earlier(_ notice: StorageNotice) -> CameraNotice {
+        let words = notice.ofEarlierTake
+        return CameraNotice(tone: .warning, title: words.title, detail: words.detail)
     }
 
     static let driveIsFree = CameraNotice(

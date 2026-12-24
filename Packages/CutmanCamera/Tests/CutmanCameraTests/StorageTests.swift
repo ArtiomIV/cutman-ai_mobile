@@ -230,13 +230,40 @@ struct ScopedFileTests {
         try await until { storage.takeNotice != nil }
         #expect(storage.takeNotice?.title == "SSD scollegato")
         // The words of the sketch.
-        #expect(storage.takeNotice?.detail == "La ripresa per la regia continua. Il file Log si ferma a 1:20.")
+        #expect(storage.takeNotice?.detail == "La ripresa continua. Il file Log si ferma a 1:20.")
         _ = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
         #expect(storage.takeNotice == nil)
         // Of the take before: not about this one.
         take.secondStopped(.init(cause: .full, seconds: 90))
         try await Task.sleep(for: .milliseconds(30))
-        #expect(storage.takeNotice == nil && storage.secondStop == nil)
+        #expect(storage.takeNotice == nil && storage.secondStop == nil && storage.earlierNotice == nil, "said already")
+    }
+
+    /// The drive closes the file of a take while the next one is recorded.
+    @Test func theTakeBeforeIsToldToo() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        try await until { storage.drive != nil }
+        let store = try RecordingStore(root: folder.appendingPathComponent("store"))
+        let now = storage.conditions(regia: .byItself, hasLog: true)
+        let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
+        func next() async -> Take { await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store) }
+        let first = await next()
+        storage.began()
+        let second = await next()
+        var outcome = TakeRecorder.Outcome()
+        outcome.dropped = 12
+        storage.closed(first, outcome)
+        #expect(storage.takeNotice == nil && storage.earlierNotice == .framesLost(12, .log))
+        #expect(storage.earlierNotice?.ofEarlierTake.title == "Ripresa precedente: 12 fotogrammi persi")
+        _ = await next()
+        #expect(storage.earlierNotice == nil)
+        outcome.stopped = .init(cause: .disconnected, seconds: 80)
+        storage.closed(second, outcome)
+        #expect(storage.takeNotice == nil)
+        #expect(storage.earlierNotice?.ofEarlierTake.detail == "Il file Log è salvo fino a 1:20.")
     }
 
     /// The operator hears of holes in his file, not of a file that began late.
@@ -297,7 +324,7 @@ struct ScopedFileTests {
         for goesOn in [true, false] {
             let notices = causes.map { StorageNotice.secondStopped($0, .log, seconds: 3, goesOn: goesOn) }
             #expect(Set(notices.map(\.title)).count == causes.count)
-            #expect(notices.allSatisfy { $0.detail.contains("0:03") && $0.detail.contains("regia") == goesOn })
+            #expect(notices.allSatisfy { $0.detail.contains("0:03") && $0.detail.contains("continua") == goesOn })
         }
         // Every one says a title and what to do, or what happens.
         let others: [StorageNotice] = [
@@ -305,6 +332,9 @@ struct ScopedFileTests {
             .driveDidNotOpen, .standardMissing(kept: nil), .standardMissing(kept: .log), .stillWriting,
         ]
         #expect(others.allSatisfy { !$0.title.isEmpty && !$0.detail.contains("adesso") })
+        // Whether the regia gets the Standard depends on «Invio automatico».
+        let unsure = causes.map { StorageNotice.secondStopped($0, .log, seconds: 3, goesOn: true) } + others.dropFirst()
+        #expect(unsure.allSatisfy { !($0.title + $0.detail).contains("regia") })
         #expect(StorageNotice.clock(.nan) == "0:00" && StorageNotice.clock(3725) == "62:05")
     }
 }
