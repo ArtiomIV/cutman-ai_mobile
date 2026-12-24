@@ -28,6 +28,7 @@ public struct StoredRecording: Codable, Sendable, Equatable, Identifiable {
     public var gallery: GalleryCopy
     /// The regia confirmed it (its SHA-256).
     public var delivered = false
+    public var kind = RecordingKind()
 
     /// The queue's reference to this recording.
     public var assetID: String { Self.assetPrefix + id.uuidString }
@@ -65,6 +66,8 @@ extension StoredRecording {
         state = saved.tolerant(.state, .broken)
         gallery = saved.tolerant(.gallery, .failed)
         delivered = saved.tolerant(.delivered, false)
+        // Missing = of before there were others: the regia's.
+        kind = saved.contains(.kind) ? saved.tolerant(.kind, RecordingKind(isForRegia: false)) : RecordingKind()
     }
 }
 
@@ -108,26 +111,41 @@ public final class RecordingStore: @unchecked Sendable {
         FileManager.default.fileExists(atPath: movieURL(id).path)
     }
 
-    public var all: [StoredRecording] {
-        lock.withLock { items.values.sorted { $0.startedAt < $1.startedAt } }
+    /// Those for the regia.
+    public var all: [StoredRecording] { sorted { $0.kind.isForRegia } }
+
+    /// Those the operator keeps and the regia does not get: never for the queue.
+    public var originals: [StoredRecording] { sorted { !$0.kind.isForRegia } }
+
+    private func sorted(_ isWanted: (StoredRecording) -> Bool) -> [StoredRecording] {
+        lock.withLock { items.values.filter(isWanted).sorted { $0.startedAt < $1.startedAt } }
     }
 
     public func recording(_ id: UUID) -> StoredRecording? {
         lock.withLock { items[id] }
     }
 
-    /// The recording a gallery video is the copy of.
+    /// The recording a gallery video is the copy of. For the copy of a Log it
+    /// is the Standard of the same take, when there is one: that is what the
+    /// regia gets.
     public func recording(copiedAs localIdentifier: String) -> StoredRecording? {
-        lock.withLock { items.values.first { $0.copyIdentifier == localIdentifier } }
+        lock.withLock {
+            guard let copied = items.values.first(where: { $0.copyIdentifier == localIdentifier }) else { return nil }
+            guard !copied.kind.isForRegia, let take = copied.kind.take else { return copied }
+            return items.values.filter { $0.kind.isForRegia && $0.kind.take == take }
+                .min { $0.startedAt < $1.startedAt } ?? copied
+        }
     }
 
     // MARK: - A recording's life
 
     /// Written before the first frame: a crash leaves a trace to recover.
-    public func begin(at date: Date, galleryCopy: Bool, timeZone: TimeZone = .current) throws -> StoredRecording {
+    public func begin(
+        at date: Date, galleryCopy: Bool, kind: RecordingKind = RecordingKind(), timeZone: TimeZone = .current
+    ) throws -> StoredRecording {
         let item = StoredRecording(
-            id: UUID(), originalName: Self.name(date, timeZone: timeZone), startedAt: date, state: .recording,
-            gallery: galleryCopy ? .wanted : .off)
+            id: UUID(), originalName: Self.name(date, timeZone: timeZone, isLog: kind.format.isLog), startedAt: date,
+            state: .recording, gallery: galleryCopy ? .wanted : .off, kind: kind)
         try lock.withLock {
             try write(item)
             active.insert(item.id)
@@ -174,7 +192,14 @@ public final class RecordingStore: @unchecked Sendable {
         let left = lock.withLock { items.values.filter { $0.state == .recording && !active.contains($0.id) } }
         var recovered: [StoredRecording] = []
         for item in left.sorted(by: { $0.startedAt < $1.startedAt }) {
-            let url = movieURL(item.id)
+            var file = ScopedFile(own: movieURL(item.id))
+            if let bookmark = item.kind.drive?.bookmark {
+                // Its drive is not here: looked at again another time.
+                guard let found = ScopedFile.resolve(bookmark) else { continue }
+                file = found
+            }
+            defer { file.close() }
+            let url = file.url
             guard Self.size(url) > 0 else {
                 discardEmpty(item.id)
                 continue
@@ -192,6 +217,11 @@ public final class RecordingStore: @unchecked Sendable {
     func recoverFailed(
         _ id: UUID, playableSeconds: @Sendable (URL) async -> Double? = RecordingStore.playableSeconds
     ) async -> (state: StoredRecording.State, seconds: Double)? {
+        // On a drive that may be gone: `recover` looks at it when it is back.
+        guard recording(id)?.kind.drive?.bookmark == nil else {
+            lock.withLock { _ = active.remove(id) }
+            return nil
+        }
         guard Self.size(movieURL(id)) > 0 else {
             discardEmpty(id)
             return nil
@@ -229,13 +259,15 @@ public final class RecordingStore: @unchecked Sendable {
     }
 
     /// Deletes the movie when the regia has it and the gallery copy, if
-    /// wanted, is there. Called again after a late gallery copy.
+    /// wanted, is there. One that is not for the regia: when the gallery has
+    /// it. Called again after a late gallery copy.
     @discardableResult
     public func freeIfSafe(_ id: UUID) -> Bool {
         lock.withLock {
-            guard let item = items[id], item.delivered, item.state == .finished else { return false }
+            guard let item = items[id], item.state == .finished, item.kind.standard == nil else { return false }
             switch item.gallery {
-            case .off, .saved: break
+            case .off: guard item.delivered else { return false }
+            case .saved: guard item.delivered || !item.kind.isForRegia else { return false }
             case .wanted, .started, .failed: return false
             }
             return removeMovie(id)
@@ -246,7 +278,7 @@ public final class RecordingStore: @unchecked Sendable {
     @discardableResult
     public func freeIfInGallery(_ id: UUID) -> Bool {
         lock.withLock {
-            guard case .saved = items[id]?.gallery else { return false }
+            guard let item = items[id], case .saved = item.gallery, item.kind.standard == nil else { return false }
             return removeMovie(id)
         }
     }
@@ -256,16 +288,64 @@ public final class RecordingStore: @unchecked Sendable {
         lock.withLock { _ = removeMovie(id) }
     }
 
+    // MARK: - The file on a drive
+
+    /// Once the file exists on the drive: `file` is open.
+    func located(_ id: UUID, at file: ScopedFile) {
+        guard let bookmark = file.bookmark() else { return }
+        _ = try? change(id) { $0.kind.drive?.bookmark = bookmark }
+    }
+
+    // MARK: - The Standard made after the stop
+
+    /// Finished files that still owe the regia its Standard, oldest first.
+    var owingStandard: [StoredRecording] { originals.filter { $0.state == .finished && $0.kind.standard != nil } }
+
+    /// Where the Standard is written until it is whole: not a recording yet,
+    /// for nobody.
+    func unfinishedStandard(_ id: UUID, _ index: Int) -> URL {
+        root.appendingPathComponent("\(id.uuidString)-\(index).making")
+    }
+
+    /// The whole Standard files of `id` become recordings for the regia. Can
+    /// be cut at any point and called again: no file is lost or made twice.
+    func adoptStandard(of id: UUID, files: Int, timeZone: TimeZone = .current) throws -> [StoredRecording] {
+        // From here on the files are known to be whole.
+        let source = try change(id) { item in
+            if item.kind.standard?.made.isEmpty == true {
+                item.kind.standard?.made = (0..<files).map { _ in UUID() }
+            }
+        }
+        let made = source.kind.standard?.made ?? []
+        for (index, new) in made.enumerated() {
+            let unfinished = unfinishedStandard(id, index)
+            if FileManager.default.fileExists(atPath: unfinished.path) {
+                try FileManager.default.moveItem(at: unfinished, to: movieURL(new))
+            }
+            try lock.withLock {
+                guard items[new] == nil else { return }
+                try write(
+                    StoredRecording(
+                        id: new, originalName: Self.name(source.startedAt, timeZone: timeZone),
+                        startedAt: source.startedAt, state: .finished, gallery: .off,
+                        kind: RecordingKind(take: source.kind.take)))
+            }
+        }
+        try change(id) { $0.kind.standard = nil }
+        freeIfSafe(id)
+        return made.compactMap(recording)
+    }
+
     // MARK: -
 
-    /// `CUT_20261223_213005.MOV`, in local time.
-    static func name(_ date: Date, timeZone: TimeZone) -> String {
+    /// `CUT_20261223_213005.MOV`, in local time; `CUT_20261223_213005_LOG.MOV`.
+    static func name(_ date: Date, timeZone: TimeZone, isLog: Bool = false) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return String(
-            format: "CUT_%04d%02d%02d_%02d%02d%02d.MOV", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0,
-            c.minute ?? 0, c.second ?? 0)
+            format: "CUT_%04d%02d%02d_%02d%02d%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0,
+            c.minute ?? 0, c.second ?? 0) + (isLog ? "_LOG.MOV" : ".MOV")
     }
 
     private func sidecar(_ id: UUID) -> URL {

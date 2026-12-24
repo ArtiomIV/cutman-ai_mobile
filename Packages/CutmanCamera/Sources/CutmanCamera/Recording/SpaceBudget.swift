@@ -1,7 +1,8 @@
 import Foundation
 
-/// How long the phone can still record. A video exists up to three times until
-/// the regia has it: the original, the parts to send, the gallery copy.
+/// How long the phone, or a drive, can still record. On the phone a video
+/// exists up to three times until the regia has it: the original, the parts to
+/// send, the gallery copy.
 public struct SpaceBudget: Sendable, Equatable {
     public static let reserve: Int64 = 1024 * 1024 * 1024
     public static let warningMinutes = 10.0
@@ -15,26 +16,44 @@ public struct SpaceBudget: Sendable, Equatable {
     }
 
     public var freeBytes: Int64
-    public var bytesPerMinute: Int64
-    public var galleryCopy: Bool
+    /// Written here while recording, by all the files of the take.
+    public var writtenPerMinute: Int64
+    /// Needed here after the stop, for every minute recorded.
+    public var neededLaterPerMinute: Int64
 
-    public init(freeBytes: Int64, bytesPerMinute: Int64, galleryCopy: Bool) {
+    public init(freeBytes: Int64, writtenPerMinute: Int64, neededLaterPerMinute: Int64) {
         self.freeBytes = freeBytes
-        self.bytesPerMinute = max(1, bytesPerMinute)
-        self.galleryCopy = galleryCopy
+        self.writtenPerMinute = writtenPerMinute
+        self.neededLaterPerMinute = neededLaterPerMinute
     }
 
-    /// - Parameter pendingBytes: what the recording in progress has written:
-    ///   its other copies still have to fit.
-    public func minutesLeft(pendingBytes: Int64 = 0) -> Double {
-        let copies: Int64 = galleryCopy ? 3 : 2
-        let usable = freeBytes - Self.reserve - pendingBytes * (copies - 1)
-        return max(0, Double(usable) / Double(bytesPerMinute * copies))
+    /// One Standard file, for the regia.
+    public init(freeBytes: Int64, bytesPerMinute: Int64, galleryCopy: Bool) {
+        let rate = max(1, bytesPerMinute)
+        self.init(freeBytes: freeBytes, writtenPerMinute: rate, neededLaterPerMinute: rate * (galleryCopy ? 2 : 1))
     }
 
-    public func level(pendingBytes: Int64 = 0) -> Level {
-        let minutes = minutesLeft(pendingBytes: pendingBytes)
+    /// - Parameter recordedMinutes: of the recording in progress: what it has
+    ///   written is no longer free, what it needs later still has to fit.
+    /// - Returns: infinity when nothing is written here.
+    public func minutesLeft(recordedMinutes: Double = 0) -> Double {
+        let perMinute = Double(writtenPerMinute + neededLaterPerMinute)
+        guard perMinute > 0 else { return .infinity }
+        return max(0, (Double(freeBytes - Self.reserve) - recordedMinutes * Double(neededLaterPerMinute)) / perMinute)
+    }
+
+    public func level(recordedMinutes: Double = 0) -> Level {
+        let minutes = minutesLeft(recordedMinutes: recordedMinutes)
         if minutes <= Self.stopMinutes { return .stop }
         return minutes <= Self.warningMinutes ? .warning(minutes: Int(minutes)) : .enough
+    }
+
+    /// The same, from what a single file has written.
+    public func minutesLeft(pendingBytes: Int64) -> Double {
+        minutesLeft(recordedMinutes: Double(pendingBytes) / Double(max(1, writtenPerMinute)))
+    }
+
+    public func level(pendingBytes: Int64) -> Level {
+        level(recordedMinutes: Double(pendingBytes) / Double(max(1, writtenPerMinute)))
     }
 }

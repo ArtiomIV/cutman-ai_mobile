@@ -1,0 +1,300 @@
+import Foundation
+import Testing
+
+@testable import CutmanCamera
+
+private func temporary(_ name: String) -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)")
+}
+
+private func files(_ folder: URL) -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+}
+
+private func until(isolation: isolated (any Actor)? = #isolation, _ isTrue: () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(8)
+    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(isTrue())
+}
+
+struct ScopedFileTests {
+    private final class Counter: @unchecked Sendable {
+        // @unchecked: touched only under `lock`.
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func add() { lock.withLock { count += 1 } }
+    }
+
+    @Test(arguments: [0, 1, 3]) func closedOnceHoweverItEnds(closes: Int) {
+        let (started, stopped) = (Counter(), Counter())
+        do {
+            let file = ScopedFile(
+                URL(fileURLWithPath: "/a"),
+                start: { _ in
+                    started.add()
+                    return true
+                }, stop: { _ in stopped.add() })
+            for _ in 0..<closes { file.close() }
+            #expect(stopped.value == min(closes, 1))
+        }
+        #expect(started.value == 1 && stopped.value == 1)
+    }
+
+    /// iOS counts the closes: one too many takes the access from another file.
+    @Test func whatDidNotOpenIsNotClosed() {
+        let stopped = Counter()
+        ScopedFile(URL(fileURLWithPath: "/a"), start: { _ in false }, stop: { _ in stopped.add() }).close()
+        #expect(stopped.value == 0)
+    }
+
+    @Test func foundAgain() throws {
+        let url = temporary("found")
+        try Data([1]).write(to: url)
+        let bookmark = try #require(ScopedFile(own: url).bookmark())
+        #expect(ScopedFile.resolve(bookmark)?.url.lastPathComponent == url.lastPathComponent)
+        try FileManager.default.removeItem(at: url)
+        #expect(ScopedFile.resolve(bookmark) == nil)
+    }
+}
+
+@Suite(.serialized) struct DriveSpeedTests {
+    private func test(_ drives: FakeDrives, _ folder: URL, seconds: Double = 0.2) throws -> DriveSpeedTest {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var test = DriveSpeedTest(drives: drives, folder: folder)
+        test.seconds = seconds
+        test.maxBytes = 64 * 1024 * 1024
+        return test
+    }
+
+    @Test func measuresAndLeavesNothing() async throws {
+        let (drives, folder) = (FakeDrives(), temporary("speed"))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try drives.plug()
+        #expect(try await test(drives, folder).run(on: "T7").bytesPerSecond > 0)
+        #expect(files(drives.folder("T7")).isEmpty && files(folder).isEmpty && drives.scoped == (1, 1))
+        await #expect(throws: DriveError.missing) { try await test(drives, folder).run(on: "other") }
+        try drives.plug(free: ExternalDrive.reserve)
+        await #expect(throws: DriveError.full) { try await test(drives, folder).run(on: "T7") }
+    }
+
+    /// Cancelled, then killed: the state of the disk half-way is put back.
+    @Test func cancelledOrKilledItLeavesOnlyWhatIsNotOurs() async throws {
+        let (drives, folder) = (FakeDrives(), temporary("speed"))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try drives.plug()
+        let video = drives.folder("T7").appendingPathComponent("IMG_9999.MOV")
+        try Data([1]).write(to: video)
+        var long = try test(drives, folder, seconds: 20)
+        long.maxBytes = 4 * 1000 * 1000 * 1000
+        let running = Task { [long] in try await long.run(on: "T7") }
+        try await until { FileManager.default.fileExists(atPath: long.notes.path) }
+        let notes = try Data(contentsOf: long.notes)
+        let ours = try #require(files(drives.folder("T7")).first { $0.hasSuffix(DriveSpeedTest.fileExtension) })
+        running.cancel()
+        await #expect(throws: CancellationError.self) { try await running.value }
+        #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
+
+        try notes.write(to: long.notes)
+        try Data([1]).write(to: drives.folder("T7").appendingPathComponent(ours))
+        long.cleanUp()
+        #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
+
+        // The drive is not here: remembered for when it is.
+        try notes.write(to: long.notes)
+        long.cleanUp()
+        #expect(files(folder) == ["drive-speed-test.json"])
+    }
+
+    @Test func enoughForProRes() throws {
+        #expect(DriveSpeed.proRes(.uhd4K, fps: 30) == 110_500_000)
+        #expect(DriveSpeed(bytesPerSecond: 111e6).refusal(.uhd4K, fps: 30) == nil)
+        #expect(
+            DriveSpeed(bytesPerSecond: 40e6).refusal(.uhd4K, fps: 30)
+                == "Troppo lenta per il ProRes 4K 30: scrive 40 MB al secondo, ne servono 111. Usa il Log.")
+        #expect(DriveSpeed(bytesPerSecond: 40e6).refusal(.hd1080, fps: 30) == nil)
+    }
+}
+
+@MainActor struct TakeStorageTests {
+    private let folder = temporary("storage")
+    private let onDrive = SaveTarget.drive(id: "T7", name: "Samsung T7")
+
+    private func storage(_ drives: FakeDrives) throws -> TakeStorage {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let storage = TakeStorage(drives: drives, folder: folder, target: onDrive)
+        storage.speedTest.seconds = 0.1
+        storage.speedTest.maxBytes = 32 * 1024 * 1024
+        return storage
+    }
+
+    @Test func drivesComeAndGo() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        let storage = try storage(drives)
+        var appeared = 0
+        storage.driveAppeared = { appeared += 1 }
+        let now = storage.conditions(usesRegia: true, hasLog: true)
+        #expect(storage.plan(.log, now).notice == .driveNotReady(.missing, then: .regia))
+        try drives.plug()
+        try await until { storage.drive != nil }
+        #expect(appeared == 1 && storage.plan(.log, now).notice == nil)
+        drives.pull()
+        try await until { storage.drive == nil }
+        #expect(appeared == 1 && storage.target == onDrive, "the choice stays for when it is back")
+        drives.access = .notAsked
+        storage.refresh()
+        #expect(storage.access == .notAsked)
+        await storage.allowDrives()
+        #expect(storage.access == .granted)
+    }
+
+    @Test func measuredOnceAndOnlyForProRes() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        let now = storage.conditions(usesRegia: true, hasLog: true)
+        await storage.measureIfNeeded(for: storage.plan(.log, now))
+        #expect(drives.scoped.started == 0)
+        let proRes = storage.plan(.logProRes, now)
+        await storage.measureIfNeeded(for: proRes)
+        await storage.measureIfNeeded(for: proRes)
+        #expect(drives.scoped == (1, 1) && storage.speeds["T7"] != nil && storage.testing == nil)
+        drives.pull()
+        storage.refresh()
+        #expect(storage.speeds.isEmpty, "another cable, another speed")
+    }
+
+    @Test func theShorterSpaceCounts() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        let rates = FormatRates(standard: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        try drives.plug(free: ExternalDrive.reserve + 200_000_000 * 5)
+        let storage = try storage(drives)
+        let alone = storage.plan(.log, storage.conditions(usesRegia: false, hasLog: true))
+        #expect(storage.space(alone, freeBytes: 500_000_000_000, rates: rates) == .warning(minutes: 5))
+        let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
+        #expect(storage.space(both, freeBytes: 500_000_000_000, rates: rates) == .enough, "the regia's goes on")
+        #expect(storage.space(both, freeBytes: 0, rates: rates) == .stop)
+    }
+
+    @Test func aStopIsToldUntilTheNextTake() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        let store = try RecordingStore(root: folder.appendingPathComponent("store"))
+        let rates = FormatRates(standard: 100, resolution: .uhd4K, fps: 30)
+        let plan = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
+        let take = await storage.take(plan, settings: CameraSettings(), rates: rates, store: store)
+        take.secondStopped(.init(cause: .disconnected, seconds: 80))
+        try await until { storage.stopNotice != nil }
+        #expect(storage.stopNotice?.title == "Chiavetta scollegata")
+        // The words of the sketch.
+        #expect(storage.stopNotice?.detail == "La ripresa per la regia continua. Il file Log si ferma a 1:20.")
+        _ = await storage.take(plan, settings: CameraSettings(), rates: rates, store: store)
+        #expect(storage.stopNotice == nil)
+    }
+
+    @Test func everyNoticeHasItsWords() {
+        let causes: [SecondFile.StopCause] = [.disconnected, .full, .tooSlow, .phoneTooSlow, .failed]
+        for goesOn in [true, false] {
+            let notices = causes.map { StorageNotice.secondStopped($0, .log, seconds: 3, goesOn: goesOn) }
+            #expect(Set(notices.map(\.title)).count == causes.count)
+            #expect(notices.allSatisfy { $0.detail.contains("0:03") && $0.detail.contains("regia") == goesOn })
+        }
+        #expect(StorageNotice.clock(.nan) == "0:00" && StorageNotice.clock(3725) == "62:05")
+    }
+}
+
+struct TwoFilesStoreTests {
+    private let root = temporary("two")
+    private let date = Date(timeIntervalSince1970: 1_798_061_405)
+
+    private func pair(_ store: RecordingStore) throws -> (regia: StoredRecording, log: StoredRecording) {
+        let take = UUID()
+        let regia = try store.begin(at: date, galleryCopy: false, kind: RecordingKind(take: take))
+        let log = try store.begin(
+            at: date, galleryCopy: true, kind: RecordingKind(format: .log, isForRegia: false, take: take))
+        for item in [regia, log] {
+            try Data([1]).write(to: store.movieURL(item.id))
+            try store.finish(item.id)
+        }
+        return (regia, log)
+    }
+
+    @Test func theLogIsNeverForTheQueue() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let (regia, log) = try pair(store)
+        #expect(store.all.map(\.id) == [regia.id] && store.originals.map(\.id) == [log.id])
+        try store.setGallery(log.id, .started(localIdentifier: "A/L0"))
+        #expect(!store.freeIfSafe(log.id))
+        // The Log in the gallery stands for the Standard of its take.
+        #expect(store.recording(copiedAs: "A/L0")?.id == regia.id)
+        try store.setGallery(log.id, .saved(localIdentifier: "A/L0"))
+        #expect(store.freeIfSafe(log.id) && !store.hasMovie(log.id))
+        #expect(store.hasMovie(regia.id), "the regia does not have it yet")
+        #expect(try RecordingStore(root: root).originals.first?.kind == log.kind)
+    }
+
+    /// An unknown kind is not sent and not deleted.
+    @Test func aKindOfAnotherVersion() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let item = try pair(RecordingStore(root: root)).regia
+        let file = root.appendingPathComponent("\(item.id.uuidString).json")
+        var raw = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        raw["kind"] = "later"
+        try JSONSerialization.data(withJSONObject: raw).write(to: file)
+        let store = try RecordingStore(root: root)
+        #expect(store.all.isEmpty && store.originals.count == 2)
+        #expect(!store.freeIfSafe(item.id))
+    }
+
+    /// Killed after the first of two files got its name.
+    @Test func adoptingIsCutInTheMiddle() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let before = try RecordingStore(root: root)
+        let work = StandardWork(settings: CameraSettings(), bytesPerMinute: 1)
+        var log = try before.begin(
+            at: date, galleryCopy: true,
+            kind: RecordingKind(format: .log, isForRegia: false, take: UUID(), standard: work))
+        try Data([9]).write(to: before.movieURL(log.id))
+        try before.setGallery(log.id, .saved(localIdentifier: "A/L0"))
+        try before.finish(log.id)
+        #expect(!before.freeIfSafe(log.id), "it is still needed")
+        let made = [UUID(), UUID()]
+        log = try #require(before.recording(log.id))
+        log.kind.standard?.made = made
+        try JSONEncoder().encode(log).write(to: root.appendingPathComponent("\(log.id.uuidString).json"))
+        try Data([1]).write(to: before.movieURL(made[0]))
+        try Data([2]).write(to: before.unfinishedStandard(log.id, 1))
+
+        let store = try RecordingStore(root: root)
+        let found = await StandardMaker(store: store) { _ in { $0 } }.makeAll()
+        #expect(found.map(\.id) == made && found.allSatisfy { $0.kind.isForRegia && $0.state == .finished })
+        #expect(try made.map { try Data(contentsOf: store.movieURL($0)) } == [Data([1]), Data([2])])
+        #expect(store.owingStandard.isEmpty && !store.hasMovie(log.id), "the gallery has the Log")
+        #expect(await StandardMaker(store: store) { _ in { $0 } }.makeAll().isEmpty)
+    }
+
+    /// Cut on a drive that is not here now: judged when it is back.
+    @Test func aCutFileOnADriveWaits() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (before, movie) = (try RecordingStore(root: root), temporary("drive"))
+        var kind = RecordingKind(format: .log, isForRegia: false)
+        kind.drive = DriveFile(driveName: "Samsung T7", fileName: "IMG_0001.MOV")
+        let item = try before.begin(at: date, galleryCopy: false, kind: kind)
+        try Data([1]).write(to: movie)
+        before.located(item.id, at: ScopedFile(own: movie))
+        try FileManager.default.removeItem(at: movie)
+        let store = try RecordingStore(root: root)
+        #expect(await store.recover { _ in true }.isEmpty)
+        #expect(store.recording(item.id)?.state == .recording)
+        try Data([1]).write(to: movie)
+        defer { try? FileManager.default.removeItem(at: movie) }
+        #expect(await store.recover { _ in true }.map(\.id) == [item.id])
+        #expect(FileManager.default.fileExists(atPath: movie.path))
+    }
+}
