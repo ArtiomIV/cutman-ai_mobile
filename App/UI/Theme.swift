@@ -81,6 +81,8 @@ struct CutmanButtonStyle: ButtonStyle {
         case ghost
         case danger
         case small
+        /// Full: the answer to «Eliminare?».
+        case destructive
     }
 
     let kind: Kind
@@ -100,6 +102,9 @@ struct CutmanButtonStyle: ButtonStyle {
             case .ghost, .small:
                 label.foregroundStyle(Palette.text)
                     .overlay(RoundedRectangle(cornerRadius: kind == .small ? 10 : 12).strokeBorder(Palette.strongBorder))
+            case .destructive:
+                label.foregroundStyle(.white)
+                    .background(Color(red: 0.72, green: 0.2, blue: 0.16), in: RoundedRectangle(cornerRadius: 12))
             case .danger:
                 label.foregroundStyle(Palette.red)
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.red))

@@ -11,16 +11,28 @@
     /// A camera for the simulator, which has none: the lenses of an iPhone
     /// with three of them, and real (black) files.
     final class FixtureCamera: CaptureDriving, @unchecked Sendable {
-        // @unchecked: `running`, `mode` and `setup` are touched only under `lock`.
+        // @unchecked: every `private var` is touched only under `lock`.
         let events: AsyncStream<CaptureEvent>
         let capabilities: CameraCapabilities
         private let send: AsyncStream<CaptureEvent>.Continuation
         private let lock = NSLock()
         private var running: (recorder: SegmentedRecorder, since: Date)?
         private var mode = StabilizationMode.off
-        private var setup = PreviewSetup()
+        private var shown = FixtureLook()
+        private var changes = 0
+        private var used = CameraSettings()
+        private var hears = false
         /// The last one asked.
-        var preview: PreviewSetup { lock.withLock { setup } }
+        var preview: PreviewSetup { look.setup }
+        var look: FixtureLook { lock.withLock { shown } }
+        /// Another number when `look` is another.
+        var revision: Int { lock.withLock { changes } }
+        /// What the microphone hears.
+        var levels: [AudioLevel] {
+            get { lock.withLock { hears ? sound : [] } }
+            set { lock.withLock { sound = newValue } }
+        }
+        private var sound = [AudioLevel(decibels: -18, isClipping: false), AudioLevel(decibels: -22, isClipping: false)]
         private let now: @Sendable () -> Date
 
         init(now: @escaping @Sendable () -> Date) {
@@ -51,13 +63,51 @@
             }
             let used = settings.fitted(to: format, fps: fps).stabilization
             lock.withLock { mode = used }
+            follow(settings)
             return ActiveCapture(
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: used, hasAudio: audio)
         }
 
         func start() async {}
         func stop() async {}
-        func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {}
+        func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
+            lock.withLock {
+                shown.table = table
+                shown.intensity = intensity
+                changes += 1
+            }
+        }
+
+        func apply(_ settings: CameraSettings) async -> Bool {
+            follow(settings)
+            return true
+        }
+
+        private func follow(_ settings: CameraSettings) {
+            lock.withLock {
+                used = settings
+                let now = Self.values(settings)
+                shown.light = .init(gain: (now.iso / 640).squareRoot(), kelvin: Float(now.white.kelvin))
+                changes += 1
+            }
+        }
+
+        /// What iOS would choose, where the operator did not.
+        private static func values(_ settings: CameraSettings) -> CameraReadout {
+            CameraReadout(
+                iso: settings.iso.value ?? 640, shutter: settings.shutter.value ?? 0.01,
+                lensPosition: settings.focus.value ?? 0.45,
+                white: settings.whiteBalance.value ?? WhiteBalance(kelvin: 5000, tint: 0))
+        }
+
+        func readout() async -> CameraReadout? { Self.values(lock.withLock { used }) }
+
+        func smallFrame(rotation: Int) async -> SmallFrame? {
+            FixtureScene.sensorFrame(rotation: rotation, light: look.light).flatMap { SmallFrame($0, rotation: rotation) }
+        }
+
+        func setAudioMeter(_ on: Bool) { lock.withLock { hears = on } }
+        func audioLevels() -> [AudioLevel] { levels }
 
         func startRecording(
             rotation: Int, limit: Int64, newFile: @escaping @Sendable (_ index: Int) throws -> URL
@@ -94,7 +144,13 @@
             return made
         }
 
-        func setPreview(_ setup: PreviewSetup) { lock.withLock { self.setup = setup } }
+        func setPreview(_ setup: PreviewSetup) {
+            lock.withLock {
+                if setup.split == .frozen, shown.setup.split != .frozen { shown.before = shown.light }
+                shown.setup = setup
+                changes += 1
+            }
+        }
         func setZoom(_ factor: Double) async -> Double { min(max(1, factor), 10) }
         func focus(at point: SIMD2<Double>?, locked: Bool) async {}
         func activeStabilization() async -> StabilizationMode { lock.withLock { mode } }
@@ -129,10 +185,11 @@
             let noPhotos = self == .cameraNoPhotos
             let store = try? RecordingStore(root: root)
             if noPhotos, let store { Self.fillWithoutCopies(store) }
+            let library = Self.library(root.appendingPathComponent("LUT"), hasDamaged: rawValue.hasPrefix("settingsLUT"))
             let host = CameraHost(
                 model: model,
                 parts: CameraParts(
-                    makeDriver: { FixtureCamera(now: { dial.now }) }, store: store,
+                    makeDriver: { FixtureCamera(now: { dial.now }) }, makeLibrary: { library }, store: store,
                     saveCopy: { _ in !noPhotos },
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
@@ -157,6 +214,38 @@
                 try? store.setGallery(item.id, .failed)
                 try? store.markDelivered(item.id)
             }
+        }
+
+        /// - Parameter hasDamaged: one more, whose file went bad.
+        private static func library(_ root: URL, hasDamaged: Bool) -> LUTLibrary? {
+            guard let library = try? LUTLibrary(root: root) else { return nil }
+            fill(library)
+            guard hasDamaged, let item = try? library.add(LUTRecipe().table(), named: "palazzetto_vecchio", origin: .imported)
+            else { return library }
+            try? Data([1, 2, 3]).write(to: root.appendingPathComponent("\(item.id).lut"))
+            return try? LUTLibrary(root: root)
+        }
+
+        /// One made here and one imported (O2, O6).
+        private static func fill(_ library: LUTLibrary) {
+            var recipe = LUTRecipe()
+            recipe.contrast = 30
+            recipe.temperature = -25
+            _ = try? library.add(recipe.table(), named: "Il mio 1", origin: .created, at: Date().addingTimeInterval(-60))
+            recipe.contrast = 10
+            recipe.temperature = 45
+            _ = try? library.add(recipe.table(), named: "arena_33", origin: .imported)
+        }
+
+        /// A `.cube` as another program writes it, whole or cut short.
+        private static func cubeFile(isWhole: Bool) -> URL {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("arena_34.cube")
+            var recipe = LUTRecipe()
+            recipe.contrast = 25
+            recipe.temperature = 60
+            let whole = recipe.table().cubeFile(title: "arena_34")
+            try? (isWhole ? whole : whole.prefix(whole.count / 2 / 27 * 27)).write(to: file)
+            return file
         }
 
         @MainActor
@@ -196,52 +285,28 @@
                 await host.change { $0.wantedFPS = 120 }
             case .cameraFast:
                 await host.change { $0.wantedFPS = 120 }
+            case .cameraLUT, .cameraCompare:
+                await host.choose(lut: BuiltInLUT.warm.rawValue)
+                host.panel = .lut
+                if self == .cameraCompare { host.toggleCompare() }
+            case .cameraImport, .cameraImportBad:
+                await host.choose(lut: BuiltInLUT.contrast.rawValue)
+                host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
+            case .settingsLUT, .settingsLUTDelete:
+                let mine = host.controller?.luts.first { $0.name == "Il mio 1" }
+                if self == .settingsLUTDelete {
+                    await host.choose(lut: mine?.id)
+                    _ = await host.controller?.use { _ = try? $0.create(named: "Preset 5") }
+                    host.firstDelete = mine?.name
+                }
+                await host.choose(lut: BuiltInLUT.contrast.rawValue)
+                host.firstPage = .lut
+                host.sheet = .settings
             case .cameraSettings, .cameraNoPhotos:
                 host.sheet = .settings
             default:
                 break
             }
-        }
-    }
-
-    /// Two boxers in a ring, as in the sketches.
-    struct FixturePicture: View {
-        var body: some View {
-            Canvas { context, size in
-                let w = size.width
-                let h = size.height
-                let floor = h * (w > h ? 0.64 : 0.58)
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.03, green: 0.03, blue: 0.09)))
-                context.fill(
-                    Path(CGRect(x: 0, y: floor, width: w, height: h - floor)),
-                    with: .color(Color(red: 0.79, green: 0.75, blue: 0.66)))
-                for (index, color) in [Color.white, .red, .white].enumerated() {
-                    let y = floor - h * 0.25 + Double(index) * h * 0.08
-                    context.fill(Path(CGRect(x: 0, y: y, width: w, height: 3)), with: .color(color.opacity(0.8)))
-                }
-                let unit = min(w * 0.5, h) * 0.1
-                for (side, color) in [(-1.0, Color.red), (1.0, Color.blue)] {
-                    let x = w / 2 + side * unit * 1.7
-                    let top = floor - unit * 3
-                    let skin = Color(red: 0.75, green: 0.45, blue: 0.27)
-                    context.fill(Path(ellipseIn: CGRect(x: x - unit / 2, y: top, width: unit, height: unit)), with: .color(skin))
-                    context.fill(
-                        Path(roundedRect: CGRect(x: x - unit * 0.7, y: top + unit, width: unit * 1.4, height: unit * 1.8), cornerRadius: 6),
-                        with: .color(skin))
-                    context.fill(
-                        Path(roundedRect: CGRect(x: x - unit * 0.8, y: top + unit * 2.7, width: unit * 1.6, height: unit * 1.3), cornerRadius: 5),
-                        with: .color(color))
-                    for leg in [-0.45, 0.45] {
-                        context.fill(
-                            Path(roundedRect: CGRect(x: x + leg * unit - unit * 0.2, y: top + unit * 4, width: unit * 0.4, height: unit * 1.5), cornerRadius: 4),
-                            with: .color(skin))
-                    }
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: w / 2 + side * unit * 0.35 - unit * 0.35, y: top + unit * 1.1, width: unit * 0.7, height: unit * 0.7)),
-                        with: .color(color))
-                }
-            }
-            .accessibilityHidden(true)
         }
     }
 #endif

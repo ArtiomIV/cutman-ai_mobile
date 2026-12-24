@@ -30,6 +30,26 @@ final class CameraHost {
         var id: String { rawValue }
     }
 
+    /// Under «Impostazioni › Camera».
+    enum CameraPage: String, Identifiable {
+        case lut
+        var id: String { rawValue }
+    }
+
+    /// Over the picture, one at a time.
+    enum Panel: Equatable {
+        case format, lut
+    }
+
+    /// In front of the whole camera. Never while recording.
+    enum Card {
+        /// The file is being read: a big one takes a while.
+        case reading(ReadingFile)
+        case importing(LUTImport)
+        /// Why the file is not one to import.
+        case refused(String)
+    }
+
     /// Where the focus was set, on the sensor.
     struct FocusMark: Equatable {
         var point: SIMD2<Double>
@@ -59,10 +79,30 @@ final class CameraHost {
     /// Delivered recordings whose movie stays on the phone only because the
     /// gallery copy the operator asked for is missing.
     private(set) var waitingForCopy: [UUID] = []
-    var isFormatOpen = false
+    var panel: Panel? { didSet { if panel != oldValue { followPanel(from: oldValue) } } }
+    var isFormatOpen: Bool {
+        get { panel == .format }
+        set { panel = newValue ? .format : nil }
+    }
+    /// See `CameraHost+LUT.swift`.
+    var card: Card?
+    /// A page of the settings to open at once (fixtures).
+    @ObservationIgnored var firstPage: CameraPage?
+    /// The name of a LUT to ask about at once (fixtures).
+    @ObservationIgnored var firstDelete: String?
+    /// The file picker of iOS, over the camera.
+    var isPickingLUT = false
     var sheet: Sheet? { didSet { showLater() } }
 
-    @ObservationIgnored private let parts: CameraParts
+    @ObservationIgnored let parts: CameraParts
+    /// Kept for the samples of the lists (`LUTSample`).
+    @ObservationIgnored private(set) var library: LUTLibrary?
+    /// Who is showing thumbnails now.
+    @ObservationIgnored var thumbnailViewers: Set<String> = []
+    @ObservationIgnored private var slides: [(slider: String, edit: (inout CameraSettings) -> Void)] = []
+    @ObservationIgnored private var sliding: Task<Void, Never>?
+    /// The LUTs on a sample picture, when there is no live one.
+    let samples = LUTSamples()
     @ObservationIgnored private let space: FreeSpace
     @ObservationIgnored private(set) var driver: (any CaptureDriving)?
     @ObservationIgnored private var sceneIsOn = false
@@ -224,6 +264,7 @@ final class CameraHost {
         guard controller == nil else { return }
         failure = nil
         self.driver = driver
+        self.library = library
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
         controller.setPreviewRotation(rotation)
         self.controller = controller
@@ -297,6 +338,7 @@ final class CameraHost {
         await QRScannerController.cameraIsFree()
         isOpen = true
         await controller.open(camera: true, microphone: hasMicrophone)
+        showCard()
         startPulse()
         if !hasPhotos, controller.galleryCopy, !saidNoPhotos {
             saidNoPhotos = true
@@ -308,7 +350,7 @@ final class CameraHost {
     private func close() async {
         pulse?.cancel()
         pulse = nil
-        isFormatOpen = false
+        panel = nil
         focusMark = nil
         await controller?.close()
         isOpen = false
@@ -331,7 +373,10 @@ final class CameraHost {
         isStarting = true
         cut = nil
         message = nil
-        isFormatOpen = false
+        // The others stay: they work while recording too.
+        if panel == .format { panel = nil }
+        dismissCard()
+        isPickingLUT = false
         // Before the first wait: from here nothing takes the screen away.
         model.isCameraRecording = true
         ScreenOrientation.lock(to: place.orientation)
@@ -439,12 +484,44 @@ final class CameraHost {
         if await controller?.change(edit) == false { showRefusal() }
     }
 
-    private func showRefusal() {
-        show(
+    /// The value of a slider: many come, the camera gets the latest of each.
+    func slide(_ slider: String, _ edit: @escaping (inout CameraSettings) -> Void) {
+        slides.removeAll { $0.slider == slider }
+        slides.append((slider, edit))
+        guard sliding == nil else { return }
+        sliding = Task {
+            while !slides.isEmpty {
+                let next = slides.removeFirst()
+                await change(next.edit)
+            }
+            sliding = nil
+        }
+    }
+
+    /// The last value of every slider is in the camera, or was refused.
+    func slid() async {
+        await sliding?.value
+    }
+
+    func showRefusal() {
+        answer(
             CameraNotice(
                 tone: .bad, title: "Non cambiato",
-                detail: isRecording
-                    ? "Mentre registri il formato resta fermo." : "La fotocamera non ha accettato questa scelta."))
+                detail: controller?.refusal?.text ?? "La fotocamera non ha accettato questa scelta."))
+    }
+
+    /// What an action did, where the operator is looking: the pages of the
+    /// settings hide the camera, and have messages of their own.
+    func answer(_ notice: CameraNotice) {
+        if sheet == .settings || model.selectedTab == .settings {
+            model.toast.show(notice.spoken, notice.tone == .good ? .done : .refused)
+        } else {
+            show(notice)
+        }
+    }
+
+    private func followPanel(from old: Panel?) {
+        if old == .lut { controller?.compareLUT(false) }
     }
 
     func focus(at point: SIMD2<Double>, locked: Bool) async {
@@ -533,7 +610,7 @@ final class CameraHost {
         } else {
             cut = closed
             message = nil
-            isFormatOpen = false
+            panel = nil
             sheet = nil
         }
     }

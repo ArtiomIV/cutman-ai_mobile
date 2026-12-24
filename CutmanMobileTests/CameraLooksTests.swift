@@ -1,0 +1,253 @@
+import CutmanAppModel
+import CutmanCamera
+import Foundation
+import Testing
+import UIKit
+import UniformTypeIdentifiers
+
+@testable import CutmanMobile
+
+/// The panels and the pages of the camera (T16.19-T16.26), over the false
+/// camera and a real library on disk.
+@MainActor
+@Suite("Camera looks", .serialized)
+struct CameraLooksTests {
+    @MainActor
+    struct Rig {
+        let host: CameraHost
+        let model: AppModel
+        let camera: FixtureCamera
+        let folder: URL
+        var controller: CameraController { host.controller! }
+        var settings: CameraSettings { controller.book.current }
+    }
+
+    static func opened(messageSeconds: Double = 60) async throws -> Rig {
+        let model = Fixture.cameraReady.makeModel()
+        let camera = FixtureCamera(now: { Date() })
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("looks-\(UUID().uuidString)")
+        let library = try LUTLibrary(root: folder.appendingPathComponent("LUT"))
+        let host = CameraHost(
+            model: model,
+            parts: CameraParts(
+                makeDriver: { camera }, makeLibrary: { library }, store: try RecordingStore(root: folder),
+                saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
+                memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
+                battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds))
+        host.scene(isActive: true, isBackground: false)
+        await host.settled()
+        #expect(host.controller?.state == .ready)
+        return Rig(host: host, model: model, camera: camera, folder: folder)
+    }
+
+    static func until(_ what: Comment, _ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
+        #expect(condition(), what)
+    }
+
+    private func file(_ name: String, _ data: Data, in rig: Rig) throws -> URL {
+        let url = rig.folder.appendingPathComponent(name)
+        try data.write(to: url)
+        return url
+    }
+
+    private var cube: Data {
+        var recipe = LUTRecipe()
+        recipe.contrast = 20
+        return recipe.table().cubeFile(title: "x")
+    }
+
+    // MARK: - LUT
+
+    @Test("one panel at a time; closing the LUT panel makes the picture whole")
+    func panels() async throws {
+        let rig = try await Self.opened()
+        rig.host.panel = .lut
+        rig.host.toggleCompare()
+        #expect(!rig.host.isComparing, "«Nessuno» has nothing to compare")
+        #expect(rig.host.message?.detail == "Scegli un LUT per confrontarlo.")
+        await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
+        #expect(rig.host.lutTitle == "LUT · Caldo")
+        rig.host.toggleCompare()
+        #expect(rig.host.isComparing && rig.camera.preview.split == .lut)
+        await rig.host.choose(lut: nil)
+        #expect(!rig.host.isComparing && rig.host.lutTitle == "LUT")
+        await rig.host.choose(lut: BuiltInLUT.cold.rawValue)
+        rig.host.toggleCompare()
+        rig.host.isFormatOpen = true
+        #expect(rig.host.panel == .format && !rig.host.isComparing && rig.camera.preview.split == .off)
+    }
+
+    @Test("a slider sends many values: the last one of each is in the camera")
+    func slides() async throws {
+        let rig = try await Self.opened()
+        await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
+        for percent in stride(from: 100, through: 40, by: -1) {
+            rig.host.slide("intensity") { $0.lutIntensity = Float(percent) / 100 }
+        }
+        rig.host.slide("other") { $0.lutInVideo = false }
+        await rig.host.slid()
+        #expect(rig.settings.lutIntensity == 0.4 && !rig.settings.lutInVideo)
+        #expect(rig.camera.look.intensity == 0.4)
+    }
+
+    @Test("import: read, shown before and after, saved with a name, in use")
+    func importing() async throws {
+        let rig = try await Self.opened()
+        rig.host.panel = .lut
+        rig.host.importLUT(try file("arena_33.CUBE", cube, in: rig))
+        guard case .reading(let reading) = rig.host.card else { throw TestFailure() }
+        #expect(reading.name == "arena_33.CUBE" && rig.host.panel == nil)
+        await Self.until("read") { if case .importing = rig.host.card { true } else { false } }
+        guard case .importing(let draft) = rig.host.card else { throw TestFailure() }
+        #expect(draft.name == "arena_33")
+        guard case .candidate = rig.camera.preview.split else { throw TestFailure() }
+        #expect(rig.settings.lutID == nil, "nothing changed yet")
+
+        draft.name = "Caldo"
+        await rig.host.saveImport()
+        #expect(draft.problem == "C'è già un LUT «Caldo». Scegli un altro nome.")
+        #expect(rig.host.card != nil && rig.controller.luts.count == 4)
+
+        draft.name = "Arena"
+        await rig.host.saveImport()
+        #expect(rig.host.card == nil && rig.camera.preview.split == .off)
+        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.message?.title == "LUT «Arena» in uso")
+    }
+
+    @Test("import: every refusal has its reason, and the LUT in use stays")
+    func importRefused() async throws {
+        let rig = try await Self.opened()
+        await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
+        func reason(_ url: URL) async -> String {
+            rig.host.importLUT(url)
+            await Self.until("answered") { if case .refused = rig.host.card { true } else { false } }
+            guard case .refused(let reason) = rig.host.card else { return "" }
+            return reason
+        }
+        #expect(await reason(try file("foto.jpg", Data([1]), in: rig)).contains("non è un file .cube"))
+        let lines = String(decoding: cube, as: UTF8.self).split(separator: "\n")
+        let half = Data(lines.prefix(lines.count / 2).joined(separator: "\n").utf8)
+        #expect(await reason(try file("meta.cube", half, in: rig)).contains("incompleto"))
+        #expect(
+            await reason(try file("curva.cube", Data("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n".utf8), in: rig)).contains("LUT 1D"))
+        #expect(await reason(rig.folder.appendingPathComponent("sparito.cube")).contains("iOS non ha aperto"))
+        #expect(rig.host.lutTitle == "LUT · Caldo")
+        rig.host.dismissCard()
+        rig.host.picked(.failure(CocoaError(.fileReadUnknown)))
+        #expect(rig.host.card != nil, "a picker that fails is said too")
+    }
+
+    @Test("«Annulla» while reading: the file that arrives later opens nothing")
+    func importCancelled() async throws {
+        let rig = try await Self.opened()
+        rig.host.importLUT(try file("a.cube", cube, in: rig))
+        rig.host.dismissCard()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(rig.host.card == nil && rig.camera.preview.split == .off)
+    }
+
+    @Test("recording: a card closes and nothing new is made; choosing and comparing go on")
+    func whileRecording() async throws {
+        let rig = try await Self.opened()
+        rig.host.importLUT(try file("a.cube", cube, in: rig))
+        await Self.until("read") { if case .importing = rig.host.card { true } else { false } }
+        await rig.host.record()
+        #expect(rig.host.isRecording && rig.host.card == nil && rig.camera.preview.split == .off)
+        rig.host.panel = .lut
+        await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
+        rig.host.toggleCompare()
+        #expect(rig.host.isComparing)
+        rig.host.pickLUT()
+        #expect(!rig.host.isPickingLUT)
+        #expect(rig.host.message?.detail?.contains("Mentre registri") == true)
+        rig.host.importLUT(try file("b.cube", cube, in: rig))
+        #expect(rig.host.card == nil)
+        await rig.host.toggleRecording()
+        #expect(rig.host.panel == .lut, "a panel does not close by itself")
+    }
+
+    @Test("the card is there again after the app was away, with its picture")
+    func cardSurvivesTheBackground() async throws {
+        let rig = try await Self.opened()
+        rig.host.importLUT(try file("a.cube", cube, in: rig))
+        await Self.until("read") { if case .importing = rig.host.card { true } else { false } }
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(!rig.host.isOpen)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        guard case .importing = rig.host.card, case .candidate = rig.camera.preview.split else { throw TestFailure() }
+    }
+
+    @Test("delete: says the presets that lose it, and that the camera goes to «Nessuno»")
+    func deleting() async throws {
+        let rig = try await Self.opened()
+        let item = try await rig.controller.saveLUT(LUTRecipe().table(), named: "Il mio 1", origin: .created)
+        #expect(rig.host.deleteText(lut: item) == "I video già registrati non cambiano.")
+        _ = try await rig.controller.use { _ = try $0.create(named: "Interviste") }
+        #expect(
+            rig.host.deleteText(lut: item)
+                == "È usato nel preset «Interviste», che resterà senza LUT. I video già registrati non cambiano.")
+        _ = try await rig.controller.use { _ = try $0.create(named: "Ingressi") }
+        #expect(rig.host.deleteText(lut: item).hasPrefix("È usato nei preset «Interviste» e «Ingressi», che resteranno"))
+        await rig.host.delete(lut: item)
+        #expect(rig.settings.lutID == nil)
+        #expect(rig.host.message?.detail == "Era in uso: la camera passa a «Nessuno».")
+    }
+
+    @Test("rename, duplicate, export: done or refused, always said; on the pages as a message of the app")
+    func list() async throws {
+        let rig = try await Self.opened()
+        let item = try await rig.controller.saveLUT(LUTRecipe().table(), named: "Il mio 1", origin: .created)
+        rig.host.sheet = .settings
+        #expect(await rig.host.rename(lut: item, to: "Freddo") == "C'è già un LUT «Freddo». Scegli un altro nome.")
+        #expect(await rig.host.rename(lut: item, to: "Palazzetto") == nil)
+        #expect(rig.model.toast.current?.text == "LUT rinominato")
+        let renamed = try #require(rig.controller.luts.first { $0.id == item.id })
+        await rig.host.duplicate(lut: renamed)
+        #expect(rig.model.toast.current?.text == "Creato «Palazzetto 2»")
+        let file = try #require(await rig.host.export(lut: renamed))
+        #expect(file.lastPathComponent == "Palazzetto.cube")
+        rig.host.dropExport(file)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        await rig.host.delete(lut: renamed)
+        #expect(await rig.host.export(lut: renamed) == nil)
+        #expect(rig.model.toast.current?.kind == .refused)
+    }
+
+    @Test("a sample for every LUT, where there is no live picture")
+    func samples() async throws {
+        let rig = try await Self.opened()
+        await rig.host.sample(of: nil)
+        await rig.host.sample(of: BuiltInLUT.blackAndWhite.rawValue)
+        #expect(rig.host.samples.image(for: nil)?.width == LUTSamples.width)
+        #expect(rig.host.samples.image(for: BuiltInLUT.blackAndWhite.rawValue) != nil)
+    }
+
+    @Test("iOS gives a .cube a type, and the picker asks for that one")
+    func cubeType() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).cube")
+        try Data([1]).write(to: url)
+        let type = try #require(try url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+        #expect(UTType.cubeFiles.contains { type.conforms(to: $0) })
+        #expect(!UTType.cubeFiles.contains(.data))
+    }
+
+    @Test(
+        "the keyboard: the whole card over it when it fits, the field at least",
+        arguments: [
+            // Upright, 874 high, keyboard 336: 300 of card go up by 336.
+            (574.0, 300.0, 120.0, 336.0, 874.0, 336.0),
+            // Lying down, 402 high, keyboard 210: the field ends at 12 over it.
+            (61, 280, 190, 210, 402, 71),
+            // Already clear.
+            (20, 100, 60, 210, 402, 0),
+            (574, 300, 120, 0, 874, 0),
+        ])
+    func keyboard(top: Double, height: Double, field: Double, keyboard: Double, screen: Double, up: Double) {
+        #expect(KeyboardDodge.offset(top: top, height: height, field: field, keyboard: keyboard, screen: screen) == up)
+    }
+}
+
+struct TestFailure: Error {}

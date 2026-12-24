@@ -10,33 +10,42 @@ struct CameraSettingsScreen: View {
     /// The movies the open question is about.
     @State private var toFree: [UUID] = []
     @State private var isAskingToFree = false
+    @State private var page: CameraHost.CameraPage?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let controller = host.controller {
-                    if controller.capabilities.lenses.isEmpty {
-                        note("La fotocamera non è disponibile su questo dispositivo.")
-                    } else {
-                        format(controller)
-                        stabilization(controller)
-                    }
-                    gallery(controller)
-                } else if host.failure != nil {
-                    note("La fotocamera non si è accesa: apri la scheda Camera per riprovare.")
+        SettingsColumns {
+            if let controller = host.controller {
+                if controller.capabilities.lenses.isEmpty {
+                    note("La fotocamera non è disponibile su questo dispositivo.")
                 } else {
-                    ProgressView().tint(Palette.yellow).frame(maxWidth: .infinity).padding(40)
+                    format(controller)
+                }
+            } else if host.failure != nil {
+                note("La fotocamera non si è accesa: apri la scheda Camera per riprovare.")
+            } else {
+                ProgressView().tint(Palette.yellow).frame(maxWidth: .infinity).padding(40)
+            }
+        } right: {
+            if let controller = host.controller {
+                if !controller.capabilities.lenses.isEmpty { stabilization(controller) }
+                lut(controller)
+                gallery(controller)
+            }
+        }
+        .navigationTitle("Camera")
+        .accessibilityIdentifier("screen.cameraSettings")
+        .navigationDestination(item: $page) { page in
+            if let controller = host.controller {
+                switch page {
+                case .lut: LUTSettingsScreen(host: host, controller: controller)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Palette.background)
-        .navigationTitle("Camera")
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("screen.cameraSettings")
+        .onAppear {
+            guard let first = host.firstPage else { return }
+            host.firstPage = nil
+            page = first
+        }
         .task { await host.prepare() }
     }
 
@@ -119,6 +128,12 @@ struct CameraSettingsScreen: View {
         .disabled(host.isRecording)
     }
 
+    private func lut(_ controller: CameraController) -> some View {
+        Card {
+            SettingsLink(title: "LUT", value: controller.lutName(controller.book.current.lutID)) { page = .lut }
+        }
+    }
+
     private func gallery(_ controller: CameraController) -> some View {
         Card {
             SwitchRow(
@@ -163,12 +178,7 @@ struct CameraSettingsScreen: View {
         isAskingToFree = true
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(Palette.yellow)
-            .fixedSize(horizontal: false, vertical: true)
-    }
+    private func note(_ text: String) -> some View { SettingsNote(text: text) }
 }
 
 extension FormatCapability {

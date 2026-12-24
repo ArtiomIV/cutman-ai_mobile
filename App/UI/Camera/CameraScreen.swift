@@ -1,12 +1,16 @@
 import CutmanAppModel
 import CutmanCamera
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// «Camera», the first tab (T16.18, sketches O1-O22). It only draws
 /// `CameraHost`.
 struct CameraScreen: View {
     @Bindable var host: CameraHost
     let model: AppModel
+
+    /// Where a card wants the live picture (`PictureSlot`).
+    @State private var slot: CGRect?
 
     private var isLandscape: Bool { host.place.orientation.isLandscape }
 
@@ -24,9 +28,11 @@ struct CameraScreen: View {
                 if layout.isLandscape, host.access != .ready { BackButton(model: model, layout: layout) }
             }
         }
+        .coordinateSpace(name: PictureSlot.space)
         .ignoresSafeArea()
+        .fileImporter(isPresented: $host.isPickingLUT, allowedContentTypes: UTType.cubeFiles) { host.picked($0) }
         .background(ScreenReader { host.screen($0) })
-        .toolbar(isLandscape || host.isRecording || host.cut != nil ? .hidden : .visible, for: .tabBar)
+        .toolbar(isLandscape || host.isRecording || isCovered ? .hidden : .visible, for: .tabBar)
         .persistentSystemOverlays(host.isRecording ? .hidden : .automatic)
         .sheet(item: $host.sheet) { sheet in
             Group {
@@ -42,11 +48,20 @@ struct CameraScreen: View {
         .accessibilityIdentifier(AppTab.camera.screenIdentifier)
     }
 
+    /// A card in front: nothing of the camera answers behind it.
+    private var isCovered: Bool { host.cut != nil || host.card != nil }
+
     @ViewBuilder
     private func camera(_ layout: CameraLayout) -> some View {
         if let controller = host.controller, !controller.isUnavailable {
-            CameraPicture(host: host, controller: controller, size: layout.video.size)
-                .place(layout.video)
+            // One picture, live: a card that shows it takes it (over the card).
+            let place = host.card == nil ? nil : slot
+            CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), isInCard: place != nil)
+                .frame(width: (place ?? layout.video).width, height: (place ?? layout.video).height)
+                .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
+                .position(x: (place ?? layout.video).midX, y: (place ?? layout.video).midY)
+                .zIndex(place == nil ? 0 : 2)
+                .allowsHitTesting(place == nil)
             Group {
                 CameraTopBar(host: host, controller: controller, layout: layout)
                     .place(layout.topBar)
@@ -59,17 +74,20 @@ struct CameraScreen: View {
                 }
             }
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .accessibilityHidden(host.cut != nil)
+            .accessibilityHidden(isCovered)
         } else {
             Group {
                 CameraStartPanel(host: host)
                 if layout.isLandscape { BackButton(model: model, layout: layout) }
             }
-            .accessibilityHidden(host.cut != nil)
+            .accessibilityHidden(isCovered)
+        }
+        if let card = host.card, host.cut == nil {
+            CameraCardView(host: host, card: card, layout: layout, slot: $slot).zIndex(1)
         }
         // Also over a camera that did not come back: the video is safe.
         if let cut = host.cut {
-            CameraCutCard(host: host, cut: cut, layout: layout)
+            CameraCutCard(host: host, cut: cut, layout: layout).zIndex(3)
         }
     }
 }
@@ -87,6 +105,7 @@ private struct CameraPicture: View {
     let host: CameraHost
     let controller: CameraController
     let size: CGSize
+    let isInCard: Bool
     @State private var pinchStart = 1.0
 
     var body: some View {
@@ -95,7 +114,7 @@ private struct CameraPicture: View {
                 CameraPreview(engine: engine, rotation: host.rotation)
             }
             #if DEBUG
-                if host.driver is FixtureCamera { FixturePicture() }
+                if let camera = host.driver as? FixtureCamera { FixturePicture(camera: camera) }
             #endif
             if controller.state == .off {
                 ProgressView("Accendo la fotocamera…").tint(Palette.yellow).foregroundStyle(Palette.muted)
@@ -103,9 +122,32 @@ private struct CameraPicture: View {
             PreviewTouches(
                 tapped: { focus($0, locked: false) }, held: { focus($0, locked: true) },
                 pinchBegan: { pinchStart = controller.zoom }, pinched: { host.zoom(to: pinchStart * $0) })
-            if let mark = host.focusMark { focusSquare(mark) }
+            if let mark = host.focusMark, !isInCard { focusSquare(mark) }
+            if let comparison = controller.comparison { split(comparison) }
         }
+        .frame(width: size.width, height: size.height)
         .clipped()
+    }
+
+    /// The picture is already split by the camera, in the middle.
+    private func split(_ comparison: Comparison) -> some View {
+        ZStack {
+            Rectangle().fill(Palette.text).frame(width: 2)
+            if isInCard {
+                HStack {
+                    Text(comparison.left)
+                    Spacer()
+                    Text(comparison.right)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .shadow(color: .black, radius: 2)
+                .padding(10)
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func focus(_ point: CGPoint, locked: Bool) {
@@ -163,41 +205,121 @@ private struct CameraOverlay: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
                 }
+                if let comparison = controller.comparison, host.card == nil { labels(comparison) }
                 Spacer(minLength: 0)
             }
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
-                if host.isFormatOpen, !host.isRecording {
+                switch host.panel {
+                case .format where !host.isRecording:
                     CameraFormatPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
-                } else {
-                    lensRow
+                case .lut:
+                    LUTPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
+                default:
+                    if !layout.isLandscape { HStack { lenses; Spacer(minLength: 8); padlock }.padding(.horizontal, 12) }
+                }
+                // Upright there is room for both: the panel opens over the
+                // pills, and a second tap closes it.
+                if !layout.isLandscape {
+                    CameraPills(host: host, controller: controller)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                } else if host.panel == nil || (host.panel == .format && host.isRecording) {
+                    HStack(spacing: 8) {
+                        CameraPills(host: host, controller: controller)
+                        Spacer(minLength: 0)
+                        lenses
+                        Spacer(minLength: 0)
+                        padlock
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                 }
             }
         }
         .animation(.easeOut(duration: 0.15), value: host.notice)
     }
 
-    private var lensRow: some View {
-        ZStack {
-            LensRow(host: host, controller: controller)
-                .frame(maxWidth: .infinity, alignment: layout.isLandscape ? .center : .leading)
-            Button {
-                Task { await host.toggleFocusLock() }
-            } label: {
-                Image(systemName: controller.isFocusLocked ? "lock.fill" : "lock.open")
-                    .font(.body)
-                    .foregroundStyle(controller.isFocusLocked ? Palette.yellow : Palette.text)
-                    .frame(width: 44, height: 44)
-                    .background(Color.black.opacity(0.7), in: Circle())
-            }
-            .disabled(controller.state == .off)
-            .accessibilityLabel("Blocca fuoco ed esposizione")
-            .accessibilityValue(controller.isFocusLocked ? "Bloccati" : "Automatici")
-            .accessibilityIdentifier("camera.lock")
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    /// On the two sides of the line, in the middle of the video.
+    private func labels(_ comparison: Comparison) -> some View {
+        HStack(spacing: 24) {
+            Text(comparison.left).frame(maxWidth: .infinity, alignment: .trailing)
+            Text(comparison.right).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Palette.text)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .shadow(color: .black, radius: 2)
+        .padding(.top, 10)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("camera.comparison")
+    }
+
+    private var lenses: some View { LensRow(host: host, controller: controller) }
+
+    private var padlock: some View {
+        Button {
+            Task { await host.toggleFocusLock() }
+        } label: {
+            Image(systemName: controller.isFocusLocked ? "lock.fill" : "lock.open")
+                .font(.body)
+                .foregroundStyle(controller.isFocusLocked ? Palette.yellow : Palette.text)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.7), in: Circle())
+        }
+        .disabled(controller.state == .off)
+        .accessibilityLabel("Blocca fuoco ed esposizione")
+        .accessibilityValue(controller.isFocusLocked ? "Bloccati" : "Automatici")
+        .accessibilityIdentifier("camera.lock")
+    }
+}
+
+extension CGSize {
+    /// The same shape, as large as it takes to fill `room`.
+    fileprivate func filling(_ room: CGSize?) -> CGSize {
+        guard let room, width > 0, height > 0 else { return self }
+        let scale = max(room.width / width, room.height / height)
+        return CGSize(width: width * scale, height: height * scale)
+    }
+}
+
+/// What is chosen, and the way to change it (O1, O6): yellow when it is not
+/// how the phone would do.
+struct CameraPills: View {
+    let host: CameraHost
+    let controller: CameraController
+
+    var body: some View {
+        HStack(spacing: 8) {
+            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, name: "LUT", id: "camera.pill.lut")
+        }
+    }
+
+    private func pill(
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, name: String, id: String
+    ) -> some View {
+        let isOpen = host.panel == panel
+        return Button {
+            host.panel = isOpen ? nil : panel
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(isOn ? Palette.yellow : Palette.text)
+                .padding(.horizontal, 14)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Color.black.opacity(0.7), in: Capsule())
+                .overlay(Capsule().strokeBorder(isOpen ? Palette.yellow : .clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(controller.state == .off)
+        .accessibilityLabel(title)
+        .accessibilityHint(isOpen ? "Chiude i comandi" : "Apre i comandi")
+        .accessibilityIdentifier(id)
     }
 }
 

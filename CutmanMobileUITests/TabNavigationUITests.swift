@@ -232,6 +232,94 @@ final class TabNavigationUITests: XCTestCase {
         keepScreenshot(of: app, named: "impostazioni-camera")
     }
 
+    // MARK: - LUT, PRO, presets (T16.19-T16.26)
+
+    private func waitFor(_ format: String, _ element: XCUIElement, _ seconds: Double = 10) {
+        wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: element)], timeout: seconds)
+    }
+
+    /// The fixtures open a panel by themselves, a moment after the launch.
+    func testChooseALUTRecordAndStop() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        let pill = app.buttons["camera.pill.lut"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 60))
+        waitFor("isEnabled == true", pill, 20)
+        pill.tap()
+        let cold = app.buttons["LUT Freddo"]
+        XCTAssertTrue(cold.waitForExistence(timeout: 10))
+        cold.tap()
+        waitFor("label == 'LUT · Freddo'", pill)
+        XCTAssertTrue(cold.isSelected)
+        app.buttons["camera.lut.compare"].tap()
+        let labels = element(app, "camera.comparison")
+        XCTAssertTrue(labels.waitForExistence(timeout: 5))
+        XCTAssertTrue(labels.label.contains("Senza LUT"), labels.label)
+        let record = app.buttons["camera.record"]
+        XCTAssertTrue(record.isHittable, "a panel covers «Registra»")
+        record.tap()
+        waitFor("label == 'Ferma'", record)
+        // While recording the look still changes; nothing new is made.
+        app.buttons["LUT Caldo"].tap()
+        waitFor("label == 'LUT · Caldo'", pill)
+        app.buttons["Nessun LUT"].firstMatch.tap()
+        waitFor("label == 'LUT'", pill)
+        app.buttons["LUT Caldo"].tap()
+        keepScreenshot(of: app, named: "lut-registra")
+        record.tap()
+        let notice = element(app, "camera.notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 20))
+        XCTAssertTrue(notice.label.contains("Video salvato"), notice.label)
+        // A second tap on the pill closes.
+        pill.tap()
+        waitFor("exists == false", cold)
+    }
+
+    /// The name is typed over the keyboard: the field must be in sight.
+    func testImportedLUTWithANameThatIsTaken() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraImport", landscape: landscape)
+            let name = app.textFields["card.name"]
+            XCTAssertTrue(name.waitForExistence(timeout: 60))
+            name.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            waitFor("isHittable == true", name)
+            // Lying down the simulator gives the keyboard no place: hittable
+            // is the answer there.
+            let keys = app.keyboards.firstMatch.frame
+            if keys.minY > 0 { XCTAssertLessThanOrEqual(name.frame.maxY, keys.minY, "under the keyboard") }
+            keepScreenshot(of: app, named: landscape ? "importa-tastiera-orizzontale" : "importa-tastiera")
+            name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Caldo\n")
+            app.buttons["card.done"].tap()
+            let problem = element(app, "card.problem")
+            waitFor("label CONTAINS 'Caldo'", problem)
+            name.tap()
+            name.typeText(" 2\n")
+            app.buttons["card.done"].tap()
+            waitFor("label == 'LUT · Caldo 2'", app.buttons["camera.pill.lut"])
+            XCTAssertTrue(element(app, "camera.notice").label.contains("in uso"))
+        }
+    }
+
+    func testDeleteALUTAPresetUses() throws {
+        continueAfterFailure = false
+        let app = launch("settingsLUTDelete")
+        let reason = app.staticTexts["card.reason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 60))
+        XCTAssertTrue(reason.label.contains("«Preset 5»"), reason.label)
+        app.buttons["card.cancel"].tap()
+        waitFor("exists == false", reason)
+        app.buttons["more.Il mio 1"].tap()
+        app.buttons["Elimina"].tap()
+        XCTAssertTrue(reason.waitForExistence(timeout: 10))
+        app.buttons["card.done"].tap()
+        XCTAssertTrue(app.staticTexts["LUT «Il mio 1» eliminato"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["more.Il mio 1"].exists)
+        XCTAssertTrue(app.buttons["more.palazzetto_vecchio"].exists, "the damaged one can be deleted too")
+        keepScreenshot(of: app, named: "lut-eliminato")
+    }
+
     private func keepScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

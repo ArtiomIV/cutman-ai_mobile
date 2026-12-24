@@ -84,6 +84,13 @@ targets:
           NSAllowsLocalNetworking: true
         # T16.13: background refresh (Info.plist keys, no capability: the
         # Personal Team signs them). The background URLSession needs none.
+        # T16.24: iOS knows no type for a `.cube`; the file picker needs one.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.artiomivanov.cutmanai.cube
+            UTTypeDescription: LUT .cube
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [cube]
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:

@@ -53,6 +53,13 @@
         case cameraRefused
         case cameraSettings
         case cameraNoPhotos
+        // LUT, PRO, presets, aids (T16.19-T16.26).
+        case cameraLUT
+        case cameraCompare
+        case cameraImport
+        case cameraImportBad
+        case settingsLUT
+        case settingsLUTDelete
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))
@@ -103,7 +110,10 @@
             }
         }
 
-        var isCamera: Bool { rawValue.hasPrefix("camera") && self != .cameraDenied }
+        var isCamera: Bool {
+            (rawValue.hasPrefix("camera") && self != .cameraDenied) || rawValue.hasPrefix("settingsLUT")
+                || rawValue.hasPrefix("settingsPreset")
+        }
 
         private var pairingPhase: PairingPhase {
             switch self {
