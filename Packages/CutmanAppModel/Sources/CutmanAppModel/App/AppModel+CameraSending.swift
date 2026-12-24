@@ -5,6 +5,9 @@ import Foundation
 struct CameraTake: Codable, Sendable, Hashable {
     var since: Date
     var goesByItself: Bool
+    /// It has a Standard for the regia, sent by itself or picked by hand;
+    /// `nil` = written by an older version.
+    var isForRegia: Bool?
 
     /// The files of older takes are in the queue, or left out, since long.
     static let kept = 50
@@ -17,6 +20,10 @@ extension AppModel {
     /// A recording started now would be sent by itself.
     public var sendsCameraVideos: Bool { usesRegia && autoSend.session != nil }
 
+    /// A recording started now has a Standard for the regia, whether it is sent
+    /// by itself or not. A pairing that cannot be read is still one.
+    public var recordsForRegia: Bool { usesRegia && (record != nil || isRecordUnreadable) || sendsCameraVideos }
+
     /// The regia is there, and what is recorded reaches it only when the
     /// operator picks it from the gallery.
     public var sendsByHand: Bool { usesRegia && record != nil && !sendsCameraVideos }
@@ -24,11 +31,16 @@ extension AppModel {
     /// The one running, or the last one, is sent by itself.
     public var isLastTakeSent: Bool { usesRegia && deps.preferences.cameraTakes.last?.goesByItself == true }
 
+    /// The same for the one running, or the last one, as it was started.
+    public var isLastTakeForRegia: Bool {
+        deps.preferences.cameraTakes.last.map { $0.isForRegia ?? $0.goesByItself } ?? false
+    }
+
     /// The operator starts recording. Written down before the first file
     /// exists: the switch, a crash or a relaunch change nothing for it.
     public func cameraStarts(at now: Date) {
         endAutoSendIfOver()
-        let take = CameraTake(since: now, goesByItself: sendsCameraVideos)
+        let take = CameraTake(since: now, goesByItself: sendsCameraVideos, isForRegia: recordsForRegia)
         deps.preferences.cameraTakes = (deps.preferences.cameraTakes + [take]).suffix(CameraTake.kept)
     }
 

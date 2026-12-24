@@ -71,7 +71,7 @@ struct MeasuredRateTests {
             id: "T7", name: "Samsung T7", freeBytes: ExternalDrive.reserve + 2_000_000_000, isRecommended: true)
         let plan = TakePlan(
             format: .log, target: .drive(id: "T7", name: "Samsung T7"),
-            now: SaveConditions(usesRegia: false, hasLog: true, hasDrives: true), drives: [drive])
+            now: SaveConditions(regia: .notInUse, hasLog: true, hasDrives: true), drives: [drive])
         #expect(try #require(plan.driveSpace(of: drive, rates: rates)).minutesLeft() == 10)
     }
 }

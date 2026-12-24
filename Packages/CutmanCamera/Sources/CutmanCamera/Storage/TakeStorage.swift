@@ -104,8 +104,8 @@ public final class TakeStorage {
 
     // MARK: - Before a take
 
-    public func conditions(usesRegia: Bool, hasLog: Bool) -> SaveConditions {
-        SaveConditions(usesRegia: usesRegia, hasLog: hasLog, hasDrives: isSupported)
+    public func conditions(regia: RegiaUse, hasLog: Bool) -> SaveConditions {
+        SaveConditions(regia: regia, hasLog: hasLog, hasDrives: isSupported)
     }
 
     public func plan(_ format: SaveFormat, _ now: SaveConditions) -> TakePlan {

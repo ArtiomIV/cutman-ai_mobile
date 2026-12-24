@@ -125,17 +125,23 @@ extension CameraHost {
 
     /// The copies of a recording were tried.
     func copyNotice(leftOut: Bool, failed: [UUID]) -> CameraNotice? {
-        let isLogOnly = !failed.isEmpty && failed.allSatisfy { parts.store?.recording($0)?.kind.isForRegia == false }
-        // The regia gets the other file of the same recording.
-        if isLogOnly, !leftOut { return CameraWords.logNotCopied(hasPhotos: hasPhotos) }
+        let missing = failed.compactMap { parts.store?.recording($0)?.kind }
+        let standards = Set((parts.store?.forRegia ?? []).compactMap(\.kind.take))
+        // The other file of the same recording is where it must be.
+        if !missing.isEmpty, missing.allSatisfy({ !$0.isForRegia && $0.take.map(standards.contains) == true }) {
+            return CameraWords.logNotCopied(hasPhotos: hasPhotos)
+        }
         return copyNotice(leftOut: leftOut, failed: !failed.isEmpty)
     }
 }
 
 extension AppModel {
-    /// Whether the regia gets the take that runs, as decided when it started
-    /// (`cameraStarts`); without one, the next.
-    var sendsThisTake: Bool { isCameraRecording ? isLastTakeSent : sendsCameraVideos }
+    /// Of the take that runs, as decided when it started (`cameraStarts`);
+    /// without one, of the next.
+    var regiaUse: RegiaUse {
+        guard isCameraRecording ? isLastTakeForRegia : recordsForRegia else { return .notInUse }
+        return (isCameraRecording ? isLastTakeSent : sendsCameraVideos) ? .byItself : .byHand
+    }
 }
 
 extension CameraWords {

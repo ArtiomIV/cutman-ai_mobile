@@ -58,6 +58,8 @@ public struct TakePlan: Sendable, Equatable {
     ) {
         var format = wanted
         var target = target
+        // Not sent by itself, it is picked in the gallery.
+        let forRegia = now.regia == .notInUse ? nil : Main(galleryCopy: now.regia == .byHand)
         if SaveRules.refusal(format, now) != nil {
             format = format == .logProRes && now.hasLog ? .log : .standard
             notice = .formatChanged(from: wanted, to: format)
@@ -70,10 +72,11 @@ public struct TakePlan: Sendable, Equatable {
                 : drive == nil ? .missing : busy.contains(id) ? .busy : drive?.fitness == .full ? .full : nil
             if let drive, unready == nil {
                 second = Second(format: format, place: .drive(id: id, name: drive.name))
-                main = now.usesRegia ? Main(galleryCopy: false) : nil
-            } else if now.usesRegia {
-                main = Main(galleryCopy: false)
-                notice = .driveNotReady(unready ?? .missing, then: .regia)
+                main = forRegia
+            } else if forRegia != nil {
+                main = forRegia
+                notice = .driveNotReady(
+                    unready ?? .missing, then: now.regia == .byItself ? .regia : .gallery(.standard))
                 return
             } else {
                 // Never a take that goes nowhere.
@@ -95,7 +98,7 @@ public struct TakePlan: Sendable, Equatable {
                 main = Main(galleryCopy: target == .gallery)
             } else {
                 second = Second(format: format, place: .phone)
-                main = now.usesRegia ? Main(galleryCopy: false) : nil
+                main = forRegia
             }
         }
         if mode == .standardAfter, main != nil, second?.format.isLog == true {

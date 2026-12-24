@@ -168,7 +168,7 @@ struct ScopedFileTests {
         var appeared = 0
         storage.driveAppeared = { appeared += 1 }
         #expect(storage.drives.isEmpty)
-        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let now = storage.conditions(regia: .byItself, hasLog: true)
         #expect(storage.plan(.log, now).notice == .driveNotReady(.missing, then: .regia))
         try drives.plug()
         try await until { storage.drive != nil }
@@ -189,7 +189,7 @@ struct ScopedFileTests {
         try drives.plug()
         let storage = try storage(drives)
         try await until { storage.drive != nil }
-        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let now = storage.conditions(regia: .byItself, hasLog: true)
         await storage.measureIfNeeded(for: storage.plan(.log, now))
         #expect(drives.scoped.started == 0)
         let proRes = storage.plan(.logProRes, now)
@@ -207,9 +207,9 @@ struct ScopedFileTests {
         try drives.plug(free: ExternalDrive.reserve + 200_000_000 * 5)
         let storage = try storage(drives)
         try await until { storage.drive != nil }
-        let alone = storage.plan(.log, storage.conditions(usesRegia: false, hasLog: true))
+        let alone = storage.plan(.log, storage.conditions(regia: .notInUse, hasLog: true))
         #expect(storage.minutesLeft(alone, freeBytes: 500_000_000_000, rates: rates) == 5)
-        let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
+        let both = storage.plan(.log, storage.conditions(regia: .byItself, hasLog: true))
         #expect(storage.minutesLeft(both, freeBytes: 500_000_000_000, rates: rates) > 2000, "the regia's goes on")
         #expect(storage.minutesLeft(both, freeBytes: 0, rates: rates) == 0)
     }
@@ -222,7 +222,7 @@ struct ScopedFileTests {
         let store = try RecordingStore(root: folder.appendingPathComponent("store"))
         let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
         try await until { storage.drive != nil }
-        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let now = storage.conditions(regia: .byItself, hasLog: true)
         let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
         #expect(storage.takeNotice == nil)
         storage.began()
@@ -247,7 +247,7 @@ struct ScopedFileTests {
         let storage = try storage(drives)
         try await until { storage.drive != nil }
         let store = try RecordingStore(root: folder.appendingPathComponent("store"))
-        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let now = storage.conditions(regia: .byItself, hasLog: true)
         let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
         let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
         storage.began()
@@ -282,7 +282,7 @@ struct ScopedFileTests {
         let storage = try storage(FakeDrives())
         storage.target = .gallery
         let rates = FormatRates(nominal: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
-        let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
+        let both = storage.plan(.log, storage.conditions(regia: .byItself, hasLog: true))
         #expect(both.second?.place == .phone)
         // 10 minutes recorded: 1 GB of parts still to make, 2 GB of Log to copy.
         let free = SpaceBudget.reserve + 1_000_000_000 + 2_000_000_000 + 200_000_000 * 5

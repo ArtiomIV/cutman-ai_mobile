@@ -1,14 +1,24 @@
+/// What becomes of the Standard of a take. The files depend on whether the
+/// regia is in use, the sending on «Invio automatico».
+public enum RegiaUse: Sendable, Equatable {
+    /// No Standard is made for it.
+    case notInUse
+    /// It goes to the gallery, for the operator to pick it there.
+    case byHand
+    case byItself
+}
+
 /// What the choices of «Salva» and «Dove salvare» depend on.
 public struct SaveConditions: Sendable, Equatable {
-    /// The operator uses the regia (not: it is connected now).
-    public var usesRegia: Bool
+    /// Not: whether it is connected now.
+    public var regia: RegiaUse
     /// iOS gives Apple Log with this lens, resolution and rate.
     public var hasLog: Bool
     /// This iPhone writes to external drives.
     public var hasDrives: Bool
 
-    public init(usesRegia: Bool, hasLog: Bool, hasDrives: Bool) {
-        self.usesRegia = usesRegia
+    public init(regia: RegiaUse, hasLog: Bool, hasDrives: Bool) {
+        self.regia = regia
         self.hasLog = hasLog
         self.hasDrives = hasDrives
     }
@@ -32,10 +42,12 @@ public enum SaveRules {
         case .noCopy:
             if format != .standard {
                 "Solo quando il file salvato è lo stesso che va in regia."
-            } else if !now.usesRegia {
-                "Senza la regia il video non resterebbe da nessuna parte."
             } else {
-                nil
+                switch now.regia {
+                case .notInUse: "Senza la regia il video non resterebbe da nessuna parte."
+                case .byHand: "L'invio automatico è spento: il video per la regia va in galleria."
+                case .byItself: nil
+                }
             }
         }
     }

@@ -1270,10 +1270,12 @@ public final class AppModel {
         var already = 0
         var refused = 0
         var unreadable = 0
-        var originals = 0
+        /// Copies of a Log, with the regia's file of the same recording.
+        var logs: [NewTransfer?] = []
+        var picked: Set<String> = []
         for id in identifiers {
             if deps.videos.isOriginal(localIdentifier: id) {
-                originals += 1
+                logs.append(deps.videos.transfer(forLocalIdentifier: id, automatic: false))
                 continue
             }
             guard let new = deps.videos.transfer(forLocalIdentifier: id, automatic: false) else {
@@ -1282,6 +1284,7 @@ public final class AppModel {
             }
             var dismissed = deps.preferences.dismissedRecordings
             if dismissed.remove(new.recordingID) != nil { deps.preferences.dismissedRecordings = dismissed }
+            picked.insert(new.recordingID)
             let known = items.contains { $0.recordingID == new.recordingID }
             do {
                 let item = try await engine.enqueue(new)
@@ -1297,6 +1300,20 @@ public final class AppModel {
             }
         }
         await reloadItems()
+        var originals = 0
+        var haveStandard = 0
+        for log in logs {
+            if let standard = log?.recordingID {
+                guard items.contains(where: { $0.recordingID == standard }) else {
+                    haveStandard += 1
+                    continue
+                }
+                // Picked together, the Standard says it.
+                if !picked.contains(standard) { already += 1 }
+            } else {
+                originals += 1
+            }
+        }
         // With limited access the picker lists every video, but the app can
         // read only those the videomaker allowed: say so, not «unreadable».
         let outsideSelection = unreadable > 0 && deps.videos.access() == .limited
@@ -1308,6 +1325,7 @@ public final class AppModel {
         toast.show(
             Self.pickSummary(
                 added: added, already: already, refused: refused, unreadable: unreadable, originals: originals,
+                haveStandard: haveStandard,
                 waitsFor: !usesRegia ? "quando accendi «Usa la regia»" : record == nil ? "dopo il collegamento" : nil,
                 outsideSelection: outsideSelection),
             added > 0 || already > 0 ? .done : .refused)
@@ -1315,7 +1333,8 @@ public final class AppModel {
 
     /// The toast after picking: `2 video in coda · 1 non si può leggere`.
     static func pickSummary(
-        added: Int, already: Int, refused: Int, unreadable: Int, originals: Int = 0, waitsFor: String?, outsideSelection: Bool = false
+        added: Int, already: Int, refused: Int, unreadable: Int, originals: Int = 0, haveStandard: Int = 0,
+        waitsFor: String?, outsideSelection: Bool = false
     ) -> String {
         var parts: [String] = []
         if added > 0 {
@@ -1328,6 +1347,11 @@ public final class AppModel {
         }
         if originals > 0 {
             parts.append(originals == 1 ? "1 è in Log: non va in regia" : "\(originals) sono in Log: non vanno in regia")
+        }
+        if haveStandard > 0 {
+            parts.append(
+                haveStandard == 1
+                    ? "1 è in Log: scegli il suo video Standard" : "\(haveStandard) sono in Log: scegli i loro video Standard")
         }
         if unreadable > 0 && outsideSelection {
             parts.append(

@@ -321,7 +321,7 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            mustCopyToGallery: { [model] in !model.sendsThisTake }, drives: parts.drives)
+            regia: { [model] in model.regiaUse }, drives: parts.drives)
     }
 
     private func readPermissions() {

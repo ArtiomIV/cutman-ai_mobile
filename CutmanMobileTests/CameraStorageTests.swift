@@ -1,5 +1,7 @@
 import CutmanAppModel
 import CutmanCamera
+import CutmanLibrary
+import CutmanTransfer
 import Foundation
 import Testing
 
@@ -90,59 +92,80 @@ struct CameraStorageTests {
     /// One row of the table: what the operator chose, the files there must be
     /// («where: format»), and what is said before recording.
     struct Row: Sendable, CustomTestStringConvertible {
-        var isSending: Bool
+        var regia: RegiaUse
         var format: SaveFormat
         var place: Place
         var files: Set<String>
         var said: String?
-        var testDescription: String { "\(isSending ? "on" : "off"), \(format.name), \(place.rawValue)" }
+        var testDescription: String { "\(regia), \(format.name), \(place.rawValue)" }
 
-        init(_ isSending: Bool, _ format: SaveFormat, _ place: Place, _ files: Set<String>, _ said: String? = nil) {
-            (self.isSending, self.format, self.place, self.files, self.said) = (isSending, format, place, files, said)
+        init(_ regia: RegiaUse, _ format: SaveFormat, _ place: Place, _ files: Set<String>, _ said: String? = nil) {
+            (self.regia, self.format, self.place, self.files, self.said) = (regia, format, place, files, said)
         }
     }
 
     nonisolated static let table: [Row] = [
-        // «Invio automatico» on: the regia always gets the Standard.
-        Row(true, .standard, .gallery, ["regia: Standard", "gallery: Standard"]),
-        Row(true, .log, .gallery, ["regia: Standard", "gallery: Log"]),
-        Row(true, .logProRes, .gallery, ["regia: Standard", "gallery: Log"], "Log ProRes non disponibile"),
-        Row(true, .standard, .regiaOnly, ["regia: Standard"]),
-        Row(true, .log, .regiaOnly, ["regia: Standard", "gallery: Log"], "Il video resta in galleria"),
-        Row(true, .logProRes, .regiaOnly, ["regia: Standard", "gallery: Log"], "Log ProRes non disponibile"),
-        Row(true, .standard, .drive, ["regia: Standard", "drive: Standard"]),
-        Row(true, .log, .drive, ["regia: Standard", "drive: Log"]),
-        Row(true, .logProRes, .drive, ["regia: Standard", "drive: Log ProRes"]),
-        Row(true, .standard, .driveMissing, ["regia: Standard"], "SSD non collegato"),
-        Row(true, .log, .driveMissing, ["regia: Standard"], "SSD non collegato"),
-        Row(true, .logProRes, .driveMissing, ["regia: Standard"], "SSD non collegato"),
-        // Off: the operator's file only, and never nowhere.
-        Row(false, .standard, .gallery, ["gallery: Standard"]),
-        Row(false, .log, .gallery, ["gallery: Log"]),
-        Row(false, .logProRes, .gallery, ["gallery: Log"], "Log ProRes non disponibile"),
-        Row(false, .standard, .regiaOnly, ["gallery: Standard"]),
-        Row(false, .log, .regiaOnly, ["gallery: Log"], "Il video resta in galleria"),
-        Row(false, .logProRes, .regiaOnly, ["gallery: Log"], "Log ProRes non disponibile"),
-        Row(false, .standard, .drive, ["drive: Standard"]),
-        Row(false, .log, .drive, ["drive: Log"]),
-        Row(false, .logProRes, .drive, ["drive: Log ProRes"]),
-        Row(false, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
-        Row(false, .log, .driveMissing, ["gallery: Log"], "SSD non collegato"),
-        Row(false, .logProRes, .driveMissing, ["gallery: Log"], "SSD non collegato"),
+        // «Invio automatico» on.
+        Row(.byItself, .standard, .gallery, ["regia: Standard", "gallery: Standard"]),
+        Row(.byItself, .log, .gallery, ["regia: Standard", "gallery: Log"]),
+        Row(.byItself, .logProRes, .gallery, ["regia: Standard", "gallery: Log"], "Log ProRes non disponibile"),
+        Row(.byItself, .standard, .regiaOnly, ["regia: Standard"]),
+        Row(.byItself, .log, .regiaOnly, ["regia: Standard", "gallery: Log"], "Il video resta in galleria"),
+        Row(.byItself, .logProRes, .regiaOnly, ["regia: Standard", "gallery: Log"], "Log ProRes non disponibile"),
+        Row(.byItself, .standard, .drive, ["regia: Standard", "drive: Standard"]),
+        Row(.byItself, .log, .drive, ["regia: Standard", "drive: Log"]),
+        Row(.byItself, .logProRes, .drive, ["regia: Standard", "drive: Log ProRes"]),
+        Row(.byItself, .standard, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        Row(.byItself, .log, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        Row(.byItself, .logProRes, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        // Off: the same files, and the Standard waits in the gallery.
+        Row(.byHand, .standard, .gallery, ["gallery: Standard"]),
+        Row(.byHand, .log, .gallery, ["gallery: Standard", "gallery: Log"]),
+        Row(.byHand, .logProRes, .gallery, ["gallery: Standard", "gallery: Log"], "Log ProRes non disponibile"),
+        Row(.byHand, .standard, .regiaOnly, ["gallery: Standard"]),
+        Row(.byHand, .log, .regiaOnly, ["gallery: Standard", "gallery: Log"], "Il video resta in galleria"),
+        Row(.byHand, .logProRes, .regiaOnly, ["gallery: Standard", "gallery: Log"], "Log ProRes non disponibile"),
+        Row(.byHand, .standard, .drive, ["gallery: Standard", "drive: Standard"]),
+        Row(.byHand, .log, .drive, ["gallery: Standard", "drive: Log"]),
+        Row(.byHand, .logProRes, .drive, ["gallery: Standard", "drive: Log ProRes"]),
+        Row(.byHand, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        Row(.byHand, .log, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        Row(.byHand, .logProRes, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        // The regia not in use: the operator's file only, and never nowhere.
+        Row(.notInUse, .standard, .gallery, ["gallery: Standard"]),
+        Row(.notInUse, .log, .gallery, ["gallery: Log"]),
+        Row(.notInUse, .logProRes, .gallery, ["gallery: Log"], "Log ProRes non disponibile"),
+        Row(.notInUse, .standard, .regiaOnly, ["gallery: Standard"]),
+        Row(.notInUse, .log, .regiaOnly, ["gallery: Log"], "Il video resta in galleria"),
+        Row(.notInUse, .logProRes, .regiaOnly, ["gallery: Log"], "Log ProRes non disponibile"),
+        Row(.notInUse, .standard, .drive, ["drive: Standard"]),
+        Row(.notInUse, .log, .drive, ["drive: Log"]),
+        Row(.notInUse, .logProRes, .drive, ["drive: Log ProRes"]),
+        Row(.notInUse, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        Row(.notInUse, .log, .driveMissing, ["gallery: Log"], "SSD non collegato"),
+        Row(.notInUse, .logProRes, .driveMissing, ["gallery: Log"], "SSD non collegato"),
     ]
 
     private final class Gallery: @unchecked Sendable {
         // @unchecked: every `var` is touched only under `lock`.
         private let lock = NSLock()
-        private var asked: [UUID] = []
-        private var works = true
-        var copies: [UUID] { lock.withLock { asked } }
-        var canCopy: Bool { get { lock.withLock { works } } set { lock.withLock { works = newValue } } }
-        func copy(_ id: UUID) -> Bool {
-            lock.withLock {
-                asked.append(id)
-                return works
+        private var saved: Set<UUID> = []
+        private var refuses = false
+        var copies: Set<UUID> { lock.withLock { saved } }
+        var refusesLogs: Bool { get { lock.withLock { refuses } } set { lock.withLock { refuses = newValue } } }
+
+        func archive(_ store: RecordingStore) -> CameraArchive {
+            var archive = CameraArchive(store: store)
+            archive.addToGallery = { url, name, _, _ in
+                try self.lock.withLock {
+                    if self.refuses, name.contains("LOG") { throw CocoaError(.fileWriteUnknown) }
+                    let id = url.deletingPathExtension().lastPathComponent
+                    self.saved.insert(try #require(UUID(uuidString: id)))
+                    return "G-" + id
+                }
             }
+            archive.isInGallery = { _ in true }
+            return archive
         }
     }
 
@@ -171,18 +194,20 @@ struct CameraStorageTests {
 
     /// The camera open, with these choices.
     private func opened(
-        sending: Bool, _ format: SaveFormat, _ target: SaveTarget, hasDrive: Bool = true, messageSeconds: Double = 0.3
+        _ regia: RegiaUse, _ format: SaveFormat, _ target: SaveTarget, hasDrive: Bool = true, messageSeconds: Double = 0.3
     ) async throws -> Rig {
         let store = try RecordingStore(
             root: FileManager.default.temporaryDirectory.appendingPathComponent("storage-\(UUID().uuidString)"))
-        let model = (sending ? Fixture.cameraReady : .cameraNotSending).makeModel(camera: CameraArchive(store: store))
         let gallery = Gallery()
+        let archive = gallery.archive(store)
+        let model = (regia == .byHand ? Fixture.cameraNotSending : .cameraReady).makeModel(camera: archive)
+        if regia == .notInUse { await model.setUsesRegia(false) }
         let drive = try FolderDrive(isHere: hasDrive)
         let host = CameraHost(
             model: model,
             parts: CameraParts(
                 makeDriver: { FixtureCamera(hasLog: true, now: { Date() }) }, store: store, drives: drive,
-                saveCopy: { gallery.copy($0) },
+                saveCopy: { await archive.saveCopy($0) },
                 permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
                 memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
                 battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds))
@@ -204,14 +229,14 @@ struct CameraStorageTests {
     @Test("which files, where", arguments: table)
     func files(of row: Row) async throws {
         let rig = try await opened(
-            sending: row.isSending, row.format, row.place.target, hasDrive: row.place != .driveMissing)
+            row.regia, row.format, row.place.target, hasDrive: row.place != .driveMissing)
         #expect(rig.host.beforeTakeNotice?.title == row.said)
         // The simulator has no ProRes encoder: for these two rows the plan,
         // `LogTakeTests.proResOnTheDrive` writes the files.
         guard !row.files.contains("drive: Log ProRes") else {
             let plan = try rig.controller.nextPlan
             #expect(plan.second == .init(format: .logProRes, place: .drive(id: "T7", name: "Samsung T7")))
-            #expect(plan.main == (row.isSending ? .init(galleryCopy: false) : nil))
+            #expect(plan.main == (row.regia == .notInUse ? nil : .init(galleryCopy: row.regia == .byHand)))
             return
         }
         await rig.host.record()
@@ -222,11 +247,16 @@ struct CameraStorageTests {
         #expect(rig.drive.movies == row.files.count { $0.hasPrefix("drive") })
         #expect(rig.store.everything.allSatisfy { $0.state == .finished })
         #expect(CameraArchive(store: rig.store).toSend().allSatisfy { !$0.originalName.contains("LOG") })
+        // Once the gallery has it, the app keeps only what waits to be sent.
+        let queued = Set(rig.model.items.map(\.recordingID))
+        for item in rig.store.everything where item.kind.drive == nil {
+            #expect(rig.store.hasMovie(item.id) == queued.contains(item.recordingID), "\(item.originalName)")
+        }
     }
 
-    @Test("«Invio automatico» flipped during a take: its files are those of the start; the next take follows the switch")
+    @Test("flipped during a take: its files are those of the start; the next take follows the switches")
     func flippedMeanwhile() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(.byItself, .log, FolderDrive.target)
         await rig.host.record()
         await rig.model.setAutoSend(false)
         await rig.host.toggleRecording()
@@ -235,25 +265,42 @@ struct CameraStorageTests {
         await rig.model.setAutoSend(true)
         await rig.host.toggleRecording()
         await rig.host.copied()
-        #expect(rig.files().sorted() == ["drive: Log", "drive: Log", "regia: Standard"])
+        #expect(rig.files().sorted() == ["drive: Log", "drive: Log", "gallery: Standard", "regia: Standard"])
+        // The regia is turned off: its Standard is there already.
+        await rig.host.record()
+        await rig.model.setUsesRegia(false)
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.files().count { $0 == "gallery: Standard" } == 2 && rig.files().count { $0 == "drive: Log" } == 3)
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.files().count { $0.hasSuffix("Standard") } == 3 && rig.files().count { $0 == "drive: Log" } == 4)
     }
 
     @Test("flipped between the tap and the first file: what `cameraStarts` wrote down holds")
     func flippedAtTheTap() async {
         let model = Fixture.cameraReady.makeModel()
+        #expect(model.regiaUse == .byItself)
         model.isCameraRecording = true
         model.cameraStarts(at: Date())
         await model.setAutoSend(false)
-        #expect(model.sendsThisTake && !model.sendsCameraVideos)
+        #expect(model.regiaUse == .byItself)
         model.isCameraRecording = false
-        #expect(!model.sendsThisTake)
+        #expect(model.regiaUse == .byHand)
+        model.isCameraRecording = true
+        model.cameraStarts(at: Date())
+        await model.setUsesRegia(false)
+        #expect(model.regiaUse == .byHand)
+        model.isCameraRecording = false
+        #expect(model.regiaUse == .notInUse)
     }
 
     // MARK: - On the screen
 
     @Test("the only file waits for the drive: said, and nothing looks like a recording")
     func opening() async throws {
-        let rig = try await opened(sending: false, .log, FolderDrive.target)
+        let rig = try await opened(.notInUse, .log, FolderDrive.target)
         rig.drive.hang(at: .opening)
         let tap = Task { await rig.host.record() }
         try await until("said") { rig.host.notice?.title == "Sto aprendo l'SSD" }
@@ -268,7 +315,7 @@ struct CameraStorageTests {
 
     @Test("the drive does not open: the reason, not «Il file non si è aperto»")
     func doesNotOpen() async throws {
-        let rig = try await opened(sending: false, .log, FolderDrive.target)
+        let rig = try await opened(.notInUse, .log, FolderDrive.target)
         rig.drive.isBroken = true
         await rig.host.record()
         #expect(rig.host.notice?.title == "L'SSD non si apre")
@@ -280,7 +327,7 @@ struct CameraStorageTests {
 
     @Test("the drive still writes after the stop: «non staccarlo» until it is over, then «lo puoi staccare»")
     func stillWriting() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(.byItself, .log, FolderDrive.target)
         await rig.host.record()
         rig.drive.hang(at: .closing)
         await rig.host.toggleRecording()
@@ -296,7 +343,7 @@ struct CameraStorageTests {
 
     @Test("pulled out while recording, with a clean screen: the controls come back and say it")
     func pulled() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(.byItself, .log, FolderDrive.target)
         await rig.host.record()
         rig.host.hideControls()
         #expect(rig.host.isClean)
@@ -307,10 +354,12 @@ struct CameraStorageTests {
         #expect(rig.files().contains("regia: Standard"))
     }
 
-    @Test("the Log was not copied: only in the app, never «parte lo stesso per la regia»; tried again")
-    func logNotCopied() async throws {
-        let rig = try await opened(sending: true, .log, .gallery, messageSeconds: 60)
-        rig.gallery.canCopy = false
+    @Test(
+        "the Log was not copied: only that is in the app alone, and nothing is said of the other file",
+        arguments: [RegiaUse.byItself, .byHand])
+    func logNotCopied(_ regia: RegiaUse) async throws {
+        let rig = try await opened(regia, .log, .gallery, messageSeconds: 60)
+        rig.gallery.refusesLogs = true
         await rig.host.record()
         await rig.host.toggleRecording()
         await rig.host.copied()
@@ -339,27 +388,38 @@ struct CameraStorageTests {
 
     // MARK: - Never queued
 
-    @Test("the gallery copy of a Log picked by hand: refused; with the Standard of the same take, that one")
+    @Test("the gallery copy of a Log picked by hand: never the Log; its Standard is to be picked, and that works")
     func pickedLog() throws {
         let store = try RecordingStore(
             root: FileManager.default.temporaryDirectory.appendingPathComponent("storage-\(UUID().uuidString)"))
-        let archive = CameraArchive(store: store)
+        var archive = CameraArchive(store: store)
+        archive.isInGallery = { _ in true }
         let videos = PhotoVideoSource(camera: archive)
         func add(_ kind: RecordingKind, copy: String? = nil) throws -> StoredRecording {
             let item = try store.begin(at: Date(), galleryCopy: copy != nil, kind: kind)
             try Data([1]).write(to: store.movieURL(item.id))
             try store.finish(item.id)
-            if let copy { try store.setGallery(item.id, .started(localIdentifier: copy)) }
+            if let copy { try store.setGallery(item.id, .saved(localIdentifier: copy)) }
             return item
         }
+        func picked(_ id: String) -> String? { videos.transfer(forLocalIdentifier: id, automatic: false)?.recordingID }
         _ = try add(RecordingKind(format: .log, isForRegia: false, take: UUID()), copy: "alone")
-        #expect(videos.transfer(forLocalIdentifier: "alone", automatic: false) == nil)
-        #expect(videos.isOriginal(localIdentifier: "alone") && archive.toSend().isEmpty)
+        #expect(picked("alone") == nil && videos.isOriginal(localIdentifier: "alone") && archive.toSend().isEmpty)
+
         let take = UUID()
         _ = try add(RecordingKind(format: .log, isForRegia: false, take: take), copy: "log")
-        let standard = try add(RecordingKind(take: take))
-        #expect(videos.transfer(forLocalIdentifier: "log", automatic: false)?.recordingID == standard.recordingID)
-        #expect(!videos.isOriginal(localIdentifier: "log") && !videos.isOriginal(localIdentifier: "stranger"))
+        let standard = try add(RecordingKind(take: take), copy: "standard")
+        #expect(picked("log") == standard.recordingID && videos.isOriginal(localIdentifier: "log"))
+        #expect(picked("standard") == standard.recordingID && !videos.isOriginal(localIdentifier: "standard"))
+        archive.removed(recordingID: standard.recordingID, deletingVideo: false)
+        #expect(!store.hasMovie(standard.id) && archive.chunkSource(assetID: standard.assetID) is PhotoChunkSource)
+
+        // Its Standard is not in the gallery: picking the Log is the only way.
+        let sent = UUID()
+        _ = try add(RecordingKind(format: .log, isForRegia: false, take: sent), copy: "log2")
+        let inTheApp = try add(RecordingKind(take: sent))
+        #expect(picked("log2") == inTheApp.recordingID && !videos.isOriginal(localIdentifier: "log2"))
+        #expect(!videos.isOriginal(localIdentifier: "stranger"))
     }
 
     @Test("a copy of a Log that was cut is finished at the next launch, like any other")

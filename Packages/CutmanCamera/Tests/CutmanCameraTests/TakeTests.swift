@@ -50,7 +50,7 @@ private struct Stage {
         mode: TakePlan.Mode = .together
     ) throws -> TakeRecorder {
         let plan = TakePlan(
-            format: format, target: target, now: SaveConditions(usesRegia: usesRegia, hasLog: true, hasDrives: true),
+            format: format, target: target, now: SaveConditions(regia: usesRegia ? .byItself : .notInUse, hasLog: true, hasDrives: true),
             drives: drives.drives, mode: mode)
         let rates = FormatRates(nominal: 30_000_000, resolution: .hd1080, fps: Self.fps)
         let told = told

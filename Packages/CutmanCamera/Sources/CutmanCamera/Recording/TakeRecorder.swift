@@ -68,9 +68,11 @@ public final class TakeRecorder: @unchecked Sendable {
 
     /// When there is only the second file, the take starts once it is open.
     /// - Returns: false = there is no file to record on.
-    public func opened() async -> Bool {
+    public func opened() async -> Bool { await opened(within: SecondFile.patience) }
+
+    func opened(within seconds: Double) async -> Bool {
         guard main == nil, let second else { return true }
-        return await second.opened()
+        return await second.opened(within: seconds)
     }
 
     /// - Parameters:

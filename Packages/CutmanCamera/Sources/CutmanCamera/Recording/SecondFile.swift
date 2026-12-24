@@ -314,7 +314,7 @@ public final class SecondFile: @unchecked Sendable {
 
     /// Returns when the first file is open.
     /// - Returns: false = it could not be, not in time, or cancelled.
-    func opened() async -> Bool { await opening.get(within: Self.patience) == true }
+    func opened(within seconds: Double = patience) async -> Bool { await opening.get(within: seconds) == true }
 
     /// Closes the files, if it did not stop before.
     /// - Returns: `nil` = not in time. `ended` says when it is.

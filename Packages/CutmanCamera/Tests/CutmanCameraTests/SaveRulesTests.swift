@@ -4,8 +4,9 @@ import Testing
 @testable import CutmanCamera
 
 struct SaveRulesTests {
-    private let all = SaveConditions(usesRegia: true, hasLog: true, hasDrives: true)
-    private let alone = SaveConditions(usesRegia: false, hasLog: true, hasDrives: true)
+    private let all = SaveConditions(regia: .byItself, hasLog: true, hasDrives: true)
+    private let byHand = SaveConditions(regia: .byHand, hasLog: true, hasDrives: true)
+    private let alone = SaveConditions(regia: .notInUse, hasLog: true, hasDrives: true)
     private let drive = ExternalDrive(id: "T7", name: "Samsung T7", freeBytes: 900_000_000_000, isRecommended: true)
     private let onDrive = SaveTarget.drive(id: "T7", name: "Samsung T7")
 
@@ -23,8 +24,9 @@ struct SaveRulesTests {
             #expect((SaveRules.refusal(.noCopy, for: format, all) == nil) == (format == .standard))
             #expect((SaveRules.refusal(.gallery, for: format, all) == nil) == (format != .logProRes))
             #expect(SaveRules.refusal(.noCopy, for: format, alone) != nil, "it would be nowhere")
+            #expect(SaveRules.refusal(.noCopy, for: format, byHand) != nil, "he picks it in the gallery")
         }
-        let old = SaveConditions(usesRegia: true, hasLog: false, hasDrives: false)
+        let old = SaveConditions(regia: .byItself, hasLog: false, hasDrives: false)
         #expect(SaveFormat.allCases.filter { SaveRules.refusal($0, old) == nil } == [.standard])
         #expect(SaveRules.refusal(onDrive, for: .standard, old) != nil)
     }
@@ -57,6 +59,24 @@ struct SaveRulesTests {
         #expect(plan(.standard, .gallery, alone).main == .init(galleryCopy: true))
     }
 
+    /// «Invio automatico» off changes no file: only where the Standard waits.
+    @Test func theSwitchDoesNotChangeTheFiles() {
+        for format in SaveFormat.allCases {
+            for target in [SaveTarget.gallery, .noCopy, onDrive] {
+                for drives in [[], [drive]] {
+                    let (on, off) = (
+                        plan(format, target, all, drives: drives), plan(format, target, byHand, drives: drives)
+                    )
+                    #expect(off.main == .init(galleryCopy: true) && on.main != nil && off.second == on.second)
+                }
+            }
+        }
+        #expect(plan(.log, onDrive, byHand).notice == .driveNotReady(.missing, then: .gallery(.standard)))
+        #expect(
+            plan(.log, onDrive, byHand).notice?.detail == "Se registri adesso, il video va in galleria, in Standard.")
+        #expect(plan(.log, .noCopy, byHand).notice == .keptInGallery)
+    }
+
     /// P5, and the same for a full or forbidden one.
     @Test func theDriveIsNotThere() throws {
         var full = drive
@@ -84,7 +104,7 @@ struct SaveRulesTests {
     /// A preset may ask for what is not possible now: something is recorded
     /// all the same, and it is said.
     @Test func whatAPresetAsksAndCannotHave() {
-        let noLog = SaveConditions(usesRegia: true, hasLog: false, hasDrives: true)
+        let noLog = SaveConditions(regia: .byItself, hasLog: false, hasDrives: true)
         #expect(plan(.log, .gallery, noLog).main == .init(galleryCopy: true))
         #expect(plan(.log, .gallery, noLog).notice == .formatChanged(from: .log, to: .standard))
         let proRes = plan(.logProRes, .gallery, all)
@@ -95,11 +115,11 @@ struct SaveRulesTests {
         #expect(plan(.standard, .noCopy, alone).main == .init(galleryCopy: true))
         for format in SaveFormat.allCases {
             for target in [SaveTarget.gallery, .noCopy, onDrive] {
-                for now in [all, alone, noLog] {
+                for now in [all, byHand, alone, noLog] {
                     for drives in [[], [drive]] {
                         let take = plan(format, target, now, drives: drives)
                         #expect(take.main != nil || take.second != nil)
-                        #expect(!now.usesRegia || take.main != nil)
+                        #expect(now.regia == .notInUse || take.main != nil)
                         #expect(take.second?.format != .logProRes || take.second?.isOnDrive == true)
                     }
                 }
@@ -124,6 +144,7 @@ struct SaveRulesTests {
         }
         #expect(phone(plan(.log, .gallery, all)) == [500, 500])
         #expect(phone(plan(.log, onDrive, all, drives: [drive])) == [200, 200])
+        #expect(phone(plan(.log, .gallery, byHand)) == [500, 700], "the Standard has a copy in the gallery too")
         #expect(phone(plan(.log, onDrive, alone, drives: [drive])) == [0, 0])
         #expect(phone(plan(.log, onDrive, all, drives: [drive], mode: .standardAfter)) == [0, 400])
         #expect(plan(.log, onDrive, alone, drives: [drive]).phoneSpace(freeBytes: 1, rates: rates).level() == .enough)

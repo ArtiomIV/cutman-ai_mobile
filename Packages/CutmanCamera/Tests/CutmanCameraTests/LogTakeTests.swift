@@ -47,7 +47,7 @@ struct LogTakeTests {
         try drives.plug()
         var environment = outside.environment
         environment.drives = drives
-        environment.mustCopyToGallery = { !regia }
+        environment.regia = { regia ? .byItself : .notInUse }
         let camera = CameraController(driver: driver, store: store, environment: environment)
         await camera.open(camera: true, microphone: true)
         #expect(await camera.change { $0.saveFormat = format })
@@ -170,6 +170,8 @@ struct LogTakeTests {
     @Test func theClockWaitsForTheDrive() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let camera = try await opened(try RecordingStore(root: root), regia: false)
+        // On a loaded Mac the usual ones can pass before `release`.
+        driver.patience = 60
         drives.hang()
         let recording = Task { await camera.record(rotation: 0) }
         try await until { camera.storage.takeNotice != nil }
@@ -261,7 +263,7 @@ struct LogTakeTests {
         let log = SIMD3<Float>(0.55, 0.45, 0.4)
         let store = try RecordingStore(root: root)
         let plan = TakePlan(
-            format: .log, target: .gallery, now: SaveConditions(usesRegia: true, hasLog: true, hasDrives: false),
+            format: .log, target: .gallery, now: SaveConditions(regia: .byItself, hasLog: true, hasDrives: false),
             drives: [], mode: .standardAfter)
         let take = Take(
             plan: plan, store: store, drives: drives, settings: CameraSettings(),

@@ -4,6 +4,8 @@ import Foundation
 /// The way of `TakePlan.Mode.standardAfter`: the Standard for the regia is made
 /// from the Log file after the stop. One at a time, oldest first. Nothing is
 /// for the queue until it is whole; what was cut is made again from the start.
+/// The app does not use it: the measures on the phone (T16.28.A) decide whether
+/// it is hooked or deleted.
 public actor StandardMaker {
     /// From a frame in Apple Log to the Rec.709 one of the file.
     public typealias Conversion = (CVPixelBuffer) throws -> CVPixelBuffer
