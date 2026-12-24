@@ -130,6 +130,8 @@ struct RecipeControllerTests {
         #expect(shown.count < 10, "the ones in between are not made")
         // Let go of while one is being made: it does not come back.
         camera.preview(recipe(5), from: nil)
+        while camera.wantedRecipe != nil { await Task.yield() }
+        #expect(camera.cooking != nil)
         camera.preview(nil)
         try await Task.sleep(for: .milliseconds(300))
         #expect(camera.comparison == nil && driver.previews.last?.split == .off)
