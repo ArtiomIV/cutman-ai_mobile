@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A slider of the camera: its value in words, one step at a time for
 /// VoiceOver, and who is told when the finger touches and leaves it.
@@ -17,23 +18,15 @@ struct ValueSlider: View {
     @State private var held: Double?
 
     var body: some View {
-        Slider(
-            value: Binding(
-                get: { min(max(held ?? value, range.lowerBound), range.upperBound) },
-                set: { new in
-                    held = new
-                    moved(new)
-                }),
-            in: range
-        ) { isTouched in
-            if isTouched {
-                touched()
-            } else {
-                held = nil
-                left()
-            }
+        TouchSlider(value: min(max(held ?? value, range.lowerBound), range.upperBound), range: range) {
+            touched()
+        } moved: { new in
+            held = new
+            moved(new)
+        } left: {
+            held = nil
+            left()
         }
-        .tint(Palette.yellow)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
@@ -41,6 +34,63 @@ struct ValueSlider: View {
         .accessibilityAdjustableAction { direction in
             let next = value + (direction == .increment ? step : -step)
             moved(min(max(next, range.lowerBound), range.upperBound))
+        }
+    }
+}
+
+/// The slider of UIKit: that of SwiftUI says «touched» once more when the
+/// finger has just left it, and the picture would stay in two halves.
+private struct TouchSlider: UIViewRepresentable {
+    let value: Double
+    let range: ClosedRange<Double>
+    let touched: () -> Void
+    let moved: (Double) -> Void
+    let left: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider()
+        slider.minimumTrackTintColor = UIColor(Palette.yellow)
+        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let target = context.coordinator
+        slider.addTarget(target, action: #selector(Coordinator.began), for: .touchDown)
+        slider.addTarget(target, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        slider.addTarget(target, action: #selector(Coordinator.ended), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        return slider
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        context.coordinator.slider = self
+        slider.minimumValue = Float(range.lowerBound)
+        slider.maximumValue = Float(range.upperBound)
+        slider.isEnabled = context.environment.isEnabled
+        // Under the finger it is where the finger is.
+        if !slider.isTracking { slider.value = Float(value) }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var slider: TouchSlider
+        private var isTouched = false
+
+        init(_ slider: TouchSlider) { self.slider = slider }
+
+        @objc func began() {
+            isTouched = true
+            slider.touched()
+        }
+
+        @objc func changed(_ sender: UISlider) {
+            // The last one may come after the finger left: no more «held».
+            guard isTouched else { return }
+            slider.moved(Double(sender.value))
+        }
+
+        @objc func ended() {
+            isTouched = false
+            slider.left()
         }
     }
 }

@@ -19,6 +19,7 @@ struct CameraSettingsScreen: View {
                     note("La fotocamera non è disponibile su questo dispositivo.")
                 } else {
                     format(controller)
+                    light(controller)
                 }
             } else if host.failure != nil {
                 note("La fotocamera non si è accesa: apri la scheda Camera per riprovare.")
@@ -41,12 +42,18 @@ struct CameraSettingsScreen: View {
                 }
             }
         }
+        .onAppear { host.watchValues(true, for: "settings") }
+        .onDisappear { host.watchValues(false, for: "settings") }
         .onAppear {
             guard let first = host.firstPage else { return }
             host.firstPage = nil
             page = first
         }
-        .task { await host.prepare() }
+        .task {
+            await host.prepare()
+            // It may be made only now.
+            host.controller?.watchValues(!host.valueViewers.isEmpty)
+        }
     }
 
     private func format(_ controller: CameraController) -> some View {
@@ -58,6 +65,31 @@ struct CameraSettingsScreen: View {
             if let lower = CameraWords.lowerRate(controller) { note(lower) }
         }
         .disabled(host.isRecording)
+    }
+
+    /// The ISO of the PRO panel, and the lights of the hall.
+    private func light(_ controller: CameraController) -> some View {
+        Card {
+            row("ISO", nil) {
+                Segments(
+                    choices: [
+                        .init(value: false, title: "Auto", spoken: "ISO automatico"),
+                        .init(value: true, title: "Fisso", spoken: "ISO fisso"),
+                    ], selected: controller.isFixed(.iso)
+                ) { on in Task { await host.setFixed(.iso, on) } }
+            }
+            // Always there: what is below does not move.
+            ManualSlider(host: host, controller: controller, control: .iso)
+            let line = host.line(for: .iso)
+            if line.isWarning { note(line.text) }
+            Divider().overlay(Palette.border)
+            SwitchRow(
+                title: "Antisfarfallio 50 Hz", detail: "Solo tempi 1/50 e 1/100.",
+                isOn: Binding(
+                    get: { controller.book.current.antiflicker },
+                    set: { on in Task { await host.change { $0.antiflicker = on } } }))
+            if case .tooFast? = host.limits?.antiflicker, let text = host.limits?.antiflicker.text { note(text) }
+        }
     }
 
     private func row(_ title: String, _ detail: String?, @ViewBuilder _ control: () -> some View) -> some View {

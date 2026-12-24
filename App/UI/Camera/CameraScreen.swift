@@ -162,13 +162,18 @@ private struct CameraPicture: View {
         let x = min(max(point.x, side / 2), size.width - side / 2)
         let y = min(max(point.y, side / 2), size.height - side / 2)
         return ZStack {
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(Palette.yellow, lineWidth: 2)
-                .frame(width: side, height: side)
-                .position(x: x, y: y)
-                .accessibilityHidden(true)
+            Group {
+                if mark.isLightOnly {
+                    Image(systemName: "sun.max").font(.system(size: 34, weight: .medium)).foregroundStyle(Palette.yellow)
+                } else {
+                    RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.yellow, lineWidth: 2)
+                }
+            }
+            .frame(width: side, height: side)
+            .position(x: x, y: y)
+            .accessibilityHidden(true)
             if controller.isFocusLocked {
-                Text("Fuoco ed esposizione bloccati")
+                Text(mark.isLightOnly ? "Esposizione bloccata" : "Fuoco ed esposizione bloccati")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.yellow)
                     .padding(.horizontal, 14)
@@ -215,6 +220,8 @@ private struct CameraOverlay: View {
                     CameraFormatPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 case .lut:
                     LUTPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
+                case .pro:
+                    ProPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 default:
                     if !layout.isLandscape { HStack { lenses; Spacer(minLength: 8); padlock }.padding(.horizontal, 12) }
                 }
@@ -271,7 +278,7 @@ private struct CameraOverlay: View {
                 .background(Color.black.opacity(0.7), in: Circle())
         }
         .disabled(controller.state == .off)
-        .accessibilityLabel("Blocca fuoco ed esposizione")
+        .accessibilityLabel(controller.isFixed(.focus) ? "Blocca l'esposizione" : "Blocca fuoco ed esposizione")
         .accessibilityValue(controller.isFocusLocked ? "Bloccati" : "Automatici")
         .accessibilityIdentifier("camera.lock")
     }
@@ -294,12 +301,14 @@ struct CameraPills: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, name: "LUT", id: "camera.pill.lut")
+            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut")
+            pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
+                .fixedSize()
         }
     }
 
     private func pill(
-        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, name: String, id: String
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String
     ) -> some View {
         let isOpen = host.panel == panel
         return Button {

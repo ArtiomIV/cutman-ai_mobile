@@ -58,6 +58,8 @@
         case cameraCompare
         case cameraImport
         case cameraImportBad
+        case cameraPRO
+        case cameraPROFrozen
         case settingsLUT
         case settingsLUTDelete
 

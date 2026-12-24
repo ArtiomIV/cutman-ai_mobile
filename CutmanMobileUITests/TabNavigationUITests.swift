@@ -320,6 +320,39 @@ final class TabNavigationUITests: XCTestCase {
         keepScreenshot(of: app, named: "lut-eliminato")
     }
 
+    /// The ISO of the panel and that of the settings are one.
+    func testTheISOIsTheSameEverywhere() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        let pill = app.buttons["camera.pill.pro"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 60))
+        waitFor("isEnabled == true", pill, 20)
+        pill.tap()
+        let iso = app.buttons["camera.pro.iso"]
+        XCTAssertTrue(iso.waitForExistence(timeout: 10))
+        XCTAssertEqual(iso.value as? String, "Auto")
+        // The finger on the slider: fixed at once.
+        let slider = element(app, "camera.slider.iso")
+        let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).press(forDuration: 0.2, thenDragTo: end)
+        waitFor("value != 'Auto'", iso)
+        let fixed = try XCTUnwrap(iso.value as? String)
+        XCTAssertGreaterThan(Int(fixed) ?? 0, 640, fixed)
+        keepScreenshot(of: app, named: "pro-iso")
+        // Whole again when the finger leaves.
+        waitFor("exists == false", element(app, "camera.comparison"))
+        app.buttons["camera.settings"].tap()
+        XCTAssertTrue(element(app, "screen.cameraSettings").waitForExistence(timeout: 10))
+        let same = element(app, "camera.slider.iso")
+        XCTAssertTrue(same.waitForExistence(timeout: 10))
+        XCTAssertEqual(same.value as? String, fixed)
+        app.buttons["ISO automatico"].tap()
+        waitFor("value BEGINSWITH 'Automatico'", same)
+        app.buttons["Fatto"].tap()
+        pill.tap()
+        waitFor("value == 'Auto'", iso)
+    }
+
     private func keepScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

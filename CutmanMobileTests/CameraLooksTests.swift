@@ -234,6 +234,94 @@ struct CameraLooksTests {
         #expect(!UTType.cubeFiles.contains(.data))
     }
 
+    // MARK: - PRO
+
+    @Test("a slider: the picture of before is kept first, the last value counts, then it is whole again")
+    func frozen() async throws {
+        let rig = try await Self.opened()
+        rig.host.panel = .pro
+        rig.host.touch(.iso)
+        for iso in stride(from: Float(700), through: 1600, by: 100) { rig.host.slide("iso") { $0.iso = .fixed(iso) } }
+        await rig.host.slid()
+        #expect(rig.settings.iso == .fixed(1600))
+        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.controller.comparison?.left == "Prima · ISO 640", "\(String(describing: rig.controller.comparison))")
+        #expect(rig.controller.comparison?.right == "Adesso · ISO 1600")
+        #expect(rig.camera.look.before.gain == 1 && rig.camera.look.light.gain > 1.5, "kept before the first change")
+        rig.host.slide("iso") { $0.iso = .fixed(800) }
+        rig.host.letGo()
+        await rig.host.touching?.value
+        #expect(rig.settings.iso == .fixed(800) && rig.camera.preview.split == .off)
+        rig.host.touch(.shutter)
+        await rig.host.touching?.value
+        #expect(rig.camera.preview.split == .frozen)
+        rig.host.panel = nil
+        #expect(rig.camera.preview.split == .off, "a panel that closes under the finger")
+    }
+
+    @Test("«Auto» and fixed, from the value of now; while recording too")
+    func fixing() async throws {
+        let rig = try await Self.opened()
+        #expect(!rig.host.isAnythingFixed)
+        await rig.host.setFixed(.shutter, true)
+        #expect(rig.settings.shutter == .fixed(0.01) && rig.host.isAnythingFixed)
+        await rig.host.record()
+        await rig.host.setFixed(.whiteBalance, true)
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 5000)))
+        await rig.host.setFixed(.whiteBalance, false)
+        await rig.host.setFixed(.shutter, false)
+        #expect(!rig.host.isAnythingFixed)
+        await rig.host.toggleRecording()
+    }
+
+    @Test("the settings with the camera closed: the ISO can be fixed, and is the one of the panel")
+    func isoFromTheSettings() async throws {
+        let rig = try await Self.opened()
+        rig.model.selectedTab = .settings
+        await Self.until("closed") { !rig.host.isOpen }
+        #expect(rig.host.limits != nil)
+        await rig.host.setFixed(.iso, true)
+        #expect(rig.settings.iso.value.map { abs($0 - 640) < 40 } == true, "\(rig.settings.iso)")
+        rig.host.slide("iso") { $0.iso = .fixed(1250) }
+        await rig.host.slid()
+        rig.model.selectedTab = .camera
+        await Self.until("open") { rig.controller.state == .ready }
+        #expect(rig.controller.text(.iso) == "1250")
+    }
+
+    @Test("a control without values stays on «Auto», and says so")
+    func notReady() async throws {
+        let rig = try await Self.opened()
+        rig.model.selectedTab = .settings
+        await Self.until("closed") { !rig.host.isOpen && rig.controller.state == .off }
+        await rig.host.setFixed(.focus, true)
+        if rig.settings.focus == .auto { #expect(rig.model.toast.current?.text.hasPrefix("Resta su Auto") == true) }
+    }
+
+    @Test("under the slider: what is not as chosen, then the lights, then what it is for")
+    func lines() async throws {
+        let rig = try await Self.opened()
+        #expect(rig.host.line(for: .iso).text == "Più alto = più luce ma più grana.")
+        #expect(rig.host.line(for: .shutter).text == "Antisfarfallio: solo tempi 1/50 e 1/100.")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        #expect(rig.host.line(for: .iso).isWarning && rig.host.line(for: .iso).text.contains("lampeggiare"))
+        await rig.host.change { $0.shutter = .fixed(1 / 500) }
+        let shutter = rig.host.line(for: .shutter)
+        #expect(shutter.isWarning && shutter.text.contains("Hai scelto 1/500, qui si usa 1/100"), "\(shutter.text)")
+        await rig.host.change { $0.antiflicker = false }
+        #expect(rig.host.line(for: .shutter).text.hasPrefix("Più breve"))
+    }
+
+    @Test("a tap with the focus fixed is of the light only")
+    func lightOnly() async throws {
+        let rig = try await Self.opened()
+        await rig.host.focus(at: SIMD2(0.5, 0.5), locked: false)
+        #expect(rig.host.focusMark?.isLightOnly == false)
+        await rig.host.setFixed(.focus, true)
+        await rig.host.focus(at: SIMD2(0.5, 0.5), locked: false)
+        #expect(rig.host.focusMark?.isLightOnly == true)
+    }
+
     @Test(
         "the keyboard: the whole card over it when it fits, the field at least",
         arguments: [

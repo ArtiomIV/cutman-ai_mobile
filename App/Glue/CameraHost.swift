@@ -38,7 +38,7 @@ final class CameraHost {
 
     /// Over the picture, one at a time.
     enum Panel: Equatable {
-        case format, lut
+        case format, lut, pro
     }
 
     /// In front of the whole camera. Never while recording.
@@ -53,6 +53,8 @@ final class CameraHost {
     /// Where the focus was set, on the sensor.
     struct FocusMark: Equatable {
         var point: SIMD2<Double>
+        /// The focus is fixed in the PRO panel: the tap moves the light only.
+        var isLightOnly = false
         var id = UUID()
     }
 
@@ -84,6 +86,10 @@ final class CameraHost {
         get { panel == .format }
         set { panel = newValue ? .format : nil }
     }
+    /// The one open in the PRO panel.
+    var control = ManualControl.iso
+    /// The first touch and the letting go of a slider, in order.
+    @ObservationIgnored var touching: Task<Void, Never>?
     /// See `CameraHost+LUT.swift`.
     var card: Card?
     /// A page of the settings to open at once (fixtures).
@@ -99,8 +105,10 @@ final class CameraHost {
     @ObservationIgnored private(set) var library: LUTLibrary?
     /// Who is showing thumbnails now.
     @ObservationIgnored var thumbnailViewers: Set<String> = []
+    /// Who is showing the values of the sensor now.
+    @ObservationIgnored var valueViewers: Set<String> = []
     @ObservationIgnored private var slides: [(slider: String, edit: (inout CameraSettings) -> Void)] = []
-    @ObservationIgnored private var sliding: Task<Void, Never>?
+    @ObservationIgnored private(set) var sliding: Task<Void, Never>?
     /// The LUTs on a sample picture, when there is no live one.
     let samples = LUTSamples()
     @ObservationIgnored private let space: FreeSpace
@@ -489,7 +497,11 @@ final class CameraHost {
         slides.removeAll { $0.slider == slider }
         slides.append((slider, edit))
         guard sliding == nil else { return }
+        // The picture of before is kept before anything changes. Taken now:
+        // waiting for a letting go that waits for this would never end.
+        let touch = touching
         sliding = Task {
+            await touch?.value
             while !slides.isEmpty {
                 let next = slides.removeFirst()
                 await change(next.edit)
@@ -522,10 +534,12 @@ final class CameraHost {
 
     private func followPanel(from old: Panel?) {
         if old == .lut { controller?.compareLUT(false) }
+        if old == .pro { controller?.endAdjusting() }
+        watchValues(panel == .pro, for: "panel")
     }
 
     func focus(at point: SIMD2<Double>, locked: Bool) async {
-        let mark = FocusMark(point: point)
+        let mark = FocusMark(point: point, isLightOnly: controller?.isFixed(.focus) ?? false)
         focusMark = mark
         wasFocusLocked = locked
         await controller?.focus(at: point, locked: locked)

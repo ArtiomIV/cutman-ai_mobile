@@ -289,6 +289,15 @@
                 await host.choose(lut: BuiltInLUT.warm.rawValue)
                 host.panel = .lut
                 if self == .cameraCompare { host.toggleCompare() }
+            case .cameraPRO, .cameraPROFrozen:
+                await host.change { $0.shutter = .fixed(1 / 100) }
+                host.panel = .pro
+                if self == .cameraPROFrozen {
+                    host.touch(.iso)
+                    host.slide("iso") { $0.iso = .fixed(1600) }
+                } else {
+                    host.control = .whiteBalance
+                }
             case .cameraImport, .cameraImportBad:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
