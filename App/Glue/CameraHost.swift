@@ -159,6 +159,8 @@ final class CameraHost {
     func screen(_ place: ScreenPlace) {
         guard place != self.place else { return }
         self.place = place
+        // The same turn as the picture: it decides where «left» is.
+        controller?.setPreviewRotation(rotation)
     }
 
     /// The scanner has a camera session of its own: never both.
@@ -209,7 +211,9 @@ final class CameraHost {
             return
         }
         let make = parts.makeDriver
-        guard let driver = try? await Task.detached(operation: { try await make() }).value else {
+        let makeLibrary = parts.makeLibrary
+        let made = try? await Task.detached { (try await make(), makeLibrary()) }.value
+        guard let (driver, library) = made else {
             failure = .noEngine
             return
         }
@@ -219,7 +223,9 @@ final class CameraHost {
         guard controller == nil else { return }
         failure = nil
         self.driver = driver
-        controller = CameraController(driver: driver, store: store, environment: environment())
+        let controller = CameraController(driver: driver, store: store, environment: environment(library))
+        controller.setPreviewRotation(rotation)
+        self.controller = controller
         freeBytes = space.bytes
         track()
     }
@@ -228,14 +234,14 @@ final class CameraHost {
     /// Saved choices this version cannot read, kept instead of overwritten.
     nonisolated private static let asideKey = "camera.memory.unreadable"
 
-    private func environment() -> CameraEnvironment {
+    private func environment(_ library: LUTLibrary?) -> CameraEnvironment {
         let memory = parts.memory
         let space = space
         return CameraEnvironment(
             load: { memory.data(forKey: Self.memoryKey) }, save: { memory.set($0, forKey: Self.memoryKey) },
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
-            keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now)
+            keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library)
     }
 
     private func readPermissions() {

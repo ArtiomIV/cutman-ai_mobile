@@ -58,7 +58,9 @@ struct CameraHostTests {
         let store: RecordingStore
     }
 
-    private func rig(_ outside: Outside = Outside(), memory: any KeyValueStore = InMemoryKeyValueStore()) throws -> Rig {
+    private func rig(
+        _ outside: Outside = Outside(), memory: any KeyValueStore = InMemoryKeyValueStore(), library: LUTLibrary? = nil
+    ) throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)")
@@ -66,7 +68,7 @@ struct CameraHostTests {
         let host = CameraHost(
             model: model,
             parts: CameraParts(
-                makeDriver: { camera }, store: store, saveCopy: { await outside.copy($0) },
+                makeDriver: { camera }, makeLibrary: { library }, store: store, saveCopy: { await outside.copy($0) },
                 permissions: CameraPermissions(answer: { outside[$0] }, ask: { outside.ask($0) }), memory: memory,
                 freeSpace: { 200_000_000_000 }, battery: { outside.battery }, messageSeconds: 60))
         return Rig(host: host, model: model, camera: camera, outside: outside, store: store)
@@ -234,6 +236,23 @@ struct CameraHostTests {
         await settled.value
         await rig.host.copied()
         #expect(rig.outside.copies.count == 1)
+    }
+
+    @Test("the engine is told how the screen is turned, and the controller gets the LUT library")
+    func previewAndLibrary() async throws {
+        let library = try LUTLibrary(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("lut-\(UUID().uuidString)"))
+        let rig = try rig(library: library)
+        rig.host.screen(ScreenPlace(orientation: .landscapeLeft))
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.camera.preview.rotation == 180, "turned before the camera was there")
+        rig.host.screen(ScreenPlace(orientation: .landscapeRight))
+        #expect(rig.camera.preview.rotation == 0)
+        let controller = try #require(rig.host.controller)
+        let table = try #require(BuiltInLUT.allCases.first?.table)
+        let saved = try await controller.saveLUT(table, named: "Palazzetto", origin: .imported)
+        #expect(library.all.contains { $0.id == saved.id })
     }
 
     @Test("the model knows when the camera records")

@@ -11,13 +11,16 @@
     /// A camera for the simulator, which has none: the lenses of an iPhone
     /// with three of them, and real (black) files.
     final class FixtureCamera: CaptureDriving, @unchecked Sendable {
-        // @unchecked: `running` and `mode` are touched only under `lock`.
+        // @unchecked: `running`, `mode` and `setup` are touched only under `lock`.
         let events: AsyncStream<CaptureEvent>
         let capabilities: CameraCapabilities
         private let send: AsyncStream<CaptureEvent>.Continuation
         private let lock = NSLock()
         private var running: (recorder: SegmentedRecorder, since: Date)?
         private var mode = StabilizationMode.off
+        private var setup = PreviewSetup()
+        /// The last one asked.
+        var preview: PreviewSetup { lock.withLock { setup } }
         private let now: @Sendable () -> Date
 
         init(now: @escaping @Sendable () -> Date) {
@@ -91,6 +94,7 @@
             return made
         }
 
+        func setPreview(_ setup: PreviewSetup) { lock.withLock { self.setup = setup } }
         func setZoom(_ factor: Double) async -> Double { min(max(1, factor), 10) }
         func focus(at point: SIMD2<Double>?, locked: Bool) async {}
         func activeStabilization() async -> StabilizationMode { lock.withLock { mode } }

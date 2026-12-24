@@ -101,6 +101,9 @@ final class FreeSpace: @unchecked Sendable {
 struct CameraParts {
     /// Off the main thread: it reads every lens and compiles the shader.
     var makeDriver: @Sendable () async throws -> any CaptureDriving
+    /// The imported and created LUTs; `nil` = only the app's own. Off the main
+    /// thread: it reads the folder.
+    var makeLibrary: @Sendable () -> LUTLibrary? = { nil }
     var store: RecordingStore?
     var saveCopy: @Sendable (UUID) async -> Bool
     var permissions: CameraPermissions
@@ -114,8 +117,19 @@ struct CameraParts {
     static func live() -> CameraParts {
         let archive = CameraArchive.live
         return CameraParts(
-            makeDriver: { try CaptureEngine.make() }, store: archive?.store,
+            makeDriver: { try CaptureEngine.make() }, makeLibrary: { LUTLibrary.live() }, store: archive?.store,
             saveCopy: { id in await archive?.saveCopy(id) ?? false }, permissions: .live, memory: UserDefaultsStore(),
             freeSpace: FreeSpace.live, battery: BatteryReading.live)
+    }
+}
+
+extension LUTLibrary {
+    /// `Application Support/LUT`; `nil` when it cannot be made (disk full).
+    static func live() -> LUTLibrary? {
+        guard
+            let support = try? FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        else { return nil }
+        return try? LUTLibrary(root: support.appendingPathComponent("LUT", isDirectory: true))
     }
 }
