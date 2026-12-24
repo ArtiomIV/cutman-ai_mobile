@@ -42,10 +42,12 @@ public struct TakePlan: Sendable, Equatable {
     /// Why this is not what the settings say; to show before recording.
     public private(set) var notice: StorageNotice?
 
-    /// - Parameter drives: those connected now.
+    /// - Parameters:
+    ///   - drives: those connected now.
+    ///   - busy: the ids of those that do not answer.
     public init(
         format wanted: SaveFormat, target: SaveTarget, now: SaveConditions, drives: [ExternalDrive] = [],
-        access: DriveAccess = .granted, mode: Mode = TakePlan.defaultMode
+        busy: Set<String> = [], access: DriveAccess = .granted, mode: Mode = TakePlan.defaultMode
     ) {
         var format = wanted
         var target = target
@@ -56,7 +58,9 @@ public struct TakePlan: Sendable, Equatable {
         if case .drive(let id, _) = target {
             let drive = drives.first { $0.id == id }
             let unready: StorageNotice.Unready? =
-                access != .granted ? .notAllowed : drive == nil ? .missing : drive?.fitness == .full ? .full : nil
+                access != .granted
+                ? .notAllowed
+                : drive == nil ? .missing : busy.contains(id) ? .busy : drive?.fitness == .full ? .full : nil
             if let drive, unready == nil {
                 second = Second(format: format, place: .drive(id: id, name: drive.name))
                 main = now.usesRegia ? Main(galleryCopy: false) : nil
@@ -120,8 +124,13 @@ public struct FormatRates: Sendable, Equatable {
 }
 
 extension TakePlan {
+    /// A drive holds the start: there is no other file.
+    var waitsForDrive: Bool { main == nil && second?.isOnDrive == true }
+
     /// The phone's space, all the files of the take counted.
-    public func phoneSpace(freeBytes: Int64, rates: FormatRates) -> SpaceBudget {
+    /// - Parameter stopped: the second file has: it asks only for the copy of
+    ///   what it wrote.
+    public func phoneSpace(freeBytes: Int64, rates: FormatRates, stopped: SecondFile.Stop? = nil) -> SpaceBudget {
         var budget = SpaceBudget(freeBytes: freeBytes, writtenPerMinute: 0, neededLaterPerMinute: 0)
         func add(_ rate: Int64, copies: Int64) {
             budget.writtenPerMinute += rate
@@ -129,7 +138,13 @@ extension TakePlan {
         }
         // Its parts to send, and the gallery's.
         if let main { add(rates.standard, copies: main.galleryCopy ? 2 : 1) }
-        if let second, !second.isOnDrive { add(rates[second.format], copies: 1) }
+        if let second, !second.isOnDrive {
+            if let stopped {
+                budget.freeBytes -= Int64(Double(rates[second.format]) * stopped.seconds / 60)
+            } else {
+                add(rates[second.format], copies: 1)
+            }
+        }
         // The Standard itself and its parts to send.
         if makesStandardAfter { budget.neededLaterPerMinute += rates.standard * 2 }
         return budget

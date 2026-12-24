@@ -150,10 +150,11 @@ public final class CameraController {
     public private(set) var isSessionInterrupted = false
     /// Set at every end of a recording, cleared by `record()`.
     public private(set) var lastClosed: ClosedRecording?
-    /// `record()` could not open the file or the encoder; cleared by the next one.
+    /// `record()` could not open the file or the encoder; cleared by the next
+    /// one. `storage.takeNotice` says when it was the drive.
     public private(set) var startFailed = false
 
-    /// Why the last `change` or `use` answered false; cleared by the next one
+    /// Why the last `change`, `use` or `select` answered false; cleared by the next one
     /// and by `fix`.
     public internal(set) var refusal: ChangeRefusal?
 
@@ -206,12 +207,14 @@ public final class CameraController {
     @ObservationIgnored private var configured: Configured?
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// The files of the take that runs.
-    @ObservationIgnored private var running: TakePlan?
+    @ObservationIgnored private var running: Take?
     /// The file being opened (`false` = it could not be), then the files being
     /// closed, then their way to the queue and the gallery.
     @ObservationIgnored private var starting: Task<Bool, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
     @ObservationIgnored private var handover: Task<Void, Never>?
+    /// The second file of an earlier take, late to close.
+    @ObservationIgnored private var late: Later<Bool>?
     /// `open` and `close`, one after the other.
     @ObservationIgnored private var life: Task<Void, Never>?
     /// The length of a file that could not be closed; `nil` = not playable.
@@ -319,6 +322,9 @@ public final class CameraController {
             self.activeStabilization = nil
         }
         await handover?.value
+        // iOS lets the app work until this returns: a drive that writes gets
+        // some of that time, one that hangs not all of it.
+        if await late?.get(within: SecondFile.patience) == true { await handover?.value }
     }
 
     private func inOrder(_ work: @escaping @MainActor () async -> Void) async {
@@ -356,21 +362,32 @@ public final class CameraController {
         capabilities.frameRates(lens: lensID, resolution: book.current.resolution, lutLimit: lutLimit)
     }
 
-    /// While recording: only the lenses that have this rate.
+    /// While recording: only the lenses that have this rate, in Log for a Log.
     public func canSelect(lens id: String) -> Bool {
-        guard state == .recording, let active else { return capabilities.lens(id) != nil }
+        guard state.isRunning, let active else { return capabilities.lens(id) != nil }
         return capabilities.canSwitch(to: id, whileRecordingAt: active.fps, resolution: active.resolution)
+            && refusal(forLens: id) == nil
+    }
+
+    /// Why a lens that has this rate cannot be used now; `nil` = it can.
+    public func refusal(forLens id: String) -> ChangeRefusal? {
+        guard state.isRunning, let active, running?.plan.second?.format.isLog == true,
+            capabilities.lens(id)?.hasLog(fps: active.fps, at: active.resolution) != true
+        else { return nil }
+        return .lensWithoutLog(fps: active.fps)
     }
 
     /// - Returns: whether the lens is in use now.
     @discardableResult
     public func select(lens id: String) async -> Bool {
+        refusal = refusal(forLens: id)
         guard canSelect(lens: id) else { return false }
         let before = lensID
         lensID = id
         guard await reconfigure() else {
             lensID = before
             _ = await reconfigure()
+            refusal = .cameraFailed
             return false
         }
         remember()
@@ -411,7 +428,7 @@ public final class CameraController {
     /// Whether these settings can be put in use now; `nil` = yes. To say it
     /// before the tap.
     public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
-        guard state == .recording || state.isClosing else { return nil }
+        guard state.isWriting else { return nil }
         let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat]
         let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
             .filter(fixed.contains)
@@ -492,30 +509,33 @@ public final class CameraController {
         wasRecordingCut = false
         lastClosed = nil
         startFailed = false
-        recordingSince = environment.now()
         let start = Task { await self.startFile(rotation: rotation, restart: isResuming) }
         starting = start
-        guard await start.value == false, state == .recording else { return }
-        recordingSince = nil
-        apply(.startFailed)
+        let isWriting = await start.value
+        // Otherwise it was ended meanwhile: `closeFiles` does the rest.
+        guard state == .opening else { return }
+        if isWriting { recordingSince = environment.now() }
+        apply(isWriting ? .started : .startFailed)
     }
 
     private var canRecord: Bool { (state == .ready || state.isInterrupted) && !isSessionInterrupted }
 
     private func startFile(rotation: Int, restart: Bool) async -> Bool {
-        let store = store
         // No effect on a session that runs.
         if restart || isSessionDown { await startSession() }
+        let take = await storage.take(
+            book.current.saveFormat, conditions, settings: book.current, rates: rates, store: store,
+            date: environment.now)
+        running = take
         do {
-            let take = await storage.take(
-                nextPlan, settings: book.current, rates: rates, store: store, now: environment.now)
-            running = take.plan
             try await driver.startRecording(rotation: rotation, take: take)
+            storage.began()
             return true
         } catch {
             // Written down before the file was opened: without this it would
             // come back at the next launch as a video to recover.
-            for id in store.unsettled { store.discardEmpty(id) }
+            for id in take.unsettledOnPhone() { store.discardEmpty(id) }
+            storage.didNotBegin(take)
             running = nil
             startFailed = true
             return false
@@ -570,10 +590,10 @@ public final class CameraController {
             if state.isInterrupted, !wasRecordingCut { apply(.opened) }
         case .pressure(let level):
             heat = level
-            if isTooHotForRate, state == .recording { await perform(.interrupted(.heat)) }
+            if isTooHotForRate, state.isRunning { await perform(.interrupted(.heat)) }
         // Late, when the operator has already stopped: the close says how it went.
         case .recordingFailed:
-            if state == .recording { await perform(.interrupted(.failure)) }
+            if state.isRunning { await perform(.interrupted(.failure)) }
         case .sessionFailed:
             guard state != .off else { return }
             isSessionDown = true
@@ -595,45 +615,23 @@ public final class CameraController {
 
     private func closeFiles(cause: InterruptionCause?) async {
         // Closed while it was still being opened: first it opens, or the file
-        // would go on by itself with nobody to stop it.
+        // would go on by itself with nobody to stop it. A drive that does not
+        // open is not waited for.
+        starting?.cancel()
         _ = await starting?.value
         starting = nil
         var closed = ClosedRecording(seconds: 0, files: 0, cause: cause)
         var saved: [UUID] = []
         let ended = await driver.stopRecording()
-        for outcome in ended.phone {
-            guard let id = UUID(uuidString: outcome.url.deletingPathExtension().lastPathComponent),
-                store.unsettled.contains(id)
-            else { continue }
-            switch outcome.result {
-            case .success(let file):
-                try? store.finish(id)
-                let format = store.recording(id)?.kind.format ?? .standard
-                // The same seconds twice, when a Log is written too.
-                if format == .standard || running?.main == nil {
-                    closed.seconds += file.seconds
-                    closed.files += 1
-                }
-                saved.append(id)
-                measure(file, format)
-            case .failure(MovieWriterError.empty):
-                store.discardEmpty(id)
-            case .failure:
-                await judge(id, &closed, &saved)
-            }
-        }
-        // Begun, but with no writer (a second file that could not be opened).
-        for id in store.unsettled { await judge(id, &closed, &saved) }
-        for case .success(let file) in (ended.drive ?? []).map(\.result) {
-            measure(file, running?.second?.format ?? .standard)
-            guard running?.main == nil else { continue }
-            closed.seconds += file.seconds
-            closed.files += 1
-        }
-        // Cut with its drive: what is safe there.
-        if closed.files == 0, let stop = ended.stopped, stop.seconds > 0 {
-            closed.seconds = stop.seconds
+        await settle(ended, of: running, active, &closed, &saved)
+        // It is there, and is said to be still open (`storage`).
+        if let late = ended.late, running?.plan.main == nil {
+            closed.seconds = late.seconds
             closed.files = 1
+        }
+        if let running {
+            storage.ended(running, ended)
+            if let late = ended.late { follow(late, of: running) }
         }
         running = nil
         if closed.files == 0, closed.problem == nil { closed.problem = .empty }
@@ -648,6 +646,71 @@ public final class CameraController {
         }
         checkSpace()
         remember()
+        handOver(saved)
+    }
+
+    /// Writes down how the files ended, as far as they have.
+    private func settle(
+        _ ended: TakeRecorder.Outcome, of take: Take?, _ active: ActiveCapture?, _ closed: inout ClosedRecording,
+        _ saved: inout [UUID]
+    ) async {
+        let isAlone = take?.plan.main == nil
+        for outcome in ended.phone {
+            guard let id = UUID(uuidString: outcome.url.deletingPathExtension().lastPathComponent),
+                store.unsettled.contains(id)
+            else { continue }
+            switch outcome.result {
+            case .success(let file):
+                try? store.finish(id)
+                let format = store.recording(id)?.kind.format ?? .standard
+                // The same seconds twice, when a Log is written too.
+                if format == .standard || isAlone {
+                    closed.seconds += file.seconds
+                    closed.files += 1
+                }
+                saved.append(id)
+                measure(file, format, active)
+            case .failure(MovieWriterError.empty):
+                store.discardEmpty(id)
+            case .failure:
+                await judge(id, &closed, &saved)
+            }
+        }
+        // Begun, but with no writer (a second file that could not be opened).
+        for id in take?.unsettledOnPhone(isSecondClosed: ended.late == nil) ?? [] { await judge(id, &closed, &saved) }
+        for case .success(let file) in ended.drive.map(\.result) {
+            measure(file, take?.plan.second?.format ?? .standard, active)
+            guard isAlone else { continue }
+            closed.seconds += file.seconds
+            closed.files += 1
+        }
+        // Cut with its drive: what is safe there.
+        if closed.files == 0, let stop = ended.stopped, stop.seconds > 0 {
+            closed.seconds = stop.seconds
+            closed.files = 1
+        }
+    }
+
+    /// Until then nobody judges, copies or frees that file.
+    private func follow(_ late: TakeRecorder.Late, of take: Take) {
+        // The camera may be set for something else by then.
+        let active = active
+        let earlier = self.late
+        let isClosed = Later<Bool>()
+        self.late = isClosed
+        Task {
+            let ended = await late.end.value
+            var closed = ClosedRecording(seconds: 0, files: 0)
+            var saved: [UUID] = []
+            await settle(ended, of: take, active, &closed, &saved)
+            storage.closed(take, ended)
+            handOver(saved)
+            _ = await earlier?.get()
+            isClosed.set(true)
+        }
+    }
+
+    private func handOver(_ saved: [UUID]) {
         let items = saved.compactMap(store.recording)
         guard !items.isEmpty else { return }
         let recorded = environment.recorded
@@ -659,7 +722,7 @@ public final class CameraController {
         }
     }
 
-    private func measure(_ file: RecordedFile, _ format: SaveFormat) {
+    private func measure(_ file: RecordedFile, _ format: SaveFormat, _ active: ActiveCapture?) {
         guard file.seconds >= 10, let active else { return }
         memory.measured[Self.rateKey(active, format)] = Int64(Double(file.bytes) / file.seconds * 60)
     }
@@ -693,8 +756,11 @@ public final class CameraController {
 
     /// The files of the next take, and what to say before it.
     public var nextPlan: TakePlan {
-        storage.plan(
-            book.current.saveFormat, storage.conditions(usesRegia: !environment.mustCopyToGallery(), hasLog: hasLog))
+        storage.plan(book.current.saveFormat, conditions)
+    }
+
+    private var conditions: SaveConditions {
+        storage.conditions(usesRegia: !environment.mustCopyToGallery(), hasLog: hasLog)
     }
 
     private var rates: FormatRates {
@@ -728,7 +794,7 @@ public final class CameraController {
         // First: whatever is decided below is about the state of after.
         let table: CubeLUT? = if let id = settings.lutID { await environment.loadedTable(id) } else { nil }
         let lutLimit = Self.isRendered(settings) ? lutFrameRateLimit : nil
-        let recording = state == .recording ? active : nil
+        let recording = state.isRunning ? active : nil
         guard
             let rate = capabilities.resolve(
                 wanted: settings.wantedFPS, lens: lensID, resolution: settings.resolution, lutLimit: lutLimit)
@@ -783,7 +849,9 @@ public final class CameraController {
         guard let free = environment.freeBytes() else { return }
         // What this recording has written still needs its other copies.
         let minutes = recordingSince.map { max(0, environment.now().timeIntervalSince($0)) / 60 } ?? 0
-        space = storage.space(running ?? nextPlan, freeBytes: free, rates: rates, recordedMinutes: minutes)
+        space = storage.space(
+            running?.plan ?? nextPlan, freeBytes: free, rates: rates, recordedMinutes: minutes,
+            stopped: running == nil ? nil : storage.secondStop)
     }
 
     static func rateKey(_ active: ActiveCapture, _ format: SaveFormat = .standard) -> String {
@@ -812,6 +880,10 @@ public final class CameraController {
 }
 
 extension RecordingState {
+    /// From the tap to the stop.
+    var isRunning: Bool { self == .opening || self == .recording }
+    /// The size and the rate of the frames must stay.
+    var isWriting: Bool { isRunning || isClosing }
     var isClosing: Bool { if case .closing = self { true } else { false } }
     var isInterrupted: Bool { if case .interrupted = self { true } else { false } }
     var isUnavailable: Bool { if case .unavailable = self { true } else { false } }

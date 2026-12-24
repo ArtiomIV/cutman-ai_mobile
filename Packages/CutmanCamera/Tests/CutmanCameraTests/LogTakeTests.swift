@@ -30,12 +30,19 @@ struct LogTakeTests {
     private let outside = Outside()
     private let drives = FakeDrives()
 
+    /// Only the 1x has the Log.
+    private let driver = FakeDriver(
+        CameraCapabilities(
+            lenses: CameraCapabilities.twoLenses.lenses.map {
+                LensCapability(
+                    id: $0.id, zoom: $0.zoom, formats: $0.formats, logFormats: $0.id == "wide" ? $0.formats : [])
+            }))
+
     /// Set to a Log on the drive.
-    private func opened(_ store: RecordingStore, regia: Bool) async throws -> CameraController {
-        let lenses = CameraCapabilities.twoLenses.lenses.map {
-            LensCapability(id: $0.id, zoom: $0.zoom, formats: $0.formats, logFormats: $0.formats)
-        }
-        let driver = FakeDriver(CameraCapabilities(lenses: lenses))
+    private func opened(
+        _ store: RecordingStore, regia: Bool, _ format: SaveFormat = .log,
+        on target: SaveTarget = .drive(id: "T7", name: "Samsung T7")
+    ) async throws -> CameraController {
         driver.framesToFilm = 45
         try drives.plug()
         var environment = outside.environment
@@ -43,9 +50,16 @@ struct LogTakeTests {
         environment.mustCopyToGallery = { !regia }
         let camera = CameraController(driver: driver, store: store, environment: environment)
         await camera.open(camera: true, microphone: true)
-        #expect(await camera.change { $0.saveFormat = .log })
-        camera.setTarget(.drive(id: "T7", name: "Samsung T7"))
+        #expect(await camera.change { $0.saveFormat = format })
+        camera.setTarget(target)
+        try await until { !camera.storage.drives.isEmpty }
         return camera
+    }
+
+    private func until(_ isTrue: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(20)
+        while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(isTrue())
     }
 
     /// Only what «Salva» says, where «Dove salvare» says; without the drive,
@@ -57,16 +71,16 @@ struct LogTakeTests {
         #expect(!camera.copiesToGallery)
         await camera.record(rotation: 0)
         await camera.stop()
-        #expect(store.all.isEmpty && store.originals.map(\.kind.format) == [.log] && outside.recorded.isEmpty)
+        #expect(store.forRegia.isEmpty && store.originals.map(\.kind.format) == [.log] && outside.recorded.isEmpty)
         #expect(camera.lastClosed?.files == 1 && camera.lastClosed?.problem == nil)
         // A Standard on the phone can always be sent by hand, later.
         drives.pull()
-        await camera.tick()
+        try await until { camera.storage.drive == nil }
         #expect(await camera.change { $0.saveFormat = .standard })
         #expect(camera.copiesToGallery && !camera.galleryCopy)
         await camera.record(rotation: 0)
         await camera.stop()
-        #expect(store.all.map(\.gallery) == [.wanted] && outside.recorded.map(\.id) == store.all.map(\.id))
+        #expect(store.forRegia.map(\.gallery) == [.wanted] && outside.recorded.map(\.id) == store.forRegia.map(\.id))
     }
 
     /// T16.27.C: a call, the heat, the space over...: both files are closed
@@ -88,13 +102,124 @@ struct LogTakeTests {
         #expect(camera.state == .interrupted(cause))
         let closed = try #require(camera.lastClosed)
         #expect(closed.cause == cause && closed.files == 1 && closed.problem == nil && abs(closed.seconds - 1.5) < 0.1)
-        #expect(outside.recorded.map(\.kind.format) == [.standard] && store.all.count == 1)
+        #expect(outside.recorded.map(\.kind.format) == [.standard] && store.forRegia.count == 1)
         #expect(store.originals.map(\.state) == [.finished] && store.unsettled.isEmpty)
-        #expect(try await pictures(store.movieURL(try #require(store.all.first).id)).count == 45)
+        #expect(try await pictures(store.movieURL(try #require(store.forRegia.first).id)).count == 45)
         let onDrive = try FileManager.default.contentsOfDirectory(at: drives.folder("T7"), includingPropertiesForKeys: nil)
         #expect(onDrive.count == 1)
         #expect(try await pictures(try #require(onDrive.first)).count == 45)
         #expect(drives.scoped == (1, 1))
+    }
+
+    // MARK: - A drive that does not answer
+
+    /// The operator presses «Registra» while the test of the drive hangs: the
+    /// take starts, elsewhere, and he knows.
+    @Test(arguments: [true, false]) func recordWhileTheSpeedTestHangs(regia: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: regia, .logProRes)
+        drives.hang()
+        await camera.tick()
+        try await until { camera.storage.testing == "T7" }
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.recordingSince != nil)
+        #expect(camera.storage.busy == ["T7"] && camera.storage.testing == "T7", "still hanging")
+        #expect(camera.storage.takeNotice == .driveNotReady(.busy, then: regia ? .regia : .gallery(.log)))
+        await camera.stop()
+        #expect(outside.recorded.map(\.kind.format) == [regia ? .standard : .log])
+        #expect(store.everything.allSatisfy { $0.kind.drive == nil })
+        drives.release()
+        try await until { camera.storage.busy.isEmpty && camera.storage.testing == nil }
+        #expect(camera.nextPlan.second?.isOnDrive == true)
+    }
+
+    /// Nothing is recorded, and nothing says so, until the only file is open.
+    @Test func theClockWaitsForTheDrive() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened(try RecordingStore(root: root), regia: false)
+        drives.hang()
+        let recording = Task { await camera.record(rotation: 0) }
+        try await until { camera.storage.takeNotice != nil }
+        #expect(camera.storage.takeNotice == .openingDrive)
+        #expect(camera.state == .opening && camera.recordingSince == nil)
+        #expect(camera.refusal(for: CameraSettings()) != nil, "the format must not change under it")
+        drives.release()
+        await recording.value
+        #expect(camera.state == .recording && camera.recordingSince != nil && camera.storage.takeNotice == nil)
+        await camera.stop()
+        #expect(camera.lastClosed?.files == 1 && camera.lastClosed?.problem == nil)
+    }
+
+    @Test func stoppedWhileTheDriveOpens() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: false)
+        drives.hang()
+        let recording = Task { await camera.record(rotation: 0) }
+        try await until { camera.state == .opening && drives.waiting == 1 }
+        // The drive never answers: this must.
+        await camera.stop()
+        await recording.value
+        #expect(camera.state == .ready && camera.startFailed && camera.storage.takeNotice == .driveDidNotOpen)
+        drives.release()
+        try await until { drives.scoped == (1, 1) && store.unsettled.isEmpty }
+        #expect(store.everything.isEmpty && outside.recorded.isEmpty)
+    }
+
+    /// The take ends without it; the operator must not pull it out yet.
+    @Test(arguments: [true, false]) func theDriveIsStillWriting(regia: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: regia)
+        await camera.record(rotation: 0)
+        drives.hang(.closing)
+        await camera.stop()
+        #expect(camera.state == .ready && camera.storage.closingNotice == .stillWriting)
+        let closed = try #require(camera.lastClosed)
+        #expect(closed.files == 1 && closed.problem == nil && abs(closed.seconds - 1.5) < 0.1)
+        #expect(store.originals.map(\.state) == [.recording] && outside.recorded.count == (regia ? 1 : 0))
+        drives.release()
+        try await until { camera.storage.closingNotice == nil }
+        #expect(store.originals.map(\.state) == [.finished] && camera.storage.takeNotice == nil)
+    }
+
+    /// The Log on the phone is still being closed: nobody judges it, copies it
+    /// or throws it away, whatever comes meanwhile.
+    @Test func theLogOfThePhoneIsLate() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: true, on: .gallery)
+        let latch = Latch()
+        driver.lateLog = latch
+        await camera.record(rotation: 0)
+        await camera.stop()
+        #expect(outside.recorded.map(\.kind.format) == [.standard])
+        driver.starts = .failsBeforeTheFile
+        await camera.record(rotation: 0)
+        #expect(camera.startFailed)
+        let log = try #require(store.originals.first)
+        #expect(log.state == .recording && store.hasMovie(log.id) && camera.storage.closingNotice == nil)
+        latch.open()
+        try await until { outside.recorded.count == 2 }
+        #expect(outside.recorded.last?.id == log.id && store.recording(log.id)?.state == .finished)
+    }
+
+    @Test func aLensWithoutLogInTheMiddle() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened(try RecordingStore(root: root), regia: true)
+        await camera.record(rotation: 0)
+        #expect(!camera.canSelect(lens: "tele"))
+        #expect(await camera.select(lens: "tele") == false)
+        #expect(camera.lensID == "wide" && camera.refusal?.text.contains("non ha il Log a 30 fps") == true)
+        await camera.stop()
+        #expect(await camera.select(lens: "tele") && camera.refusal == nil)
+        // A Standard: any lens with that rate.
+        #expect(await camera.select(lens: "wide"))
+        #expect(await camera.change { $0.saveFormat = .standard })
+        await camera.record(rotation: 0)
+        #expect(await camera.select(lens: "tele"))
+        await camera.stop()
     }
 
     /// `StandardMaker` with the renderer of the app: the file of the regia has

@@ -15,7 +15,7 @@ struct RecordingRulesTests {
     }
 
     @Test func recordAndStop() {
-        let (state, effects) = run([.opened, .record, .stop, .fileClosed])
+        let (state, effects) = run([.opened, .record, .started, .stop, .fileClosed])
         #expect(state == .ready)
         #expect(effects == [.startFile, .closeFile])
     }
@@ -29,7 +29,7 @@ struct RecordingRulesTests {
     @Test func aPhoneCallKeepsThePartAndResumesOnANewFile() {
         let (stopped, _) = run([.opened, .record, .interrupted(.phoneCall), .fileClosed])
         #expect(stopped == .interrupted(.phoneCall))
-        let (state, effects) = run([.opened, .record, .interrupted(.phoneCall), .fileClosed, .record])
+        let (state, effects) = run([.opened, .record, .interrupted(.phoneCall), .fileClosed, .record, .started])
         #expect(state == .recording)
         #expect(effects == [.startFile, .closeFile, .startFile])
     }
@@ -37,6 +37,14 @@ struct RecordingRulesTests {
     @Test(arguments: [RecordingEvent.closedScreen, .failed(.cameraFailed), .interrupted(.heat)])
     func whateverEndsARecordingClosesTheFile(_ event: RecordingEvent) {
         #expect(run([.opened, .record, event]).1 == [.startFile, .closeFile])
+    }
+
+    /// The clock starts with the file, not with the tap.
+    @Test func openingIsNotRecording() {
+        #expect(run([.opened, .record]).0 == .opening)
+        #expect(run([.opened, .record, .startFailed]).0 == .ready)
+        #expect(run([.opened, .record, .stop, .started]).0 == .closing(nil), "stopped before it was open")
+        #expect(run([.opened, .started]).0 == .ready)
     }
 
     @Test func deniedThenAllowed() {

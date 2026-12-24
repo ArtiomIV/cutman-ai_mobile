@@ -79,12 +79,13 @@ public enum RecordingStoreError: Error, Sendable, Equatable {
 /// truth: there is no database. The small `.json` stays after the movie is
 /// gone, because the gallery copy must be recognised for ever.
 public final class RecordingStore: @unchecked Sendable {
-    // @unchecked: `items` and `active` are touched only under `lock`.
+    // @unchecked: `items`, `active` and `lost` are touched only under `lock`.
     public let root: URL
     private let lock = NSLock()
     private var items: [UUID: StoredRecording] = [:]
     /// Being written by this process.
     private var active: Set<UUID> = []
+    private var lost: [StoredRecording] = []
 
     public init(root: URL) throws {
         self.root = root
@@ -111,11 +112,23 @@ public final class RecordingStore: @unchecked Sendable {
         FileManager.default.fileExists(atPath: movieURL(id).path)
     }
 
-    /// Those for the regia.
-    public var all: [StoredRecording] { sorted { $0.kind.isForRegia } }
+    /// All of them, oldest first: whose copies are made, and which movies fill
+    /// the phone.
+    public var everything: [StoredRecording] { sorted { _ in true } }
 
-    /// Those the operator keeps and the regia does not get: never for the queue.
+    /// The only ones the queue may take.
+    public var forRegia: [StoredRecording] { sorted { $0.kind.isForRegia } }
+
+    /// Those the operator keeps and the regia does not get.
     public var originals: [StoredRecording] { sorted { !$0.kind.isForRegia } }
+
+    /// Until the app says which of the two it means.
+    @available(*, deprecated, message: "forRegia, or everything")
+    public var all: [StoredRecording] { forRegia }
+
+    /// Files cut on a drive before they could be found again: `recover` says
+    /// their names, and nothing else can be done with them.
+    public var lostOnDrive: [StoredRecording] { lock.withLock { lost } }
 
     private func sorted(_ isWanted: (StoredRecording) -> Bool) -> [StoredRecording] {
         lock.withLock { items.values.filter(isWanted).sorted { $0.startedAt < $1.startedAt } }
@@ -193,7 +206,13 @@ public final class RecordingStore: @unchecked Sendable {
         var recovered: [StoredRecording] = []
         for item in left.sorted(by: { $0.startedAt < $1.startedAt }) {
             var file = ScopedFile(own: movieURL(item.id))
-            if let bookmark = item.kind.drive?.bookmark {
+            if let drive = item.kind.drive {
+                guard let bookmark = drive.bookmark else {
+                    // Cut in its first moments: it may be there, and its name
+                    // is all there is.
+                    if let kept = try? change(item.id, { $0.state = .broken }) { lock.withLock { lost.append(kept) } }
+                    continue
+                }
                 // Its drive is not here: looked at again another time.
                 guard let found = ScopedFile.resolve(bookmark) else { continue }
                 file = found
@@ -218,7 +237,7 @@ public final class RecordingStore: @unchecked Sendable {
         _ id: UUID, playableSeconds: @Sendable (URL) async -> Double? = RecordingStore.playableSeconds
     ) async -> (state: StoredRecording.State, seconds: Double)? {
         // On a drive that may be gone: `recover` looks at it when it is back.
-        guard recording(id)?.kind.drive?.bookmark == nil else {
+        guard recording(id)?.kind.drive == nil else {
             lock.withLock { _ = active.remove(id) }
             return nil
         }

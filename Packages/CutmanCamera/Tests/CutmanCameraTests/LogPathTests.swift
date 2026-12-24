@@ -59,4 +59,30 @@ struct LogPathTests {
             #expect(abs(file - (inVideo ? screen : AppleLog.rec709([0.6, 0.6, 0.6]))).max() < 4.0 / 255)
         }
     }
+
+    /// One of the two pictures of a frame cannot be made: the other one goes
+    /// to the file. Neither: nothing, and it is said.
+    @Test(arguments: [true, false], [true, false]) func aPictureRatherThanNone(inVideo: Bool, failsWithLUT: Bool) throws {
+        let gpu = try LUTRenderer()
+        try gpu.setLUT(BuiltInLUT.contrast.table)
+        var fails: [Bool] = [failsWithLUT]
+        let router = try FrameRouter { frame, withLUT in
+            if fails.contains(withLUT) { throw LUTRendererError.failed("test") }
+            return try gpu.render(frame, withLUT: withLUT)
+        }
+        try router.lut.setLUT(BuiltInLUT.contrast.table)
+        router.lutInVideo = inVideo
+        let source = try logFrame([0.6, 0.6, 0.6])
+        var written: CVPixelBuffer?
+        func route() -> FrameRouter.Result {
+            router.route(source, isRecording: true, write: { written = $0 }, deliver: { _ in })
+        }
+        // In the video, and only that one fails: the other is not even made.
+        #expect(route().renderFailed == (failsWithLUT || !inVideo))
+        let plain = AppleLog.rec709([0.6, 0.6, 0.6])
+        let isPlain = abs(try color(of: try #require(written), x: 10, y: 10) - plain).max() < 4.0 / 255
+        #expect(isPlain == failsWithLUT)
+        fails = [true, false]
+        #expect(route().renderFailed && written == nil)
+    }
 }

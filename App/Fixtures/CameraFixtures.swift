@@ -124,7 +124,10 @@
 
         func startRecording(rotation: Int, take: Take) async throws {
             let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: rotation) }
-            guard await recorder.opened() else { throw CaptureError.noFile }
+            guard await recorder.opened() else {
+                _ = await recorder.finish()
+                throw CaptureError.noFile
+            }
             let since = now()
             lock.withLock { running = (recorder, since) }
         }

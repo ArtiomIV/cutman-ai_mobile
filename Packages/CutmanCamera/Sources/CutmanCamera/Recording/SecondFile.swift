@@ -27,39 +27,46 @@ public final class SecondFile: @unchecked Sendable {
     struct Setup {
         var format: MovieWriter.Format
         var isOnDrive: Bool
+        /// The only file of a take on the phone goes on with holes, as the
+        /// Standard does: there is nothing to protect from it.
+        var endsWhenSlow = true
         /// Where the next file goes. Called on the queue of this file.
         var newFile: (_ index: Int) throws -> ScopedFile
         /// The file exists now.
         var located: @Sendable (ScopedFile) -> Void = { _ in }
         /// Why the drive cannot go on; asked every second.
         var trouble: @Sendable () -> StopCause? = { nil }
+        /// Told again if the close shows that more was saved.
         var stopped: @Sendable (Stop) -> Void = { _ in }
     }
 
     /// The camera has few buffers, and these may be its own: when they are all
     /// held it stops, and with it the file for the regia.
     static let maxHeld = MovieWriter.maxWaiting
-    /// A drive that hangs must not hold the end of the take.
+    static let maxHeldBeforeOpening = 3
+    /// The longest wait for a file to open, or for one on the phone to close.
     static let patience = 5.0
 
+    private typealias Pending = (frame: Unchecked<CVPixelBuffer>, time: CMTime)
+
     private struct State {
-        /// Frames on their way to `queue`, and those the encoder has not taken.
-        var queued = 0
-        var held = 0
+        /// Not given to the encoder yet.
+        var pending: [Pending] = []
         var losses = Losses()
         var dropped = 0
+        var skipped = 0
         var isOpen = false
         var isStopped = false
         var isClosing = false
         var stop: Stop?
         var first: CMTime?
-        /// Given to the encoder, and safe on the drive.
+        /// Given to the encoder, and safe on disk.
         var seconds = 0.0
         var safeSeconds = 0.0
         var files: [ScopedFile] = []
         var unlocated: [ScopedFile] = []
-        var outcomes: [SegmentedRecorder.Outcome]?
-        var waiting: [Reply<Bool>] = []
+
+        var room: Int { (isOpen ? SecondFile.maxHeld : SecondFile.maxHeldBeforeOpening) - pending.count }
     }
 
     private let setup: Unchecked<Setup>
@@ -68,6 +75,9 @@ public final class SecondFile: @unchecked Sendable {
     private let disk = DispatchQueue(label: "cutman.camera.second.disk", qos: .utility)
     private let lock = NSLock()
     private var state = State()
+    private let opening = Later<Bool>()
+    /// The files are closed for real: however late, their results.
+    let ended = Later<[SegmentedRecorder.Outcome]>()
     private var recorder: SegmentedRecorder?
     private var isRetrying = false
     private let timer: any DispatchSourceTimer
@@ -92,59 +102,77 @@ public final class SecondFile: @unchecked Sendable {
     func append(_ frame: CVPixelBuffer, at time: CMTime) {
         let isTooSlow: Bool? = lock.withLock {
             guard !state.isStopped else { return nil }
-            if state.first == nil { state.first = time }
-            guard state.queued + state.held < Self.maxHeld else {
-                state.dropped += 1
-                // Opening takes longer than a frame, on a slow drive much longer.
-                return state.losses.add(at: time.seconds, limit: state.isOpen ? fps : fps * 3)
+            guard state.room <= 0 else {
+                state.pending.append((Unchecked(frame), time))
+                return false
             }
-            state.queued += 1
-            return false
+            if state.isOpen {
+                state.dropped += 1
+            } else {
+                // The newest: a file that opens late begins late, whole.
+                state.pending.removeFirst()
+                state.pending.append((Unchecked(frame), time))
+                state.skipped += 1
+            }
+            // Opening takes longer than a frame, on a slow drive much longer.
+            return state.losses.add(at: time.seconds, limit: state.isOpen ? fps : fps * 3)
         }
         guard let isTooSlow else { return }
-        if isTooSlow { return stop(setup.value.isOnDrive ? .tooSlow : .phoneTooSlow) }
-        guard lock.withLock({ !state.isStopped }) else { return }
-        let box = Unchecked(frame)
-        queue.async {
-            self.write { try $0.append(box.value, at: time) }
-            let held = self.recorder?.held ?? 0
-            self.lock.withLock {
-                // Together: a frame between the two would be one too many.
-                self.state.queued -= 1
-                self.state.held = held
-                if !self.state.isStopped, let first = self.state.first { self.state.seconds = (time - first).seconds }
-            }
-            self.release()
-        }
+        if isTooSlow, setup.value.endsWhenSlow { return stop(setup.value.isOnDrive ? .tooSlow : .phoneTooSlow) }
+        queue.async { self.drain() }
     }
 
-    /// On `queue`. Frames the encoder has not taken are offered again soon,
-    /// and not with the next one: when they are all held there is no next one.
-    private func release() {
-        let held = recorder?.held ?? 0
-        lock.withLock { state.held = held }
-        guard held > 0, !isRetrying else { return }
+    /// On `queue`. What the encoder does not take is offered again soon, and
+    /// not with the next frame: when they are all held there is no next one.
+    private func drain() {
+        guard let recorder else { return }
+        do {
+            try recorder.retry()
+            while recorder.isReady, let next = nextPending() {
+                try give(next, to: recorder)
+            }
+        } catch {
+            return fail(error)
+        }
+        guard !isRetrying, recorder.held > 0 || lock.withLock({ !state.pending.isEmpty }) else { return }
         isRetrying = true
         queue.asyncAfter(deadline: .now() + 0.01) {
             self.isRetrying = false
-            self.write { try $0.retry() }
-            self.release()
+            self.drain()
         }
     }
+
+    private func nextPending() -> Pending? {
+        lock.withLock { state.pending.isEmpty ? nil : state.pending.removeFirst() }
+    }
+
+    /// On `queue`. A frame that is not taken is lost.
+    private func give(_ next: Pending, to recorder: SegmentedRecorder) throws {
+        do {
+            try recorder.append(next.frame.value, at: next.time)
+        } catch {
+            lose(1)
+            throw error
+        }
+        lock.withLock {
+            let first = state.first ?? next.time
+            state.first = first
+            state.seconds = (next.time - first).seconds
+        }
+    }
+
+    private func lose(_ frames: Int) { lock.withLock { state.dropped += frames } }
 
     func append(audio sample: CMSampleBuffer) {
         guard lock.withLock({ !state.isStopped }) else { return }
         let box = Unchecked(sample)
-        queue.async { self.write { try $0.append(audio: box.value) } }
-    }
-
-    /// On `queue`.
-    private func write(_ append: (SegmentedRecorder) throws -> Void) {
-        guard let recorder, !lock.withLock({ state.isStopped }) else { return }
-        do {
-            try append(recorder)
-        } catch {
-            fail(error)
+        queue.async {
+            guard let recorder = self.recorder, !self.lock.withLock({ self.state.isStopped }) else { return }
+            do {
+                try recorder.append(audio: box.value)
+            } catch {
+                self.fail(error)
+            }
         }
     }
 
@@ -166,7 +194,14 @@ public final class SecondFile: @unchecked Sendable {
                 try? $0.url.resourceValues(forKeys: [.volumeMaximumFileSizeKey]).volumeMaximumFileSize
             }
             if let volume { recorder?.limit = Int64(volume - volume / 20) }
-            answer { $0.isOpen = true }
+            lock.withLock {
+                state.isOpen = true
+                // Those of the opening say nothing of how it writes.
+                state.losses = Losses()
+            }
+            opening.set(true)
+            disk.async { self.locate() }
+            drain()
         } catch {
             fail(error)
         }
@@ -174,40 +209,50 @@ public final class SecondFile: @unchecked Sendable {
 
     // MARK: - Trouble
 
+    /// On `queue`.
+    private func fail(_ error: any Error) {
+        if beginStop() { tell(cause(of: error), seconds: lock.withLock { state.safeSeconds }) }
+    }
+
     /// On `queue`. The error of a drive that was pulled out says nothing, and
     /// may come before iOS notices: it gets a second.
-    private func fail(_ error: any Error) {
-        guard beginStop() else { return }
+    private func cause(of error: any Error) -> StopCause {
+        if error as? MovieWriterError == .noSpace { return .full }
+        if error as? DriveError == .missing { return .disconnected }
         var cause = setup.value.trouble()
-        if error as? MovieWriterError == .noSpace { cause = .full }
-        if error as? DriveError == .missing { cause = .disconnected }
         for _ in 0..<10 where cause == nil && setup.value.isOnDrive {
             usleep(100_000)
             cause = setup.value.trouble()
         }
-        tell(cause ?? .failed, isWriterAlive: false)
+        return cause ?? .failed
     }
 
     /// Closes the file for good; the first cause is the one told.
     func stop(_ cause: StopCause) {
-        if beginStop() { tell(cause, isWriterAlive: cause != .disconnected) }
+        guard beginStop() else { return }
+        // Closed as it should be it has everything. A drive that is gone, or
+        // that does not keep up, may not close it: only what is safe.
+        let isSure = cause != .disconnected && cause != .tooSlow
+        tell(cause, seconds: lock.withLock { isSure ? state.seconds : state.safeSeconds })
     }
 
-    /// From here on no frame is taken.
+    /// From here on no frame is taken, and none is held.
     private func beginStop() -> Bool {
-        lock.withLock {
-            defer { state.isStopped = true }
+        let isFirst = lock.withLock {
+            defer {
+                state.isStopped = true
+                state.dropped += state.pending.count
+                state.pending = []
+            }
             return !state.isStopped
         }
+        opening.set(false)
+        return isFirst
     }
 
-    private func tell(_ cause: StopCause, isWriterAlive: Bool) {
-        let stop = lock.withLock {
-            // Closed as it should be, it has everything; cut, what is safe.
-            let stop = Stop(cause: cause, seconds: isWriterAlive ? state.seconds : state.safeSeconds)
-            state.stop = stop
-            return stop
-        }
+    private func tell(_ cause: StopCause, seconds: Double) {
+        let stop = Stop(cause: cause, seconds: seconds)
+        lock.withLock { state.stop = stop }
         setup.value.stopped(stop)
         close()
     }
@@ -217,58 +262,71 @@ public final class SecondFile: @unchecked Sendable {
 
     /// Whether the next frame would be taken. The camera cannot wait for it;
     /// tests, which run faster than the encoder, do.
-    var isReady: Bool { lock.withLock { state.isStopped || state.queued + state.held < Self.maxHeld } }
+    var isReady: Bool { lock.withLock { state.isStopped || state.room > 0 } }
 
-    /// Frames that are not in the file.
+    var isOpen: Bool { lock.withLock { state.isOpen } }
+
+    /// Frames missing inside the file.
     var dropped: Int { lock.withLock { state.dropped } }
+
+    /// Frames from before the file was open: it begins after them.
+    var skipped: Int { lock.withLock { state.skipped } }
+
+    /// Given to the encoder.
+    var seconds: Double { lock.withLock { state.seconds } }
 
     /// On `disk`.
     private func everySecond() {
         guard lock.withLock({ !state.isStopped }) else { return }
         if let cause = setup.value.trouble() { return stop(cause) }
-        guard setup.value.isOnDrive else { return }
-        let (current, unlocated, seconds) = lock.withLock {
-            defer { state.unlocated = [] }
-            return (state.files.last, state.unlocated, state.seconds)
+        let (current, seconds) = lock.withLock { (state.files.last, state.seconds) }
+        locate()
+        sinceFlush += 1
+        guard sinceFlush >= setup.value.format.fragmentSeconds, let current else { return }
+        sinceFlush = 0
+        if setup.value.isOnDrive {
+            let descriptor = Darwin.open(current.url.path, O_RDONLY)
+            guard descriptor >= 0 else { return }
+            DiskFlush.flush(descriptor)
+            Darwin.close(descriptor)
         }
-        for file in unlocated {
+        // The last fragment may not have been complete yet, and the encoder is
+        // a little behind.
+        lock.withLock { state.safeSeconds = max(0, seconds - setup.value.format.fragmentSeconds - 1) }
+    }
+
+    /// Files that exist by now can be found again after the app is closed.
+    private func locate() {
+        let files = lock.withLock {
+            defer { state.unlocated = [] }
+            return state.unlocated
+        }
+        for file in files {
             if FileManager.default.fileExists(atPath: file.url.path) {
                 setup.value.located(file)
             } else {
                 lock.withLock { state.unlocated.append(file) }
             }
         }
-        sinceFlush += 1
-        guard sinceFlush >= setup.value.format.fragmentSeconds, let current else { return }
-        sinceFlush = 0
-        let descriptor = Darwin.open(current.url.path, O_RDONLY)
-        guard descriptor >= 0 else { return }
-        DiskFlush.flush(descriptor)
-        Darwin.close(descriptor)
-        // The last fragment may not have been complete yet, and the encoder is
-        // a little behind.
-        lock.withLock { state.safeSeconds = max(0, seconds - setup.value.format.fragmentSeconds - 1) }
     }
 
     // MARK: - The end
 
     /// Returns when the first file is open.
-    /// - Returns: false = it could not be, or not in time.
-    func opened() async -> Bool {
-        _ = await answered { $0.isOpen || $0.isStopped }
-        return lock.withLock { state.isOpen && !state.isStopped }
-    }
+    /// - Returns: false = it could not be, not in time, or cancelled.
+    func opened() async -> Bool { await opening.get(within: Self.patience) == true }
 
     /// Closes the files, if it did not stop before.
-    /// - Returns: `nil` = the drive does not answer. What is on it is left as
-    ///   after a crash.
-    func finish() async -> [SegmentedRecorder.Outcome]? {
+    /// - Returns: `nil` = not in time. `ended` says when it is.
+    func finish(within seconds: Double) async -> [SegmentedRecorder.Outcome]? {
         close()
-        _ = await answered { $0.outcomes != nil }
-        return lock.withLock { state.outcomes }
+        if let outcomes = await ended.get(within: seconds) { return outcomes }
+        // The frames still held may be the camera's own.
+        _ = beginStop()
+        return nil
     }
 
-    /// After every frame already on its way. Once.
+    /// After every frame already taken. Once.
     private func close() {
         let isFirst = lock.withLock {
             defer { state.isClosing = true }
@@ -276,44 +334,50 @@ public final class SecondFile: @unchecked Sendable {
         }
         guard isFirst else { return }
         timer.cancel()
-        queue.async {
-            self.lock.withLock { self.state.isStopped = true }
-            let recorder = self.recorder
-            self.recorder = nil
-            Task {
-                let outcomes = await recorder?.finish() ?? []
-                // Only now: iOS may take the file away.
-                self.lock.withLock { self.state.files }.forEach { $0.close() }
-                self.answer { $0.outcomes = outcomes }
+        queue.async { self.closeNow() }
+    }
+
+    /// On `queue`.
+    private func closeNow() {
+        let left = lock.withLock {
+            defer {
+                state.isStopped = true
+                state.pending = []
             }
+            return state.pending
+        }
+        guard let recorder else {
+            // It could not be opened: nothing is in what it began.
+            lose(left.count)
+            return end(
+                lock.withLock { state.files }.map { .init(url: $0.url, result: .failure(MovieWriterError.empty)) })
+        }
+        self.recorder = nil
+        // One that fails says why again when it is closed.
+        for next in left { try? give(next, to: recorder) }
+        Task {
+            let outcomes = await recorder.finish()
+            queue.async { self.end(outcomes) }
         }
     }
 
-    private func answer(_ change: (inout State) -> Void) {
-        let waiting = lock.withLock {
-            change(&state)
-            defer { state.waiting = [] }
-            return state.waiting
+    /// On `queue`.
+    private func end(_ outcomes: [SegmentedRecorder.Outcome]) {
+        let saved = outcomes.compactMap { try? $0.result.get() }
+        lose(saved.reduce(0) { $0 + $1.dropped })
+        let error = outcomes.lazy.compactMap { outcome -> (any Error)? in
+            guard case .failure(let error) = outcome.result, error as? MovieWriterError != .empty else { return nil }
+            return error
+        }.first
+        if let error, stopped == nil {
+            tell(cause(of: error), seconds: lock.withLock { state.safeSeconds })
+        } else if error == nil, !saved.isEmpty, stopped?.cause == .tooSlow {
+            tell(.tooSlow, seconds: saved.reduce(0) { $0 + $1.seconds })
         }
-        waiting.forEach { $0.send(true) }
-    }
-
-    private func answered(_ isDone: @escaping (State) -> Bool) async -> Bool {
-        let deadline = DispatchTime.now() + Self.patience
-        while !lock.withLock({ isDone(state) }) {
-            let inTime = await withCheckedContinuation { continuation in
-                let reply = Reply<Bool>(continuation)
-                let isLate = lock.withLock {
-                    if isDone(state) { return true }
-                    state.waiting.append(reply)
-                    return false
-                }
-                if isLate { return reply.send(true) }
-                DispatchQueue.global().asyncAfter(deadline: deadline) { reply.send(false) }
-            }
-            if !inTime { return false }
-        }
-        return true
+        // The last chance, while the access is open.
+        if setup.value.isOnDrive { locate() }
+        lock.withLock { state.files }.forEach { $0.close() }
+        ended.set(outcomes)
     }
 }
 

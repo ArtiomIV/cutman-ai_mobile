@@ -126,7 +126,7 @@ struct InterruptionTests {
         await cut(camera, cause)
         #expect(outside.recorded.isEmpty)
         #expect(camera.lastClosed == ClosedRecording(seconds: 0, files: 0, cause: cause, problem: .damaged))
-        #expect(try RecordingStore(root: root).all.map(\.state) == [.broken])
+        #expect(try RecordingStore(root: root).forRegia.map(\.state) == [.broken])
         await expectCanRecordAgain(camera)
     }
 

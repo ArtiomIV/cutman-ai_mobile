@@ -21,6 +21,7 @@ public final class SegmentedRecorder: @unchecked Sendable {
     /// The file before, open until its last sound has arrived.
     private var previous: (writer: MovieWriter, framesSince: Int)?
     private var closing: [Task<Outcome, Never>] = []
+    private var droppedBefore = 0
     private var index = 0
     private var count = 0
 
@@ -67,8 +68,8 @@ public final class SegmentedRecorder: @unchecked Sendable {
     var isReady: Bool { current.isReady }
     var isReadyForAudio: Bool { current.isReadyForAudio && previous?.writer.isReadyForAudio != false }
 
-    /// Frames the file being written could not take.
-    var dropped: Int { current.dropped }
+    /// Frames the files could not take, until now.
+    var dropped: Int { droppedBefore + (previous?.writer.dropped ?? 0) + current.dropped }
 
     /// Frames kept in memory, the file before included.
     var held: Int { current.held + (previous?.writer.held ?? 0) }
@@ -95,6 +96,7 @@ public final class SegmentedRecorder: @unchecked Sendable {
     private func closePrevious() {
         guard let writer = previous?.writer else { return }
         previous = nil
+        droppedBefore += writer.dropped
         close(writer)
     }
 

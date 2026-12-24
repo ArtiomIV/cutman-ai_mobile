@@ -13,24 +13,32 @@ public final class TakeRecorder: @unchecked Sendable {
     public struct Outcome: Sendable {
         /// The files on the phone, one result each.
         public var phone: [SegmentedRecorder.Outcome] = []
-        /// Those on the drive; `nil` = it does not answer.
-        public var drive: [SegmentedRecorder.Outcome]? = []
+        public var drive: [SegmentedRecorder.Outcome] = []
         /// The second file had stopped by itself.
         public var stopped: SecondFile.Stop?
+        /// Frames missing inside the second file.
+        public var dropped = 0
+        /// The second file is still being closed: none of its results is above.
+        public var late: Late?
 
-        public init(
-            phone: [SegmentedRecorder.Outcome] = [], drive: [SegmentedRecorder.Outcome]? = [],
-            stopped: SecondFile.Stop? = nil
-        ) {
-            self.phone = phone
-            self.drive = drive
-            self.stopped = stopped
-        }
+        public init(phone: [SegmentedRecorder.Outcome] = []) { self.phone = phone }
     }
+
+    /// A second file that takes longer to close than a take may wait.
+    public struct Late: Sendable {
+        /// Recorded in it.
+        public var seconds: Double
+        /// When it is closed, however long that takes.
+        let end: Task<Outcome, Never>
+    }
+
+    /// How long a drive may hold the end of a take.
+    static let moment = 0.5
 
     private let take: Take
     private let main: SegmentedRecorder?
     private let second: SecondFile?
+    private var missing: Missing
 
     /// - Parameters:
     ///   - limit: of a file for the regia.
@@ -39,10 +47,11 @@ public final class TakeRecorder: @unchecked Sendable {
         _ take: Take, limit: Int64 = SegmentedRecorder.maxFileBytes, format: (SaveFormat) -> MovieWriter.Format
     ) throws {
         self.take = take
+        let standard = format(.standard)
+        missing = Missing(limit: standard.fps)
         main = try take.plan.main.map { plan in
-            let format = format(.standard)
-            return try SegmentedRecorder(limit: limit) { _ in
-                try MovieWriter(url: try take.newMain(plan), format: format)
+            try SegmentedRecorder(limit: limit) { _ in
+                try MovieWriter(url: try take.newMain(plan), format: standard)
             }
         }
         second = take.plan.second.map { plan in
@@ -51,7 +60,7 @@ public final class TakeRecorder: @unchecked Sendable {
             format.fragmentSeconds = plan.isOnDrive ? MovieWriter.driveFragmentSeconds : MovieWriter.fragmentSeconds
             return SecondFile(
                 .init(
-                    format: format, isOnDrive: plan.isOnDrive,
+                    format: format, isOnDrive: plan.isOnDrive, endsWhenSlow: plan.isOnDrive || take.plan.main != nil,
                     newFile: { _ in try take.newSecond(plan) }, located: { take.located($0) },
                     trouble: { take.trouble(plan) }, stopped: take.secondStopped))
         }
@@ -71,6 +80,7 @@ public final class TakeRecorder: @unchecked Sendable {
     public func append(standard: CVPixelBuffer?, original: CVPixelBuffer, at time: CMTime) throws {
         // First: the file for the regia.
         if let standard { try main?.append(standard, at: time) }
+        if main != nil, missing.isTooMuch(standard == nil) { take.standardMissing() }
         if let frame = take.plan.second?.format.isLog == true ? original : standard { second?.append(frame, at: time) }
         if main == nil, let stop = second?.stopped { throw Failure.onlyFileStopped(stop.cause) }
     }
@@ -86,21 +96,54 @@ public final class TakeRecorder: @unchecked Sendable {
 
     /// Frames the main file could not take, or the only one.
     public var dropped: Int { main?.dropped ?? second?.dropped ?? 0 }
+    /// Frames from before the second file was open.
+    var skipped: Int { second?.skipped ?? 0 }
 
-    /// Closes everything. The files of the drive are written down here.
+    /// Closes everything. The files of the drive are written down here. The
+    /// phone's never wait for a drive: see `Outcome.late`.
     public func finish() async -> Outcome {
-        async let kept = second?.finish()
-        var outcome = Outcome()
-        outcome.phone = await main?.finish() ?? []
-        guard second != nil else { return outcome }
-        let others = await kept
-        outcome.stopped = second?.stopped
-        if take.plan.second?.isOnDrive == true {
-            outcome.drive = others
-            await take.settle(others ?? [])
+        // Both at once: the time of one is not added to the other's.
+        async let others = second?.finish(within: take.plan.second?.isOnDrive == true ? Self.moment : SecondFile.patience)
+        var outcome = Outcome(phone: await main?.finish() ?? [])
+        guard let second else { return outcome }
+        if let files = await others {
+            let closed = await results(files, of: second)
+            outcome.phone += closed.phone
+            outcome.drive = closed.drive
+            outcome.dropped = closed.dropped
         } else {
-            outcome.phone += others ?? []
+            outcome.late = Late(
+                seconds: second.seconds,
+                end: Task { await self.results(await second.ended.get() ?? [], of: second) })
         }
+        outcome.stopped = second.stopped
         return outcome
+    }
+
+    private func results(_ files: [SegmentedRecorder.Outcome], of second: SecondFile) async -> Outcome {
+        var outcome = Outcome()
+        if take.plan.second?.isOnDrive == true {
+            outcome.drive = files
+            await take.settle(files)
+        } else {
+            outcome.phone = files
+        }
+        outcome.stopped = second.stopped
+        outcome.dropped = second.dropped
+        return outcome
+    }
+}
+
+/// Frames that cannot be converted, one after the other: said once, when they
+/// are as many as `limit`. One now and then is not worth a word.
+struct Missing {
+    let limit: Int
+    private var count = 0
+
+    init(limit: Int) { self.limit = limit }
+
+    mutating func isTooMuch(_ isMissing: Bool) -> Bool {
+        count = isMissing ? count + 1 : 0
+        return count == limit
     }
 }

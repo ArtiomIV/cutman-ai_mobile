@@ -16,7 +16,8 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
     private var listeners: [AsyncStream<Void>.Continuation] = []
     private var given = 0
     private var scopes = (started: 0, stopped: 0)
-    private var blocked: DispatchSemaphore?
+    private var gates: [Hang: DispatchSemaphore] = [:]
+    private var held = 0
     /// Where the files really go; a folder of ours by default.
     private var folders: [String: URL] = [:]
     let isSupported: Bool
@@ -49,9 +50,28 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
         tell()
     }
 
-    /// `newFile` hangs until `release`.
-    func hang() { lock.withLock { blocked = DispatchSemaphore(value: 0) } }
-    func release() { lock.withLock { blocked }?.signal() }
+    /// What a drive that does not answer holds.
+    enum Hang { case newFile, listing, closing }
+
+    /// Until `release`.
+    func hang(_ what: Hang = .newFile) { lock.withLock { gates[what] = DispatchSemaphore(value: 0) } }
+    func release() {
+        let all = lock.withLock {
+            defer { gates = [:] }
+            return gates.values
+        }
+        all.forEach { $0.signal() }
+    }
+    /// How many it holds.
+    var waiting: Int { lock.withLock { held } }
+    private func wait(at what: Hang) {
+        guard let gate = lock.withLock({ gates[what] }) else { return }
+        lock.withLock { held += 1 }
+        gate.wait()
+        lock.withLock { held -= 1 }
+        // For whoever waits behind.
+        gate.signal()
+    }
 
     private func tell() { lock.withLock { listeners }.forEach { $0.yield() } }
 
@@ -67,14 +87,17 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
         return true
     }
 
-    var drives: [ExternalDrive] { lock.withLock { connected } }
+    var drives: [ExternalDrive] {
+        wait(at: .listing)
+        return lock.withLock { connected }
+    }
 
     func changes() -> AsyncStream<Void> {
         AsyncStream { continuation in lock.withLock { listeners.append(continuation) } }
     }
 
     func newFile(on id: String, extension: String) throws -> ScopedFile {
-        lock.withLock { blocked }?.wait()
+        wait(at: .newFile)
         guard access == .granted else { throw DriveError.noPermission }
         guard drive(id) != nil else { throw DriveError.missing }
         let number = lock.withLock {
@@ -87,7 +110,11 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
             start: { _ in
                 self.lock.withLock { self.scopes.started += 1 }
                 return true
-            }, stop: { _ in self.lock.withLock { self.scopes.stopped += 1 } })
+            },
+            stop: { _ in
+                self.wait(at: .closing)
+                self.lock.withLock { self.scopes.stopped += 1 }
+            })
     }
 }
 

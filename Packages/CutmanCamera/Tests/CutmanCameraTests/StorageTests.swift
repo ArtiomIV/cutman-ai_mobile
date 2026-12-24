@@ -167,6 +167,7 @@ struct ScopedFileTests {
         let storage = try storage(drives)
         var appeared = 0
         storage.driveAppeared = { appeared += 1 }
+        #expect(storage.drives.isEmpty)
         let now = storage.conditions(usesRegia: true, hasLog: true)
         #expect(storage.plan(.log, now).notice == .driveNotReady(.missing, then: .regia))
         try drives.plug()
@@ -187,6 +188,7 @@ struct ScopedFileTests {
         let drives = FakeDrives()
         try drives.plug()
         let storage = try storage(drives)
+        try await until { storage.drive != nil }
         let now = storage.conditions(usesRegia: true, hasLog: true)
         await storage.measureIfNeeded(for: storage.plan(.log, now))
         #expect(drives.scoped.started == 0)
@@ -195,16 +197,16 @@ struct ScopedFileTests {
         await storage.measureIfNeeded(for: proRes)
         #expect(drives.scoped == (1, 1) && storage.speeds["T7"] != nil && storage.testing == nil)
         drives.pull()
-        storage.refresh()
-        #expect(storage.speeds.isEmpty, "another cable, another speed")
+        try await until { storage.speeds.isEmpty }
     }
 
-    @Test func theShorterSpaceCounts() throws {
+    @Test func theShorterSpaceCounts() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let drives = FakeDrives()
         let rates = FormatRates(standard: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
         try drives.plug(free: ExternalDrive.reserve + 200_000_000 * 5)
         let storage = try storage(drives)
+        try await until { storage.drive != nil }
         let alone = storage.plan(.log, storage.conditions(usesRegia: false, hasLog: true))
         #expect(storage.space(alone, freeBytes: 500_000_000_000, rates: rates) == .warning(minutes: 5))
         let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
@@ -219,15 +221,77 @@ struct ScopedFileTests {
         let storage = try storage(drives)
         let store = try RecordingStore(root: folder.appendingPathComponent("store"))
         let rates = FormatRates(standard: 100, resolution: .uhd4K, fps: 30)
-        let plan = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
-        let take = await storage.take(plan, settings: CameraSettings(), rates: rates, store: store)
+        try await until { storage.drive != nil }
+        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
+        #expect(storage.takeNotice == nil)
+        storage.began()
         take.secondStopped(.init(cause: .disconnected, seconds: 80))
-        try await until { storage.stopNotice != nil }
-        #expect(storage.stopNotice?.title == "Chiavetta scollegata")
+        try await until { storage.takeNotice != nil }
+        #expect(storage.takeNotice?.title == "Chiavetta scollegata")
         // The words of the sketch.
-        #expect(storage.stopNotice?.detail == "La ripresa per la regia continua. Il file Log si ferma a 1:20.")
-        _ = await storage.take(plan, settings: CameraSettings(), rates: rates, store: store)
-        #expect(storage.stopNotice == nil)
+        #expect(storage.takeNotice?.detail == "La ripresa per la regia continua. Il file Log si ferma a 1:20.")
+        _ = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
+        #expect(storage.takeNotice == nil)
+        // Of the take before: not about this one.
+        take.secondStopped(.init(cause: .full, seconds: 90))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(storage.takeNotice == nil && storage.secondStop == nil)
+    }
+
+    /// The operator hears of holes in his file, not of a file that began late.
+    @Test func whatTheOtherFileLost() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        try await until { storage.drive != nil }
+        let store = try RecordingStore(root: folder.appendingPathComponent("store"))
+        let now = storage.conditions(usesRegia: true, hasLog: true)
+        let rates = FormatRates(standard: 100, resolution: .uhd4K, fps: 30)
+        let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
+        storage.began()
+        var outcome = TakeRecorder.Outcome()
+        storage.ended(take, outcome)
+        #expect(storage.takeNotice == nil)
+        outcome.dropped = 12
+        storage.ended(take, outcome)
+        #expect(storage.takeNotice?.detail == "Il tuo file Log ha perso 12 fotogrammi.")
+        #expect(StorageNotice.framesLost(1, .log).detail == "Il tuo file Log ha perso 1 fotogramma.")
+    }
+
+    /// iOS reads the free space from the drive itself.
+    @Test func aDriveThatDoesNotSayHowMuchIsFree() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug(free: 5_000_000_000)
+        let storage = try storage(drives)
+        try await until { storage.drive != nil }
+        drives.hang(.listing)
+        try drives.plug(free: 6_000_000_000)
+        // Would never come back.
+        for _ in 0..<5 { storage.refresh() }
+        #expect(storage.drive?.freeBytes == 5_000_000_000, "the last one known")
+        drives.release()
+        try await until { storage.drive?.freeBytes == 6_000_000_000 }
+    }
+
+    /// The Log on the phone has stopped: its share is free for the regia's.
+    @Test func theSpaceOfAFileThatStopped() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let storage = try storage(FakeDrives())
+        storage.target = .gallery
+        let rates = FormatRates(standard: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
+        #expect(both.second?.place == .phone)
+        // 10 minutes recorded: 1 GB of parts still to make, 2 GB of Log to copy.
+        let free = SpaceBudget.reserve + 1_000_000_000 + 2_000_000_000 + 200_000_000 * 5
+        #expect(storage.space(both, freeBytes: free, rates: rates, recordedMinutes: 10) == .warning(minutes: 1))
+        let stop = SecondFile.Stop(cause: .phoneTooSlow, seconds: 600)
+        #expect(
+            storage.space(both, freeBytes: free, rates: rates, recordedMinutes: 10, stopped: stop)
+                == .warning(minutes: 5))
+        #expect(both.phoneSpace(freeBytes: free, rates: rates, stopped: stop).writtenPerMinute == rates.standard)
     }
 
     @Test func everyNoticeHasItsWords() {
@@ -237,6 +301,12 @@ struct ScopedFileTests {
             #expect(Set(notices.map(\.title)).count == causes.count)
             #expect(notices.allSatisfy { $0.detail.contains("0:03") && $0.detail.contains("regia") == goesOn })
         }
+        // Every one says a title and what to do, or what happens.
+        let others: [StorageNotice] = [
+            .driveNotReady(.busy, then: .regia), .driveNotReady(.busy, then: .gallery(.log)), .openingDrive,
+            .driveDidNotOpen, .standardMissing(kept: nil), .standardMissing(kept: .log), .stillWriting,
+        ]
+        #expect(others.allSatisfy { !$0.title.isEmpty && !$0.detail.contains("adesso") })
         #expect(StorageNotice.clock(.nan) == "0:00" && StorageNotice.clock(3725) == "62:05")
     }
 }
@@ -257,11 +327,41 @@ struct TwoFilesStoreTests {
         return (regia, log)
     }
 
+    /// The copy of a Log is made and tried again like any other: whoever makes
+    /// copies must see it, whoever sends must not.
+    @Test func everythingAndForTheRegia() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let (regia, log) = try pair(store)
+        try store.setGallery(log.id, .failed)
+        #expect(Set(store.everything.map(\.id)) == [regia.id, log.id] && store.forRegia.map(\.id) == [regia.id])
+        #expect(!store.freeIfSafe(log.id) && !store.freeIfInGallery(log.id) && store.hasMovie(log.id))
+        try store.setGallery(log.id, .saved(localIdentifier: "A/L0"))
+        #expect(store.freeIfSafe(log.id))
+    }
+
+    /// Killed before the file on the drive could be found again: its name is
+    /// said, once.
+    @Test(arguments: [true, false]) func aFileOfTheFirstSecond(killed: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let before = try RecordingStore(root: root)
+        var kind = RecordingKind(format: .log, isForRegia: false)
+        kind.drive = DriveFile(driveName: "Samsung T7", fileName: "IMG_0007.MOV")
+        let item = try before.begin(at: date, galleryCopy: false, kind: kind)
+        if !killed { #expect(await before.recoverFailed(item.id) == nil) }
+        let store = try RecordingStore(root: root)
+        #expect(await store.recover().isEmpty)
+        #expect(store.lostOnDrive.map(\.kind.drive?.fileName) == ["IMG_0007.MOV"])
+        let later = try RecordingStore(root: root)
+        #expect(await later.recover().isEmpty && later.lostOnDrive.isEmpty)
+        #expect(later.recording(item.id)?.state == .broken)
+    }
+
     @Test func theLogIsNeverForTheQueue() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try RecordingStore(root: root)
         let (regia, log) = try pair(store)
-        #expect(store.all.map(\.id) == [regia.id] && store.originals.map(\.id) == [log.id])
+        #expect(store.forRegia.map(\.id) == [regia.id] && store.originals.map(\.id) == [log.id])
         try store.setGallery(log.id, .started(localIdentifier: "A/L0"))
         #expect(!store.freeIfSafe(log.id))
         // The Log in the gallery stands for the Standard of its take.
@@ -281,7 +381,7 @@ struct TwoFilesStoreTests {
         raw["kind"] = "later"
         try JSONSerialization.data(withJSONObject: raw).write(to: file)
         let store = try RecordingStore(root: root)
-        #expect(store.all.isEmpty && store.originals.count == 2)
+        #expect(store.forRegia.isEmpty && store.originals.count == 2)
         #expect(!store.freeIfSafe(item.id))
     }
 

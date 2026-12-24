@@ -60,13 +60,11 @@ public struct DriveSpeedTest: Sendable {
 
     /// Throws `CancellationError` when cancelled; the file is gone either way.
     public func run(on id: String) async throws -> DriveSpeed {
-        cleanUp()
-        guard let drive = drives.drive(id) else { throw DriveError.missing }
-        if let free = drive.freeBytes, free < maxBytes + ExternalDrive.reserve { throw DriveError.full }
         let stop = Flag()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                // Seconds of blocking writes: not on Swift's own threads.
+                // Everything that asks something of the drive may block: not
+                // on Swift's own threads.
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result { try write(on: id, stop: stop) })
                 }
@@ -77,6 +75,9 @@ public struct DriveSpeedTest: Sendable {
     }
 
     private func write(on id: String, stop: Flag) throws -> DriveSpeed {
+        cleanUp()
+        guard let drive = drives.drive(id) else { throw DriveError.missing }
+        if let free = drive.freeBytes, free < maxBytes + ExternalDrive.reserve { throw DriveError.full }
         let file = try drives.newFile(on: id, extension: Self.fileExtension)
         // Never over a file that is already there.
         try Data().write(to: file.url, options: .withoutOverwriting)

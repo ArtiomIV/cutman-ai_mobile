@@ -38,7 +38,7 @@ extension CameraController {
     /// until the stop, then it splits again.
     public var isSplitOffForRate: Bool {
         guard let active, active.fps > Self.topAidsFPS else { return false }
-        return state == .recording || state.isClosing
+        return state.isWriting
     }
 
     /// The reason to show next to «Confronta» when it cannot be used, or `nil`.

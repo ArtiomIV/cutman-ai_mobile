@@ -10,12 +10,18 @@ public final class TakeStorage {
     public private(set) var access: DriveAccess
     /// Not in the presets.
     public var target: SaveTarget
+    /// The ids of those that do not answer: no take waits for them.
+    public private(set) var busy: Set<String> = []
     /// Measured this time the drive was connected, by its id.
     public private(set) var speeds: [String: DriveSpeed] = [:]
     /// The drive being measured.
     public private(set) var testing: String?
     /// About the take that runs, or the last one; cleared by the next.
-    public private(set) var stopNotice: StorageNotice?
+    public private(set) var takeNotice: StorageNotice?
+    /// Until every file on the drive is closed, whatever else happens.
+    public var closingNotice: StorageNotice? { closing.isEmpty ? nil : .stillWriting }
+    /// The takes whose file on the drive is late.
+    private var closing: Set<UUID> = []
 
     public let isSupported: Bool
     @ObservationIgnored private let provider: any DriveProviding
@@ -23,7 +29,15 @@ public final class TakeStorage {
     /// Measured, or impossible to: not again until it is plugged in again.
     @ObservationIgnored private var tried: Set<String> = []
     @ObservationIgnored private var listening: Task<Void, Never>?
-    @ObservationIgnored private var test: Task<DriveSpeed, any Error>?
+    @ObservationIgnored private var test: (run: Task<Void, Never>, end: Later<Bool>)?
+    /// A drive may take its time to say how much is free: its own queue, and
+    /// one question at a time.
+    @ObservationIgnored private let asking = DispatchQueue(label: "cutman.camera.drives", qos: .utility)
+    @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var asksAgain = false
+    /// The take that runs, or the last one, and how its second file stopped.
+    @ObservationIgnored private var current: (id: UUID, hasBegun: Bool, isOver: Bool)?
+    @ObservationIgnored private(set) var secondStop: SecondFile.Stop?
     /// A drive appeared: files cut there, or a Standard still to make, can be
     /// looked at now.
     @ObservationIgnored public var driveAppeared: (@MainActor () -> Void)?
@@ -35,7 +49,6 @@ public final class TakeStorage {
         isSupported = provider.isSupported
         access = provider.access
         speedTest = DriveSpeedTest(drives: provider, folder: folder)
-        drives = provider.drives
         let changes = provider.changes()
         listening = Task { [weak self] in
             for await _ in changes {
@@ -43,21 +56,39 @@ public final class TakeStorage {
                 self.refresh()
             }
         }
+        refresh()
     }
 
     deinit { listening?.cancel() }
 
     /// The free space changes by itself: also at every `tick` of the camera.
+    /// Never waits for a drive: until it answers, the last list stays.
     public func refresh() {
-        let before = Set(drives.map(\.id))
-        let now = provider.drives
-        if now != drives { drives = now }
         if access != provider.access { access = provider.access }
+        guard !isAsking else {
+            asksAgain = true
+            return
+        }
+        isAsking = true
+        asking.async { [provider, weak self] in
+            let now = provider.drives
+            Task { @MainActor in self?.answered(now) }
+        }
+    }
+
+    private func answered(_ now: [ExternalDrive]) {
+        isAsking = false
+        let before = Set(drives.map(\.id))
+        if now != drives { drives = now }
         for id in before.subtracting(now.map(\.id)) {
             speeds[id] = nil
             tried.remove(id)
         }
         if !Set(now.map(\.id)).subtracting(before).isEmpty { driveAppeared?() }
+        if asksAgain {
+            asksAgain = false
+            refresh()
+        }
     }
 
     /// «Consenti la chiavetta». Once refused, only iOS's Settings change it.
@@ -76,7 +107,7 @@ public final class TakeStorage {
     }
 
     public func plan(_ format: SaveFormat, _ now: SaveConditions) -> TakePlan {
-        TakePlan(format: format, target: target, now: now, drives: drives, access: access)
+        TakePlan(format: format, target: target, now: now, drives: drives, busy: busy, access: access)
     }
 
     /// What to say before recording; `nil` = all as chosen.
@@ -87,10 +118,12 @@ public final class TakeStorage {
     }
 
     /// The shorter of the phone and the drive.
-    public func space(_ plan: TakePlan, freeBytes: Int64, rates: FormatRates, recordedMinutes: Double = 0)
-        -> SpaceBudget.Level
-    {
-        let phone = plan.phoneSpace(freeBytes: freeBytes, rates: rates)
+    /// - Parameter stopped: how the second file of this take did.
+    public func space(
+        _ plan: TakePlan, freeBytes: Int64, rates: FormatRates, recordedMinutes: Double = 0,
+        stopped: SecondFile.Stop? = nil
+    ) -> SpaceBudget.Level {
+        let phone = plan.phoneSpace(freeBytes: freeBytes, rates: rates, stopped: stopped)
         // A full drive ends its own file only: the take stops for it when it
         // has no other.
         guard plan.main == nil, let drive = plan.driveSpace(of: drive, rates: rates),
@@ -102,18 +135,27 @@ public final class TakeStorage {
     // MARK: - Speed
 
     /// Measures the chosen drive, once, when ProRes goes there. Never while
-    /// recording.
+    /// recording, nor while a file is being closed.
     public func measureIfNeeded(for plan: TakePlan) async {
-        guard plan.second?.format == .logProRes, let id = drive?.id, testing == nil,
+        guard plan.second?.format == .logProRes, let id = drive?.id, testing == nil, closing.isEmpty,
             tried.insert(id).inserted
         else { return }
         testing = id
-        let speedTest = speedTest
-        let test = Task { try await speedTest.run(on: id) }
-        self.test = test
-        let result = await test.result
-        self.test = nil
+        let (speedTest, end) = (speedTest, Later<Bool>())
+        let run = Task { [weak self] in
+            let result: Result<DriveSpeed, any Error>
+            do { result = .success(try await speedTest.run(on: id)) } catch { result = .failure(error) }
+            self?.measured(id, result)
+            end.set(true)
+        }
+        test = (run, end)
+        await run.value
+    }
+
+    private func measured(_ id: String, _ result: Result<DriveSpeed, any Error>) {
+        test = nil
         testing = nil
+        busy.remove(id)
         switch result {
         case .success(let speed): if drives.contains(where: { $0.id == id }) { speeds[id] = speed }
         // For a take: measured after it.
@@ -124,29 +166,84 @@ public final class TakeStorage {
         refresh()
     }
 
-    /// Returns when the drive is free.
-    public func stopMeasuring() async {
-        test?.cancel()
-        _ = await test?.result
+    /// Returns when the drive is free, or is known not to answer.
+    func stopMeasuring() async {
+        guard let test, let id = testing, !busy.contains(id) else { return }
+        test.run.cancel()
+        guard await test.end.get(within: TakeRecorder.moment) == nil, testing == id else { return }
+        busy.insert(id)
     }
 
     // MARK: - The take
 
-    public func take(
-        _ plan: TakePlan, settings: CameraSettings, rates: FormatRates, store: RecordingStore,
-        now: @escaping @Sendable () -> Date = Date.init
+    /// The files of a take about to start, as the drives are now.
+    func take(
+        _ format: SaveFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates,
+        store: RecordingStore, date: @escaping @Sendable () -> Date = Date.init
     ) async -> Take {
         await stopMeasuring()
-        stopNotice = nil
-        return Take(plan: plan, store: store, drives: provider, settings: settings, rates: rates, now: now) {
-            [weak self] stop in
-            Task { @MainActor in self?.tell(stop, plan) }
+        let plan = plan(format, now)
+        let id = UUID()
+        current = (id, hasBegun: false, isOver: false)
+        secondStop = nil
+        takeNotice = plan.waitsForDrive ? .openingDrive : nil
+        // Shown nowhere until now: it was found out here.
+        if case .driveNotReady(.busy, _) = plan.notice { takeNotice = plan.notice }
+        return Take(
+            plan: plan, store: store, drives: provider, settings: settings, rates: rates, now: date, id: id,
+            secondStopped: { [weak self] stop in Task { @MainActor in self?.stopped(stop, plan, id) } },
+            standardMissing: { [weak self] in
+                Task { @MainActor in self?.standardMissing(plan, id) }
+            })
+    }
+
+    /// The camera writes.
+    func began() {
+        current?.hasBegun = true
+        if takeNotice == .openingDrive { takeNotice = nil }
+    }
+
+    func didNotBegin(_ take: Take) {
+        current?.isOver = true
+        if take.plan.waitsForDrive { takeNotice = .driveDidNotOpen }
+    }
+
+    /// The take is over. Its file on the drive may still be open: `closed`.
+    func ended(_ take: Take, _ outcome: TakeRecorder.Outcome) {
+        current?.isOver = true
+        if outcome.late == nil {
+            tell(take, outcome)
+        } else if take.plan.second?.isOnDrive == true, outcome.stopped?.cause != .disconnected {
+            closing.insert(take.id)
         }
     }
 
-    private func tell(_ stop: SecondFile.Stop, _ plan: TakePlan) {
-        guard let second = plan.second else { return }
-        stopNotice = .secondStopped(stop.cause, second.format, seconds: stop.seconds, goesOn: plan.main != nil)
+    /// The second file that was late is closed.
+    func closed(_ take: Take, _ outcome: TakeRecorder.Outcome) {
+        closing.remove(take.id)
+        tell(take, outcome)
+    }
+
+    private func tell(_ take: Take, _ outcome: TakeRecorder.Outcome) {
+        if let stop = outcome.stopped { return stopped(stop, take.plan, take.id) }
+        guard take.id == current?.id, let second = take.plan.second, outcome.dropped > 0, takeNotice == nil else {
+            return
+        }
+        takeNotice = .framesLost(outcome.dropped, second.format)
+    }
+
+    private func stopped(_ stop: SecondFile.Stop, _ plan: TakePlan, _ id: UUID) {
+        // By now the notices may be of another take.
+        guard id == current?.id, let second = plan.second else { return }
         refresh()
+        // It never opened, and nothing was recorded: `didNotBegin` says so.
+        guard current?.hasBegun == true || !plan.waitsForDrive else { return }
+        secondStop = stop
+        takeNotice = .secondStopped(
+            stop.cause, second.format, seconds: stop.seconds, goesOn: plan.main != nil && current?.isOver == false)
+    }
+
+    private func standardMissing(_ plan: TakePlan, _ id: UUID) {
+        if id == current?.id { takeNotice = .standardMissing(kept: plan.second?.format) }
     }
 }

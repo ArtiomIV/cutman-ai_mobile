@@ -18,6 +18,8 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     let lut: LUTRenderer
+    /// `LUTRenderer.render`; tests make it fail.
+    private let render: (_ frame: CVPixelBuffer, _ withLUT: Bool) throws -> CVPixelBuffer
     /// `nil` = no comparisons nor aids on this phone; the camera works.
     let composer: PreviewComposer?
     /// «LUT nel video».
@@ -26,8 +28,10 @@ final class FrameRouter: @unchecked Sendable {
     /// Who waits for the next frame, small.
     private var small: [(rotation: Int, reply: Reply<SmallFrame?>)] = []
 
-    init() throws {
-        lut = try LUTRenderer()
+    init(render: ((_ frame: CVPixelBuffer, _ withLUT: Bool) throws -> CVPixelBuffer)? = nil) throws {
+        let lut = try LUTRenderer()
+        self.lut = lut
+        self.render = render ?? { try lut.render($0, withLUT: $1) }
         composer = try? PreviewComposer()
     }
 
@@ -54,29 +58,16 @@ final class FrameRouter: @unchecked Sendable {
         deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) -> Result {
         let started = DispatchTime.now().uptimeNanoseconds
-        var shown = original
-        var failed = false
         let asked = lock.withLock {
             defer { small = [] }
             return small
         }
-        var original = original
-        do {
-            shown = try lut.render(original)
-            if LUTRenderer.isLog(original) {
-                // A second pass only for who needs the picture without the LUT.
-                let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.isPlain == false)
-                original = needsPlain ? try lut.render(original, withLUT: false) : shown
-            }
-        } catch {
-            failed = true
-            // The original goes on: a video without the LUT is better than
-            // none. Not a Log: nobody could look at it.
-            if LUTRenderer.isLog(original) {
-                write(nil)
-                asked.forEach { $0.reply.send(nil) }
-                return Result(screen: nil, renderSeconds: 0, renderFailed: true)
-            }
+        // A second pass only for who needs the picture without the LUT.
+        let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.isPlain == false)
+        guard let (original, shown, failed) = pictures(original, needsPlain: needsPlain) else {
+            write(nil)
+            asked.forEach { $0.reply.send(nil) }
+            return Result(screen: nil, renderSeconds: 0, renderFailed: true)
         }
         let spent = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
         write(lutInVideo ? shown : original)
@@ -84,5 +75,19 @@ final class FrameRouter: @unchecked Sendable {
         let outcome =
             composer?.submit(original: original, shown: shown, isRecording: isRecording, deliver: deliver) ?? .plain
         return Result(screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed)
+    }
+
+    /// The frame in Rec.709 without and with the LUT: the other one is better
+    /// than none. `nil` = a Log that cannot be converted: nobody could
+    /// look at it.
+    private func pictures(
+        _ frame: CVPixelBuffer, needsPlain: Bool
+    ) -> (original: CVPixelBuffer, shown: CVPixelBuffer, failed: Bool)? {
+        let isLog = LUTRenderer.isLog(frame)
+        let shown = try? render(frame, true)
+        if !isLog { return (frame, shown ?? frame, shown == nil) }
+        if let shown, !needsPlain { return (shown, shown, false) }
+        guard let plain = try? render(frame, false) else { return shown.map { ($0, $0, true) } }
+        return (plain, shown ?? plain, shown == nil)
     }
 }

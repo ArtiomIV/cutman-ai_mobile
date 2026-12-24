@@ -9,8 +9,12 @@ private final class Told: @unchecked Sendable {
     // @unchecked: touched only under `lock`.
     private let lock = NSLock()
     private var list: [SecondFile.Stop] = []
+    private var count = 0
     var stops: [SecondFile.Stop] { lock.withLock { list } }
     func add(_ stop: SecondFile.Stop) { lock.withLock { list.append(stop) } }
+    /// How many times it was said that the regia gets no pictures.
+    var standardMissing: Int { lock.withLock { count } }
+    func addMissing() { lock.withLock { count += 1 } }
 }
 
 /// A take on real encoders, small and faster than real time, on a drive made
@@ -52,7 +56,7 @@ private struct Stage {
         let told = told
         let take = Take(
             plan: plan, store: store, drives: drives, settings: CameraSettings(), rates: rates, now: Date.init,
-            secondStopped: { told.add($0) })
+            secondStopped: { told.add($0) }, standardMissing: { told.addMissing() })
         return try TakeRecorder(take) { _ in
             MovieWriter.Format(
                 width: 640, height: 360, fps: Self.fps, rotation: 0,
@@ -60,14 +64,19 @@ private struct Stage {
         }
     }
 
-    /// - Parameter waits: for the encoders; the camera does not.
-    func record(_ frames: Range<Int>, _ recorder: TakeRecorder, waits: Bool = true) async throws {
+    /// - Parameters:
+    ///   - waits: for the encoders; the camera does not.
+    ///   - converts: false = the Log cannot be made a Standard.
+    func record(
+        _ frames: Range<Int>, _ recorder: TakeRecorder, waits: Bool = true, converts: Bool = true
+    ) async throws {
         for index in frames {
             let deadline = Date().addingTimeInterval(20)
             while waits, !recorder.isReady, Date() < deadline { try await Task.sleep(for: .milliseconds(2)) }
             let seconds = Double(index) / Double(Self.fps)
             try recorder.append(
-                standard: standard, original: original, at: CMTime(value: CMTimeValue(index), timescale: 30))
+                standard: converts ? standard : nil, original: original,
+                at: CMTime(value: CMTimeValue(index), timescale: 30))
             try recorder.append(audio: try sound(at: seconds, samples: 48_000 / Self.fps))
         }
     }
@@ -122,9 +131,9 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let outcome = await recorder.finish()
         try stage.settle(outcome)
 
-        let regia = try #require(stage.store.all.first)
+        let regia = try #require(stage.store.forRegia.first)
         let kept = try #require(stage.store.originals.first)
-        #expect(stage.store.all.count == 1 && stage.store.originals.count == 1)
+        #expect(stage.store.forRegia.count == 1 && stage.store.originals.count == 1)
         #expect(regia.kind.format == .standard && regia.state == .finished && regia.gallery == .off)
         #expect(kept.kind.format == format && kept.state == .finished && kept.kind.take == regia.kind.take)
         #expect(kept.kind.drive?.driveName == "Samsung T7" && kept.gallery == .off)
@@ -150,7 +159,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let log = try #require(stage.store.originals.first)
         #expect(log.gallery == .wanted && log.originalName.hasSuffix("_LOG.MOV"))
         #expect(try await decoded(stage.store.movieURL(log.id)) == 30)
-        #expect(stage.store.all.count == 1 && stage.drives.scoped == (0, 0))
+        #expect(stage.store.forRegia.count == 1 && stage.drives.scoped == (0, 0))
     }
 
     /// What the file says of its colours is what a grading program reads.
@@ -161,7 +170,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         #expect(await recorder.opened())
         try await stage.record(0..<10, recorder)
         _ = await recorder.finish()
-        #expect(stage.store.all.isEmpty, "without the regia there is one file")
+        #expect(stage.store.forRegia.isEmpty, "without the regia there is one file")
         let track = try #require(
             try await AVURLAsset(url: try stage.onDrive()[0]).loadTracks(withMediaType: .video).first)
         let description = try #require(try await track.load(.formatDescriptions).first)
@@ -197,7 +206,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try await stage.record(0..<20, recorder)
         let outcome = await recorder.finish()
         try stage.settle(outcome)
-        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 20)
+        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 20)
         #expect(try await decoded(try #require(try stage.onDrive().first)) == 20)
         #expect(stage.drives.scoped == (1, 1) && stage.told.stops.isEmpty)
     }
@@ -213,7 +222,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try await stage.record(60..<90, recorder)
         try stage.settle(await recorder.finish())
         #expect(stage.told.stops.map(\.cause) == [.disconnected])
-        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 90)
+        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 90)
         #expect(stage.drives.scoped == (1, 1))
     }
 
@@ -230,8 +239,77 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let kept = try #require(stage.told.stops.first).seconds
         #expect(abs(kept - 59.0 / 30) < 0.01)
         #expect(try await decoded(try stage.onDrive()[0]) == 60, "the reserve leaves room to close it")
-        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 75)
+        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 75)
         #expect(stage.store.originals.first?.state == .finished && stage.drives.scoped == (1, 1))
+    }
+
+    /// Faster than the encoders: what is not in a file is counted as lost.
+    @Test(arguments: [true, false]) func everyFrameIsCounted(onDrive: Bool) async throws {
+        let stage = try Stage()
+        defer { stage.remove() }
+        let recorder = try stage.recorder(.log, on: onDrive ? .drive(id: "T7", name: "Samsung T7") : .gallery)
+        var given = 0
+        while recorder.dropped == 0, given < 2000 {
+            try await stage.record(given..<(given + 1), recorder, waits: false)
+            given += 1
+        }
+        let outcome = await recorder.finish()
+        let main = try #require(outcome.phone.first).result.get()
+        let second = try #require(onDrive ? outcome.drive.first : outcome.phone.last).result.get()
+        #expect(main.dropped > 0 && main.frames + main.dropped == given, "\(main)")
+        #expect(second.frames + outcome.dropped + recorder.skipped == given, "\(second), \(outcome.dropped)")
+        #expect(try await decoded(main.url) == main.frames)
+        #expect(try await decoded(second.url) == second.frames)
+        #expect(stage.told.stops.isEmpty)
+    }
+
+    /// A Log alone on the phone goes on, as a Standard does.
+    @Test func theOnlyFileOfThePhoneLosesFrames() async throws {
+        let stage = try Stage()
+        defer { stage.remove() }
+        let recorder = try stage.recorder(.log, on: .gallery, usesRegia: false)
+        var given = 0
+        // More than would end a file on a drive.
+        while recorder.dropped < 40, given < 5000 {
+            try await stage.record(given..<(given + 1), recorder, waits: false)
+            given += 1
+        }
+        let outcome = await recorder.finish()
+        let log = try #require(outcome.phone.first).result.get()
+        #expect(outcome.dropped >= 40 && stage.told.stops.isEmpty)
+        #expect(log.frames + outcome.dropped + recorder.skipped == given)
+    }
+
+    /// Said after a second of them, and once.
+    @Test func framesThatCannotBeConverted() async throws {
+        let stage = try Stage()
+        defer { stage.remove() }
+        let recorder = try stage.recorder(.log)
+        try await stage.record(0..<29, recorder, converts: false)
+        try await stage.record(29..<30, recorder)
+        try await stage.record(30..<59, recorder, converts: false)
+        #expect(stage.told.standardMissing == 0)
+        try await stage.record(59..<120, recorder, converts: false)
+        #expect(stage.told.standardMissing == 1)
+        let outcome = await recorder.finish()
+        #expect(try outcome.drive.first?.result.get().frames == 120, "the Log does not need it")
+    }
+
+    /// Its own word: neither «no video», nor a file to judge.
+    @Test func theDriveIsSlowToClose() async throws {
+        let stage = try Stage()
+        defer { stage.remove() }
+        let recorder = try stage.recorder(.log, usesRegia: false)
+        #expect(await recorder.opened())
+        try await stage.record(0..<45, recorder)
+        stage.drives.hang(.closing)
+        let outcome = await recorder.finish()
+        let late = try #require(outcome.late)
+        #expect(outcome.drive.isEmpty && outcome.stopped == nil && abs(late.seconds - 44.0 / 30) < 0.1)
+        #expect(stage.store.originals.map(\.state) == [.recording])
+        stage.drives.release()
+        #expect(await late.end.value.drive.count == 1)
+        #expect(stage.store.originals.map(\.state) == [.finished] && stage.store.unsettled.isEmpty)
     }
 
     /// The drive takes nothing: few frames are held, and the regia loses none.
@@ -250,7 +328,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         stage.drives.release()
         let outcome = await recorder.finish()
         try stage.settle(outcome)
-        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 120)
+        #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 120)
         #expect(stage.store.originals.isEmpty, "nothing was written: no trace")
         #expect(stage.drives.scoped.started == stage.drives.scoped.stopped)
     }
@@ -264,11 +342,11 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try await stage.record(0..<5, recorder, waits: false)
         let started = Date()
         let outcome = await recorder.finish()
-        #expect(Date().timeIntervalSince(started) < SecondFile.patience + 2)
-        #expect(outcome.drive == nil)
-        #expect(outcome.phone.count == 1)
+        #expect(Date().timeIntervalSince(started) < 3)
+        #expect(outcome.late != nil && outcome.drive.isEmpty && outcome.phone.count == 1)
         stage.drives.release()
-        try await until { stage.drives.scoped == (1, 1) }
+        _ = await outcome.late?.end.value
+        #expect(stage.drives.scoped == (1, 1) && stage.store.originals.isEmpty, "not one frame: no trace")
     }
 
     /// Without the regia the drive's file is the only one: the take ends.
@@ -284,7 +362,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
             try await stage.record(30..<31, recorder)
         }
         let outcome = await recorder.finish()
-        #expect(outcome.phone.isEmpty && outcome.drive?.count == 1)
+        #expect(outcome.phone.isEmpty && outcome.drive.count == 1)
         #expect(stage.drives.scoped == (1, 1))
     }
 
@@ -299,7 +377,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let refused = try stage.recorder(.log, usesRegia: false)
         #expect(!(await refused.opened()))
         _ = await recorder.finish()
-        #expect(await refused.finish().drive?.isEmpty == true)
+        #expect(await refused.finish().drive.isEmpty)
         #expect(stage.store.originals.isEmpty, "nothing recorded, no trace")
         #expect(stage.drives.scoped.started == stage.drives.scoped.stopped)
     }
@@ -323,8 +401,8 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let store = try RecordingStore(root: later)
         let recovered = await store.recover()
         #expect(recovered.count == 2)
-        let regia = try #require(store.all.first)
-        #expect(store.all.count == 1 && regia.state == .finished)
+        let regia = try #require(store.forRegia.first)
+        #expect(store.forRegia.count == 1 && regia.state == .finished)
         #expect(await seconds(store.movieURL(regia.id)) >= 400.0 / 30 - 2 * MovieWriter.fragmentSeconds)
         #expect(store.originals.map(\.state) == [.finished])
         #expect(await seconds(try stage.onDrive()[0]) >= MovieWriter.driveFragmentSeconds - 1)
@@ -340,10 +418,10 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try await until { target == .gallery || stage.store.originals.first?.kind.drive?.bookmark != nil }
         let outcome = await recorder.finish()
         try stage.settle(outcome)
-        let file = try #require((outcome.phone + (outcome.drive ?? [])).first).result.get()
+        let file = try #require((outcome.phone + outcome.drive).first).result.get()
         #expect(file.frames == frames && file.dropped == 0, "\(file), \(recorder.dropped), \(stage.told.stops)")
         #expect(try await decoded(file.url) == frames)
-        #expect(stage.store.all.isEmpty && stage.store.owingStandard.count == 1)
+        #expect(stage.store.forRegia.isEmpty && stage.store.owingStandard.count == 1)
     }
 
     private func leftovers(_ stage: Stage) throws -> [String] {
@@ -361,7 +439,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         let maker = StandardMaker(store: stage.store) { _ in { _ in try frame([0.5, 0.5, 0.5]) } }
         let made = await maker.makeAll { progress.add(.init(cause: .failed, seconds: $0.fraction)) }
         let standard = try #require(made.first)
-        #expect(made.count == 1 && stage.store.all == made && standard.kind.isForRegia && standard.gallery == .off)
+        #expect(made.count == 1 && stage.store.forRegia == made && standard.kind.isForRegia && standard.gallery == .off)
         #expect(standard.startedAt == log.startedAt && standard.kind.take == log.kind.take)
         let file = stage.store.movieURL(standard.id)
         #expect(try await decoded(file) == 60)
@@ -387,7 +465,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         #expect(await Task { await cancelled.makeAll() }.value.isEmpty)
         #expect(count.stops.count == 20)
         #expect(try leftovers(stage).isEmpty)
-        #expect(stage.store.all.isEmpty && stage.store.owingStandard.count == 1)
+        #expect(stage.store.forRegia.isEmpty && stage.store.owingStandard.count == 1)
         let maker = StandardMaker(store: stage.store) { _ in { _ in try frame([0.5, 0.5, 0.5]) } }
         #expect(await maker.makeAll().count == 1)
     }
@@ -459,7 +537,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
             #expect(Date().timeIntervalSince(started) < SecondFile.patience + 3)
             try stage.settle(outcome)
             #expect(stage.told.stops.map(\.cause) == [.disconnected])
-            #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == 600)
+            #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 600)
             try disk.attach()
             let left = try await decoded(try #require(try stage.onDrive().first { $0.pathExtension == "MOV" }))
             let promised = try #require(stage.told.stops.first).seconds
@@ -483,7 +561,7 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
             }
             try stage.settle(await recorder.finish())
             #expect(stage.told.stops.map(\.cause) == [.full])
-            #expect(try await decoded(stage.store.movieURL(try #require(stage.store.all.first).id)) == frames)
+            #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == frames)
             let left = try await decoded(try #require(try stage.onDrive().first { $0.pathExtension == "MOV" }))
             #expect(left >= 270, "\(left) of \(frames)")
         }

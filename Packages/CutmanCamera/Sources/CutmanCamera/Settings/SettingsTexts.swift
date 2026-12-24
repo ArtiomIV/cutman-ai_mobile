@@ -147,12 +147,16 @@ public enum ChangeRefusal: Sendable, Equatable {
     /// They change the shape of the file being written.
     case whileRecording([SettingDifference.Setting])
     case cameraFailed
+    /// A lens that cannot go on with the Log being recorded.
+    case lensWithoutLog(fps: Int)
 
     public var text: String {
         switch self {
         case .whileRecording(let settings):
             "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova"
                 + (settings.isEmpty ? "." : " (\(settings.map(\.name).joined(separator: ", "))).")
+        case .lensWithoutLog(let fps):
+            "Questo obiettivo non ha il Log a \(fps) fps. Ferma la ripresa e riprova."
         case .cameraFailed: "La camera non ha accettato i valori: restano quelli di prima."
         }
     }

@@ -63,6 +63,7 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var lutOn = false
     private var films = 0
     private var recorder: TakeRecorder?
+    private var closingLog: Latch?
     private var canApply = true
     private var values: CameraReadout?
     private var setups: [PreviewSetup] = []
@@ -90,6 +91,11 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     /// More than 0 = real files, of so many frames each, by the real writers.
     var framesToFilm: Int { get { lock.withLock { films } } set { lock.withLock { films = newValue } } }
+    /// The second file of the phone is closed only when this opens.
+    var lateLog: Latch? {
+        get { lock.withLock { closingLog } }
+        set { lock.withLock { closingLog = newValue } }
+    }
     /// Off = a camera that knows only `configure`.
     var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
     var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
@@ -133,7 +139,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     private func film(_ take: Take) async throws {
         let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: 0, audio: nil) }
-        guard await recorder.opened() else { throw CaptureError.noFile }
+        guard await recorder.opened() else {
+            _ = await recorder.finish()
+            throw CaptureError.noFile
+        }
         let (standard, original) = (try frame([0.5, 0.5, 0.5]), try logFrame([0.49, 0.49, 0.49]))
         for index in 0..<framesToFilm {
             while !recorder.isReady { try await Task.sleep(for: .milliseconds(2)) }
@@ -147,7 +156,18 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
             defer { recorder = nil }
             return recorder
         }
-        if let filmed { return await filmed.finish() }
+        if let filmed {
+            var outcome = await filmed.finish()
+            guard let lateLog else { return outcome }
+            let log = TakeRecorder.Outcome(phone: [outcome.phone.removeLast()])
+            outcome.late = .init(
+                seconds: 1.5,
+                end: Task {
+                    await lateLog.wait()
+                    return log
+                })
+            return outcome
+        }
         let running = lock.withLock {
             defer { url = nil }
             return url
