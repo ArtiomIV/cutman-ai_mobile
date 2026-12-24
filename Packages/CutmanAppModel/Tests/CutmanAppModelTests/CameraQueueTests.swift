@@ -4,7 +4,7 @@ import Testing
 
 @testable import CutmanAppModel
 
-private final class FakeCamera: CameraRecordings, @unchecked Sendable {
+final class FakeCamera: CameraRecordings, @unchecked Sendable {
     // @unchecked: every member is touched only under `lock`.
     private let lock = NSLock()
     private var ready: [NewTransfer]
@@ -16,6 +16,7 @@ private final class FakeCamera: CameraRecordings, @unchecked Sendable {
         self.safe = safe
     }
 
+    func add(_ new: NewTransfer) { lock.withLock { ready.append(new) } }
     var log: [String] { lock.withLock { calls } }
     func toSend() -> [NewTransfer] { lock.withLock { ready } }
     func secure(recordingID: String) async -> Bool {
@@ -37,6 +38,7 @@ struct CameraQueueTests {
         automatic: true)
 
     private func model(_ h: Harness, _ camera: FakeCamera) -> AppModel {
+        h.prefs.usesRegia = true
         var deps = h.dependencies()
         deps.camera = camera
         return AppModel(dependencies: deps)

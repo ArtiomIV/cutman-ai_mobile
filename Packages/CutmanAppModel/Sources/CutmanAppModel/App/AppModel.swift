@@ -40,7 +40,11 @@ public final class AppModel {
     // MARK: Screens
     public var selectedTab: AppTab
     public private(set) var record: PairingRecord?
-    public private(set) var connection: ConnectionStatus
+    public internal(set) var connection: ConnectionStatus
+    /// «Usa la regia» (AppModel+Regia.swift); every change is saved.
+    public internal(set) var usesRegia: Bool {
+        didSet { deps.preferences.usesRegia = usesRegia }
+    }
     /// The queue, newest first, without cancelled items.
     public private(set) var items: [TransferItem] = []
     public private(set) var eventNames: [String: String]
@@ -105,6 +109,7 @@ public final class AppModel {
     @ObservationIgnored private var started = false
     /// The saved pairing could not be read (Keychain locked): asked again.
     @ObservationIgnored private var recordUnreadable = false
+    var isRecordUnreadable: Bool { recordUnreadable }
     /// The runtime could not be built for a passing reason: built again.
     @ObservationIgnored private var runtimePending = false
     /// `/me` without an answer in a row: past `failoverAfter`, the other
@@ -124,6 +129,8 @@ public final class AppModel {
 
     /// The passes of the queue running now (`runPass`).
     @ObservationIgnored private var passes: [UUID: Task<Void, Never>] = [:]
+    /// «Usa la regia» taking effect: one change after the other.
+    @ObservationIgnored var regiaChange: Task<Void, Never>?
     /// The heat pause reaching the transports: one change after the other.
     @ObservationIgnored private var pauseChange: Task<Void, Never>?
 
@@ -160,8 +167,16 @@ public final class AppModel {
             recordUnreadable = true
         }
         record = saved
-        connection = saved == nil && !recordUnreadable ? .notPaired : .checking
-        selectedTab = tab ?? (saved == nil && !recordUnreadable ? .connection : .camera)
+        // Never chosen: a phone that was never paired is only a camera. One
+        // that still has to tell a regia goodbye was.
+        // (Not readable yet: decided when it is, `readRecordAgain`.)
+        let chosen = dependencies.preferences.usesRegia
+        let wasPaired = saved != nil || !PendingUnpairStore(store: dependencies.secrets).all().isEmpty
+        let uses = chosen ?? (wasPaired || recordUnreadable)
+        if wasPaired { dependencies.preferences.usesRegia = uses }
+        usesRegia = uses
+        connection = !uses ? .off : saved == nil && !recordUnreadable ? .notPaired : .checking
+        selectedTab = tab ?? (saved == nil && !recordUnreadable && chosen != false ? .connection : .camera)
         eventNames = dependencies.preferences.eventNames
         autoSend = dependencies.preferences.autoSend ?? AutoSendState()
         toast = ToastCenter()
@@ -210,6 +225,8 @@ public final class AppModel {
     public func start(loop: Bool = true, timing: LoopTiming = .standard) async {
         guard !started else { return }
         started = true
+        // Killed while it was being turned off.
+        if !usesRegia { closeAutoSend() }
         endAutoSendIfOver()
         if let record {
             await openRuntime(record)
@@ -351,10 +368,19 @@ public final class AppModel {
     /// Queues what the camera recorded, paired or not and whatever
     /// «Invio automatico» says (that one is about the gallery). Called when a
     /// recording is closed and at every wake: one left behind by a crash or
-    /// by a failed save is found again.
+    /// by a failed save is found again. With the regia not in use they are
+    /// left out instead, for good.
     @discardableResult
     public func queueCameraRecordings() async -> Int {
-        let ready = deps.camera.toSend()
+        guard usesRegia else {
+            await leaveOutCameraRecordings()
+            return 0
+        }
+        return await queue(deps.camera.toSend())
+    }
+
+    @discardableResult
+    func queue(_ ready: [NewTransfer]) async -> Int {
         guard !ready.isEmpty else { return 0 }
         var present = await recordingsInTheStore()
         var queued = 0
@@ -387,7 +413,7 @@ public final class AppModel {
     private func changeHeatPause(to paused: Bool) {
         guard paused != isSendingPausedForHeat else { return }
         isSendingPausedForHeat = paused
-        if paused { passes.values.forEach { $0.cancel() } }
+        if paused { cutPasses() }
         let previous = pauseChange
         pauseChange = Task {
             await previous?.value
@@ -396,6 +422,14 @@ public final class AppModel {
         }
         // Soon, not at the loop's next turn; in the background the wake does it.
         if !paused, isActive, started { Task { await self.runPass() } }
+    }
+
+    func cutPasses() {
+        passes.values.forEach { $0.cancel() }
+    }
+
+    func passesEnded() async {
+        for pass in passes.values { await pass.value }
     }
 
     /// One pass of the queue, unless the phone is hot. The caller's cancel
@@ -574,6 +608,10 @@ public final class AppModel {
         if runtime == nil, runtimePending, let record {
             await openRuntime(record)
         }
+        guard usesRegia else {
+            connection = .off
+            return
+        }
         guard let runtime, let asked = record else {
             if record == nil, !recordUnreadable, connection != .pairingLost { connection = .notPaired }
             return
@@ -586,7 +624,8 @@ public final class AppModel {
             result = .failure(error)
         }
         // A pairing replaced while asking: its answer is old, it changes nothing.
-        guard askedBy == runtimeID, record == asked else { return }
+        // Turned off while asking: the same.
+        guard askedBy == runtimeID, record == asked, usesRegia else { return }
         if case .failure = result { regiaDidNotSay() }
         switch result {
         case .success(let me):
@@ -626,6 +665,7 @@ public final class AppModel {
             return
         }
         recordUnreadable = false
+        if deps.preferences.usesRegia == nil { usesRegia = saved != nil || !pendingUnpairings.isEmpty }
         guard record == nil else { return }
         record = saved
         if let saved {
@@ -633,13 +673,22 @@ public final class AppModel {
             await openRuntime(saved)
         } else {
             await cleanOldQueue(using: offline)
-            connection = .notPaired
+            connection = usesRegia ? .notPaired : .off
         }
     }
 
-    private func openRuntime(_ record: PairingRecord) async {
+    func openRuntime(_ record: PairingRecord) async {
         do {
             let runtime = try deps.makeRuntime(record)
+            guard usesRegia else {
+                // Closed at once, never started: the parts iOS still carries
+                // for an app killed while it was being turned off stop here.
+                await runtime.shutdown()
+                runtimePending = false
+                connection = .off
+                await cleanOldQueue(using: offline)
+                return
+            }
             runtimeID = UUID()
             self.runtime = runtime
             runtimePending = false
@@ -663,7 +712,7 @@ public final class AppModel {
     /// Ends the current runtime for good, BEFORE another one starts: its
     /// queue sends nothing more, its late answers are ignored, its session
     /// is closed (a token never crosses to another regia).
-    private func endRuntime() async {
+    func endRuntime() async {
         guard let old = runtime else { return }
         runtime = nil
         runtimeID = UUID()
@@ -750,6 +799,8 @@ public final class AppModel {
             return false
         }
         deps.preferences.regiaReached = true
+        // A QR of the regia: it is wanted.
+        usesRegia = true
         // The old queue and session end before the new ones start: nothing
         // is sent twice, and no token of one pairing reaches the other.
         await endRuntime()
@@ -890,6 +941,7 @@ public final class AppModel {
         let live = items.filter { !$0.state.isFinal }
         // 1. The old queue stops; its session stays in memory only, for
         //    `DELETE /me` below.
+        //    (Regia not in use: this one call goes, the user asked for it.)
         let session = runtime?.regia
         if let old = runtime {
             runtime = nil
@@ -927,7 +979,7 @@ public final class AppModel {
             failed.append(videosLeft == 1 ? "1 video della lista" : "\(videosLeft) video della lista")
         }
         record = nil
-        connection = .notPaired
+        connection = usesRegia ? .notPaired : .off
         pairing.cancel()
         scanAfterRecording = nil
         // Recording: the operator stays where they are, the messages say it.
@@ -995,6 +1047,8 @@ public final class AppModel {
         switch outcome {
         case .done:
             toast.show("Telefono scollegato, anche in regia: la sua etichetta è di nuovo libera.", .done)
+        case .retryLater where pending != nil && !usesRegia:
+            toast.show("Telefono scollegato. La regia non risponde: glielo dico quando riaccendi «Usa la regia».", .done)
         case .retryLater where pending != nil:
             toast.show("Telefono scollegato. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
         case .giveUp, .retryLater:
@@ -1080,6 +1134,7 @@ public final class AppModel {
     /// one whose pause is over (`force`: launch, foreground, Wi-Fi change:
     /// every one). Records older than `PendingUnpair.lifetime` go.
     func retryUnpairings(force: Bool) async {
+        guard usesRegia else { return }
         _ = await serialUnpairing { model in
             await model.runPendingUnpairings(trigger: force ? .event : .scheduled, pin: nil, extra: [])
         }
@@ -1231,19 +1286,20 @@ public final class AppModel {
         }
         toast.show(
             Self.pickSummary(
-                added: added, already: already, refused: refused, unreadable: unreadable, paired: record != nil,
+                added: added, already: already, refused: refused, unreadable: unreadable,
+                waitsFor: !usesRegia ? "quando accendi «Usa la regia»" : record == nil ? "dopo il collegamento" : nil,
                 outsideSelection: outsideSelection),
             added > 0 || already > 0 ? .done : .refused)
     }
 
     /// The toast after picking: `2 video in coda · 1 non si può leggere`.
     static func pickSummary(
-        added: Int, already: Int, refused: Int, unreadable: Int, paired: Bool, outsideSelection: Bool = false
+        added: Int, already: Int, refused: Int, unreadable: Int, waitsFor: String?, outsideSelection: Bool = false
     ) -> String {
         var parts: [String] = []
         if added > 0 {
             let queued = added == 1 ? "1 video in coda" : "\(added) video in coda"
-            parts.append(paired ? queued : queued + ": partono dopo il collegamento")
+            parts.append(waitsFor.map { "\(queued): \(added == 1 ? "parte" : "partono") \($0)" } ?? queued)
         }
         if already > 0 { parts.append(already == 1 ? "1 era già in lista" : "\(already) erano già in lista") }
         if refused > 0 {
@@ -1300,6 +1356,10 @@ public final class AppModel {
         defer { busy.remove(id) }
         switch action {
         case .retry, .resendHere:
+            guard usesRegia else {
+                toast.show(Self.regiaIsOff, .refused)
+                return
+            }
             guard runtime != nil else {
                 toast.show("Collega prima il telefono alla regia, nella scheda Connessione.", .refused)
                 return
@@ -1345,6 +1405,8 @@ public final class AppModel {
                 switch regia {
                 case .alreadyDelivered:
                     toast.show("Era già arrivato in regia: tolto solo dalla lista.", .done)
+                case .notReached where record != nil && !usesRegia:
+                    toast.show("Tolto dalla lista. Lo dico alla regia quando riaccendi «Usa la regia».", .done)
                 case .notReached where record != nil:
                     toast.show(
                         "Tolto dalla lista. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
@@ -1361,15 +1423,15 @@ public final class AppModel {
     // MARK: - Derived
 
     public var rows: [TransferRow] {
-        items.map { TransferPresenter.row($0, eventNames: eventNames) }
+        items.map { TransferPresenter.row($0, eventNames: eventNames, isHeld: !usesRegia) }
     }
 
     public var summary: (text: String, role: ColorRole) {
-        TransferPresenter.summary(items)
+        TransferPresenter.summary(items, isHeld: !usesRegia)
     }
 
     public var eveningLine: (text: String, progress: Double?) {
-        TransferPresenter.eveningLine(items)
+        TransferPresenter.eveningLine(items, isHeld: !usesRegia)
     }
 
     /// The label for «Modalità serata» and «Connessione».

@@ -109,7 +109,8 @@ final class TabNavigationUITests: XCTestCase {
             return
         }
         XCTAssertTrue(app.tabBars.buttons["Connessione"].isSelected, "Connessione is not the open tab")
-        XCTAssertTrue(element(app, "Stato: Nessuna regia").exists, "Pill «Nessuna regia» missing")
+        XCTAssertTrue(element(app, "Stato: Regia non in uso").exists, "Pill «Regia non in uso» missing")
+        XCTAssertEqual(app.switches["connection.useRegia"].value as? String, "0")
         XCTAssertTrue(app.staticTexts["Collega questo telefono alla regia"].exists)
 
         let scan = app.buttons["Inquadra il QR"]
@@ -385,6 +386,31 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("label == 'Preset 1'", app.staticTexts["preset.now"])
         waitFor("isEnabled == false", back)
         keepScreenshot(of: app, named: "preset-tornato")
+    }
+
+    /// Without the regia the gallery is the only place of the videos: on,
+    /// not a choice, and it says why.
+    func testWithoutTheRegiaTheGalleryIsNotAChoice() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraNoPhotos", landscape: landscape, ["-cutmanRegiaOff", "YES"])
+            let gallery = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Copia in galleria'")).firstMatch
+            XCTAssertTrue(gallery.waitForExistence(timeout: 60))
+            let permission = app.buttons["Apri Impostazioni"]
+            // By the words: a swipe that begins on a slider is the slider's.
+            for _ in 0..<8 where !permission.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.85))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.3)))
+            }
+            XCTAssertTrue(permission.isHittable, "the way to give the permission")
+            XCTAssertEqual(gallery.value as? String, "1")
+            XCTAssertFalse(gallery.isEnabled)
+            XCTAssertTrue(gallery.label.contains("la regia non è in uso"), gallery.label)
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = landscape ? "galleria-senza-regia-land" : "galleria-senza-regia"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
     }
 
     /// O18b, from the page: «Annulla» brings the unsaved values back.

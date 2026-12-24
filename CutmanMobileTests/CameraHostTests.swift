@@ -39,6 +39,9 @@ struct CameraHostTests {
                 answers[kind] = .granted
             }
         }
+        private var finished = 0
+        var finishes: Int { lock.withLock { finished } }
+        func finish() { lock.withLock { finished += 1 } }
         /// While on, a copy does not end.
         private var held = false
         var holdsCopies: Bool { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
@@ -60,16 +63,17 @@ struct CameraHostTests {
     }
 
     private func rig(
-        _ outside: Outside = Outside(), memory: any KeyValueStore = InMemoryKeyValueStore(), library: LUTLibrary? = nil
+        _ outside: Outside = Outside(), memory: any KeyValueStore = InMemoryKeyValueStore(), library: LUTLibrary? = nil,
+        model: AppModel = Fixture.cameraReady.makeModel(), store made: RecordingStore? = nil
     ) throws -> Rig {
-        let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)")
-        let store = try RecordingStore(root: root)
+        let store = try made ?? RecordingStore(root: root)
         let host = CameraHost(
             model: model,
             parts: CameraParts(
                 makeDriver: { camera }, makeLibrary: { library }, store: store, saveCopy: { await outside.copy($0) },
+                finishCopies: { outside.finish() },
                 permissions: CameraPermissions(answer: { outside[$0] }, ask: { outside.ask($0) }), memory: memory,
                 freeSpace: { 200_000_000_000 }, battery: { outside.battery }, messageSeconds: 60))
         return Rig(host: host, model: model, camera: camera, outside: outside, store: store)
@@ -78,6 +82,88 @@ struct CameraHostTests {
     private func until(_ what: Comment, _ condition: () -> Bool) async {
         for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(25)) }
         #expect(condition(), what)
+    }
+
+    // MARK: - Without the regia
+
+    @Test("regia not in use: every video goes to the gallery, whatever «Copia in galleria» says; on again, the choice is back")
+    func onlyACamera() async throws {
+        let rig = try await opened()
+        rig.host.setGalleryCopy(false)
+        await rig.model.setUsesRegia(false)
+        let controller = try #require(rig.host.controller)
+        #expect(controller.copiesToGallery && !controller.galleryCopy)
+        await rig.host.record()
+        #expect(rig.store.all.first?.gallery == .wanted, "written down before the first frame")
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.outside.copies == rig.store.all.map(\.id))
+        #expect(rig.host.message?.title == "Video salvato")
+        await rig.model.setUsesRegia(true)
+        #expect(!controller.copiesToGallery)
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.outside.copies.count == 1)
+    }
+
+    @Test("begun with the regia, closed without: the gallery gets it all the same")
+    func turnedOffMeanwhile() async throws {
+        let rig = try await opened()
+        rig.host.setGalleryCopy(false)
+        await rig.host.record()
+        #expect(rig.store.all.first?.gallery == .off)
+        await rig.model.setUsesRegia(false)
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.outside.copies.count == 1)
+        #expect(rig.store.all.first?.gallery != .off, "tried again if the app dies before the copy")
+    }
+
+    @Test("Photos refused and no regia: the video stays in the app, it is said, and it is copied when the permission comes")
+    func onlyInTheApp() async throws {
+        let outside = Outside()
+        outside[.photos] = .denied
+        outside.canCopy = false
+        let store = try RecordingStore(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)"))
+        let model = Fixture.cameraReady.makeModel(camera: CameraArchive(store: store))
+        await model.setUsesRegia(false)
+        let rig = try rig(outside, model: model, store: store)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.message?.title == "I video restano solo nell'app")
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await until("said") { rig.host.message?.title == "Video salvato solo nell'app" }
+        #expect(rig.host.message?.detail?.contains("Impostazioni › CutManAI › Foto") == true)
+        let id = try #require(rig.store.all.first?.id)
+        #expect(outside.finishes == 0 && rig.host.onlyInApp == 1 && store.hasMovie(id))
+        outside[.photos] = .granted
+        rig.host.scene(isActive: true, isBackground: false)
+        await until("copied") { outside.finishes == 1 }
+    }
+
+    @Test("regia in use but silent: nothing over the picture")
+    func quiet() async throws {
+        let model = Fixture.cameraNoRegia.makeModel()
+        await model.start(loop: false)
+        #expect(model.connection == .unreachable)
+        let rig = try rig(model: model)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.notice == nil)
+        #expect(CameraWords.regia(model.connection) == "Regia non collegata", "the top bar says it")
+    }
+
+    @Test("without the regia the heat pauses nothing: there is nothing to send")
+    func hotAlone() async throws {
+        let rig = try await opened()
+        rig.camera.happen(.pressure(.serious))
+        await until("paused") { rig.model.isSendingPausedForHeat }
+        await rig.model.setUsesRegia(false)
+        await until("over") { !rig.model.isSendingPausedForHeat }
+        #expect(rig.host.notice == nil)
     }
 
     private func opened(_ outside: Outside = Outside()) async throws -> Rig {
@@ -451,7 +537,7 @@ struct CameraWordsTests {
         var all = CameraNotice.Inputs(
             startFailed: true, isSessionInterrupted: true, isTooHotForRate: true, fps: 120, isPausedForHeat: true,
             isRecording: false, space: .stop, message: good, battery: CameraNotice(tone: .bad, title: "Batteria"),
-            connection: .unreachable, waiting: 3, hasAudio: false)
+            hasAudio: false)
         var seen: [String?] = []
         func note() { seen.append(CameraNotice.current(all)?.title) }
         note()
@@ -471,15 +557,13 @@ struct CameraWordsTests {
         note()
         all.battery = nil
         note()
-        all.connection = .connected(label: "CAM1", eventName: "Mestre")
-        note()
         all.hasAudio = true
         note()
         #expect(
             seen == [
                 "Fatto", "Fatto", "Fotocamera occupata", "Telefono troppo caldo",
                 "Spazio finito", "Telefono caldo: invio in pausa", "Restano circa 6 minuti", "Batteria",
-                "Regia non collegata", "Video senza audio", nil,
+                "Video senza audio", nil,
             ])
     }
 
@@ -506,13 +590,30 @@ struct CameraWordsTests {
         #expect(saved.detail == "Parte quando il telefono si raffredda · copia in galleria")
     }
 
-    @Test("without the regia: how many wait; while recording only the dot")
-    func regia() {
-        var inputs = CameraNotice.Inputs(connection: .unreachable, waiting: 3)
-        #expect(CameraNotice.current(inputs)?.detail == "Registra pure: 3 video aspettano in coda.")
-        #expect(CameraNotice.current(inputs)?.connects == true)
-        inputs.isRecording = true
-        #expect(CameraNotice.current(inputs) == nil)
+    @Test("regia not in use: no word about it, whatever happened to the recording")
+    func regiaOff() {
+        let one = ClosedRecording(seconds: 83, files: 1, cause: .phoneCall)
+        #expect(CameraWords.cutText(one, connection: .off) == "Il video di 01:23 è salvo e va in galleria.")
+        #expect(CameraWords.cutText(one, connection: .off, copy: false) == "Il video di 01:23 è salvo e resta nell'app.")
+        let saved = CameraWords.saved(ClosedRecording(seconds: 83, files: 1), connection: .off, copy: true)
+        #expect(saved.tone == .good && saved.title == "Video salvato" && saved.detail == "01:23 · va in galleria")
+        var all: [String] = []
+        for files in 0...2 {
+            for problem in [nil, ClosedRecording.Problem.empty, .damaged] {
+                for copy in [true, false] {
+                    let closed = ClosedRecording(seconds: 83, files: files, cause: .heat, problem: problem)
+                    all.append(CameraWords.cutText(closed, connection: .off, isHot: true, copy: copy))
+                    all.append(CameraWords.saved(closed, connection: .off, isHot: true, copy: copy).spoken)
+                }
+            }
+        }
+        for hasPhotos in [true, false] {
+            all.append(CameraWords.copyFailed(usesRegia: false, hasPhotos: hasPhotos).spoken)
+        }
+        all.append(CameraWords.noPhotos(usesRegia: false).spoken)
+        for text in all {
+            #expect(!text.lowercased().contains("regia") && !text.contains("coda") && !text.contains("invi"), "\(text)")
+        }
     }
 
     @Test("the card never promises a video that is not there")

@@ -24,6 +24,7 @@ struct AutoSendRuleTests {
             self.clock = clock
             h.now = { clock.now }
             if paired { try h.savePairing() }
+            h.prefs.usesRegia = true
         }
 
         /// The app launched (again): only the store, the library and the

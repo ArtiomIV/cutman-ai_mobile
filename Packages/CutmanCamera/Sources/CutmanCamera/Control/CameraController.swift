@@ -16,13 +16,16 @@ public struct CameraEnvironment: Sendable {
     /// Saved data that cannot be read, kept somewhere before it is written over.
     public var keepAside: @Sendable (Data) -> Void
     public var now: @Sendable () -> Date
+    /// The gallery copy is made whatever `galleryCopy` says: nobody else gets
+    /// the video.
+    public var mustCopyToGallery: @MainActor @Sendable () -> Bool
 
     public init(
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
         keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
-        library: LUTLibrary? = nil
+        library: LUTLibrary? = nil, mustCopyToGallery: @escaping @MainActor @Sendable () -> Bool = { false }
     ) {
         self.load = load
         self.save = save
@@ -32,6 +35,7 @@ public struct CameraEnvironment: Sendable {
         self.keepAside = keepAside
         self.now = now
         self.library = library
+        self.mustCopyToGallery = mustCopyToGallery
     }
 
     /// Reads the disk the first time: never from the main actor.
@@ -420,6 +424,9 @@ public final class CameraController {
         if now != luts { luts = now }
     }
 
+    /// What happens now: the choice (`galleryCopy`), or yes when it must be.
+    public var copiesToGallery: Bool { galleryCopy || environment.mustCopyToGallery() }
+
     public func setGalleryCopy(_ on: Bool) {
         galleryCopy = on
         remember()
@@ -474,7 +481,7 @@ public final class CameraController {
 
     private func startFile(rotation: Int, restart: Bool) async -> Bool {
         let store = store
-        let wantsCopy = galleryCopy
+        let wantsCopy = copiesToGallery
         let now = environment.now
         // No effect on a session that runs.
         if restart || isSessionDown { await startSession() }
@@ -703,7 +710,7 @@ public final class CameraController {
         let rate = active.flatMap { memory.measured[Self.rateKey($0)] } ?? active.map(Self.estimate) ?? 1
         // What this recording has written still needs its other copies.
         let pending = recordingSince.map { Int64(Double(rate) * max(0, environment.now().timeIntervalSince($0)) / 60) }
-        space = SpaceBudget(freeBytes: free, bytesPerMinute: rate, galleryCopy: galleryCopy)
+        space = SpaceBudget(freeBytes: free, bytesPerMinute: rate, galleryCopy: copiesToGallery)
             .level(pendingBytes: pending ?? 0)
     }
 

@@ -19,8 +19,13 @@ public enum TransferPhase: Sendable, Hashable {
     case stopped(StopReason)
     case cancelled
 
-    public init(_ item: TransferItem) {
+    /// `isHeld`: the regia is not in use. What goes on by itself later is «in
+    /// coda», wherever it had got to.
+    public init(_ item: TransferItem, isHeld: Bool = false) {
         switch item.state {
+        case .preparing where isHeld, .sending where isHeld: self = .queued
+        case .stopped where isHeld && item.stopReason != .eventChanged && item.stopReason?.clearsByItself == true:
+            self = .queued
         case .toPrepare: self = .toPrepare
         case .preparing: self = .preparing
         case .queued: self = .queued
@@ -210,8 +215,11 @@ public enum TransferPresenter {
     /// - Parameters:
     ///   - eventNames: names of the evenings seen in `/me`, by event id, to
     ///     say which evening a waiting video belongs to.
-    public static func row(_ item: TransferItem, eventNames: [String: String] = [:]) -> TransferRow {
-        let phase = TransferPhase(item)
+    ///   - isHeld: the regia is not in use (`TransferPhase`).
+    public static func row(
+        _ item: TransferItem, eventNames: [String: String] = [:], isHeld: Bool = false
+    ) -> TransferRow {
+        let phase = TransferPhase(item, isHeld: isHeld)
         let size = (item.size ?? item.expectedSize).map(ItalianFormat.bytes)
         func make(
             _ status: String, _ role: ColorRole, progress: Double? = nil, progressRole: ColorRole? = nil,
@@ -251,8 +259,8 @@ public enum TransferPresenter {
     }
 
     /// The thumbnail badge of the «Video» grid.
-    public static func badge(_ item: TransferItem) -> VideoBadge {
-        switch TransferPhase(item) {
+    public static func badge(_ item: TransferItem, isHeld: Bool = false) -> VideoBadge {
+        switch TransferPhase(item, isHeld: isHeld) {
         case .toPrepare, .queued: VideoBadge(text: "in coda", role: .neutral, accessibilityText: "in coda")
         case .preparing: VideoBadge(text: "prepara", role: .sending, accessibilityText: "in preparazione")
         case .sending(let progress):
@@ -269,14 +277,14 @@ public enum TransferPresenter {
     }
 
     /// The pill on top of «Trasferimenti»: `2 in invio · 1 in coda · 3 consegnati`.
-    public static func summary(_ items: [TransferItem]) -> (text: String, role: ColorRole) {
+    public static func summary(_ items: [TransferItem], isHeld: Bool = false) -> (text: String, role: ColorRole) {
         var sending = 0
         var queued = 0
         var stopped = 0
         var waiting = 0
         var delivered = 0
         for item in items {
-            switch TransferPhase(item) {
+            switch TransferPhase(item, isHeld: isHeld) {
             case .preparing, .sending, .verifying: sending += 1
             case .toPrepare, .queued: queued += 1
             case .stopped: stopped += 1
@@ -298,8 +306,8 @@ public enum TransferPresenter {
     }
 
     /// The line of «Modalità serata»: `2 video in invio · 64 %`, and the bar.
-    public static func eveningLine(_ items: [TransferItem]) -> (text: String, progress: Double?) {
-        let live = items.map { ($0, TransferPhase($0)) }
+    public static func eveningLine(_ items: [TransferItem], isHeld: Bool = false) -> (text: String, progress: Double?) {
+        let live = items.map { ($0, TransferPhase($0, isHeld: isHeld)) }
         let travelling = live.filter {
             switch $0.1 {
             case .preparing, .sending, .verifying: true

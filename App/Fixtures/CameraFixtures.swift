@@ -274,7 +274,7 @@
                 try? Data([1]).write(to: store.movieURL(item.id))
                 try? store.finish(item.id)
                 try? store.setGallery(item.id, .failed)
-                try? store.markDelivered(item.id)
+                if !UserDefaults.standard.bool(forKey: "cutmanRegiaOff") { try? store.markDelivered(item.id) }
             }
         }
 

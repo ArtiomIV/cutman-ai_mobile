@@ -93,6 +93,8 @@ final class CameraHost {
     /// Delivered recordings whose movie stays on the phone only because the
     /// gallery copy the operator asked for is missing.
     private(set) var waitingForCopy: [UUID] = []
+    /// Recorded without the regia and not in the gallery yet.
+    private(set) var onlyInApp = 0
     var panel: Panel? { didSet { if panel != oldValue { followPanel(from: oldValue) } } }
     var isFormatOpen: Bool {
         get { panel == .format }
@@ -157,7 +159,6 @@ final class CameraHost {
     @ObservationIgnored private var seenClosed: ClosedRecording?
     @ObservationIgnored private var seenRate: String?
     @ObservationIgnored private var seenSteady = true
-    @ObservationIgnored private var regiaWasMissing = false
     @ObservationIgnored private var wasFocusLocked = false
     @ObservationIgnored private var saidNoPhotos = false
     /// What became of a video, said when the operator can see it. The failed
@@ -209,8 +210,7 @@ final class CameraHost {
                 isRecording: isRecording, space: controller?.space ?? .enough,
                 // Under the settings: their page offers it.
                 message: message ?? (sheet == nil ? undoNotice : nil),
-                battery: batteryNotice, connection: model.connection, waiting: model.liveItemCount,
-                hasAudio: hasMicrophone))
+                battery: batteryNotice, hasAudio: hasMicrophone))
     }
 
     /// Why «Riprendi» does not work now; `nil` = it does.
@@ -232,7 +232,7 @@ final class CameraHost {
         if isActive { sceneIsOn = true }
         if isBackground { sceneIsOn = false }
         // Back from Settings: the answers may be others.
-        if isActive, !isAsking { readPermissions() }
+        if isActive, !isAsking { readPermissionsAgain() }
         changed()
     }
 
@@ -268,7 +268,7 @@ final class CameraHost {
             await parts.permissions.ask(kind)
         }
         isAsking = false
-        readPermissions()
+        readPermissionsAgain()
         changed()
     }
 
@@ -322,13 +322,21 @@ final class CameraHost {
             load: { memory.data(forKey: Self.memoryKey) }, save: { memory.set($0, forKey: Self.memoryKey) },
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
-            keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library)
+            keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
+            mustCopyToGallery: { [model] in !model.usesRegia })
     }
 
     private func readPermissions() {
         access = Self.access(parts.permissions)
         hasMicrophone = parts.permissions.answer(.microphone) == .granted
         hasPhotos = parts.permissions.answer(.photos) == .granted
+    }
+
+    private func readPermissionsAgain() {
+        let had = hasPhotos
+        readPermissions()
+        // The way out of «solo nell'app».
+        if hasPhotos, !had { Task { await finishCopies() } }
     }
 
     private static func access(_ permissions: CameraPermissions) -> Access {
@@ -379,9 +387,9 @@ final class CameraHost {
         await controller.open(camera: true, microphone: hasMicrophone)
         showCard()
         startPulse()
-        if !hasPhotos, controller.galleryCopy, !saidNoPhotos {
+        if !hasPhotos, controller.copiesToGallery, !saidNoPhotos {
             saidNoPhotos = true
-            tell(CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: CameraWords.photosMissing))
+            tell(CameraWords.noPhotos(usesRegia: model.usesRegia))
         }
         changed()
     }
@@ -439,7 +447,13 @@ final class CameraHost {
     /// not hold the camera: a new recording may already be running.
     private func handOver(_ items: [StoredRecording]) async {
         await model.queueCameraRecordings()
-        let wanted = items.filter { $0.gallery != .off }.map(\.id)
+        // The regia is not in use: only the gallery gets them. Written down
+        // before the copy, also for one begun while it was: tried again at
+        // the next launch if the app dies here.
+        if !model.usesRegia {
+            for item in items where item.gallery == .off { try? parts.store?.setGallery(item.id, .wanted) }
+        }
+        let wanted = items.filter { $0.gallery != .off || !model.usesRegia }.map(\.id)
         guard !wanted.isEmpty else { return }
         let previous = copying
         let save = parts.saveCopy
@@ -448,13 +462,10 @@ final class CameraHost {
             var failed = 0
             for id in wanted where await !save(id) { failed += 1 }
             guard let self else { return }
+            await model.freeLeftOutRecordings()
             countWaitingForCopy()
             guard failed > 0 else { return }
-            later = CameraNotice(
-                tone: .warning, title: "Video salvato, ma non in galleria",
-                detail: hasPhotos
-                    ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
-                    : CameraWords.photosMissing)
+            later = CameraWords.copyFailed(usesRegia: model.usesRegia, hasPhotos: hasPhotos)
             isLaterAnAnswer = false
             showLater()
         }
@@ -479,8 +490,22 @@ final class CameraHost {
         countWaitingForCopy()
     }
 
+    /// At launch, and when the Photos permission comes back.
+    func finishCopies() async {
+        await parts.finishCopies()
+        await model.freeLeftOutRecordings()
+        countWaitingForCopy()
+    }
+
     private func countWaitingForCopy() {
         guard let store = parts.store else { return }
+        onlyInApp = store.all.count { item in
+            guard item.state == .finished, model.isLeftOut(recordingID: item.recordingID), store.hasMovie(item.id) else {
+                return false
+            }
+            if case .saved = item.gallery { return false }
+            return true
+        }
         waitingForCopy = store.all.filter { item in
             guard item.delivered, item.state == .finished, store.hasMovie(item.id) else { return false }
             return switch item.gallery {
@@ -622,7 +647,7 @@ final class CameraHost {
     private func track() {
         withObservationTracking {
             _ = (model.selectedTab, model.isScannerOpen, model.isEveningMode, model.connection)
-            _ = (model.isSendingPausedForHeat, model.record)
+            _ = (model.isSendingPausedForHeat, model.record, model.usesRegia)
             guard let controller else { return }
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
             _ = (controller.frameRateLimit, controller.startFailed, controller.book, controller.isFocusLocked)
@@ -639,8 +664,7 @@ final class CameraHost {
     private func changed() {
         updateLife()
         if let known = model.label { label = known }
-        if model.connection == .notPaired { label = nil }
-        followRegia()
+        if model.connection == .notPaired || model.connection == .off { label = nil }
         model.isCameraRecording = isStarting || isRecording
         // Locked by `record`, to the way the screen was then.
         if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
@@ -659,7 +683,7 @@ final class CameraHost {
         guard let closed = seenClosed else { return }
         if closed.cause == nil {
             later = CameraWords.saved(
-                closed, connection: model.connection, isHot: isTooHotToSend, copy: controller.galleryCopy && hasPhotos)
+                closed, connection: model.connection, isHot: isTooHotToSend, copy: controller.copiesToGallery && hasPhotos)
             isLaterAnAnswer = true
             showLater()
         } else {
@@ -720,31 +744,11 @@ final class CameraHost {
         }
     }
 
-    private func followRegia() {
-        let missing = CameraNotice.regia(model.connection, waiting: 0) != nil
-        if case .connected = model.connection {
-            if regiaWasMissing, isOpen, !isRecording {
-                let count = model.liveItemCount
-                tell(
-                    CameraNotice(
-                        tone: .good, title: "Regia collegata",
-                        detail: count == 0
-                            ? "I video partono da soli."
-                            : isTooHotToSend
-                                ? "\(count) in coda: l'invio riprende quando il telefono si raffredda."
-                                : "\(count) video in invio."))
-            }
-            regiaWasMissing = false
-        } else if missing {
-            regiaWasMissing = true
-        }
-    }
-
     /// The pause may be a moment away (`syncHeat`): the words never say «in
     /// invio» meanwhile.
     var isTooHotToSend: Bool { model.isSendingPausedForHeat || wantsHeatPause }
 
-    private var wantsHeatPause: Bool { isOpen && wanted && (controller?.heat ?? .normal) != .normal }
+    private var wantsHeatPause: Bool { model.usesRegia && isOpen && wanted && (controller?.heat ?? .normal) != .normal }
 
     /// Sending waits while the phone is hot and the camera works.
     private func syncHeat() async {

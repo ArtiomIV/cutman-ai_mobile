@@ -12,13 +12,13 @@ struct TransfersScreen: View {
         Screen(tab: .transfers, close: close) {
             let summary = model.summary
             StatusPill(text: summary.text, role: summary.role)
-            if model.isSendingPausedForHeat {
-                Card(border: Palette.orange) {
-                    Text("Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if !model.usesRegia {
+                note("La regia non è in uso: l'invio aspetta. Si riaccende in Connessione.", Palette.border)
+                    .accessibilityIdentifier("transfers.off")
+            } else if model.isSendingPausedForHeat {
+                note(
+                    "Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.", Palette.orange
+                )
                 .accessibilityIdentifier("transfers.heat")
             }
             if !model.automaticVideos.isEmpty { automaticCard }
@@ -57,6 +57,15 @@ struct TransfersScreen: View {
 }
 
 extension TransfersScreen {
+    private func note(_ text: String, _ border: Color) -> some View {
+        Card(border: border) {
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// The videos «Invio automatico» queued, all taken out at once.
     private var automaticCard: some View {
         let count = model.automaticVideos.count

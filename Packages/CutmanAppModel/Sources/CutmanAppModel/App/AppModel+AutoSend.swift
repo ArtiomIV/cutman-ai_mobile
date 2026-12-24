@@ -11,6 +11,7 @@ extension AppModel {
 
     /// Under the switch.
     public var autoSendDetail: String {
+        if !usesRegia { return "Per usarlo accendi «Usa la regia», nella scheda Connessione." }
         if autoSend.session == nil, let ended = autoSend.ended { return ended.detail }
         return "Solo i video registrati da quando lo accendi. Si spegne da solo quando cambia la serata, o dopo 18 ore."
     }
@@ -30,6 +31,10 @@ extension AppModel {
             await turnAutoSendOff()
             return
         }
+        guard usesRegia else {
+            toast.show(Self.regiaIsOff, .refused)
+            return
+        }
         // Already on: the instant it started from does not move.
         guard autoSend.session == nil else { return }
         let choice = autoSendChoice
@@ -38,7 +43,7 @@ extension AppModel {
             access = await deps.videos.requestAccess()
         }
         // Turned off (or on again) while iOS was asking.
-        guard choice == autoSendChoice else { return }
+        guard choice == autoSendChoice, usesRegia else { return }
         guard access == .full else {
             libraryNotice = access == .limited ? .needsFullAccess : .denied
             toast.show("Invio automatico non acceso: manca l'accesso completo alla galleria.", .refused)
@@ -55,12 +60,7 @@ extension AppModel {
     }
 
     private func turnAutoSendOff() async {
-        if let session = autoSend.session {
-            var next = autoSend
-            next.session = nil
-            next.closing.append(AutoSendWindow(since: session.since, until: deps.now(), eventID: session.eventID))
-            autoSend = next
-            stopWatching()
+        if closeAutoSend() {
             // What was filmed a moment ago and the watcher did not bring yet.
             await catchUpRecordings()
             // Turned on again meanwhile: that is what the screen says now.
@@ -74,8 +74,22 @@ extension AppModel {
         }
     }
 
+    /// Off, with the last look still to do.
+    /// - Returns: whether it was on.
+    @discardableResult
+    func closeAutoSend() -> Bool {
+        autoSendChoice += 1
+        guard let session = autoSend.session else { return false }
+        var next = autoSend
+        next.session = nil
+        next.closing.append(AutoSendWindow(since: session.since, until: deps.now(), eventID: session.eventID))
+        autoSend = next
+        stopWatching()
+        return true
+    }
+
     /// Still to be sent, without the user doing anything.
-    private static func goesOnByItself(_ item: TransferItem) -> Bool {
+    static func goesOnByItself(_ item: TransferItem) -> Bool {
         switch item.state {
         case .toPrepare, .preparing, .queued, .sending: true
         case .stopped: item.stopReason?.clearsByItself == true

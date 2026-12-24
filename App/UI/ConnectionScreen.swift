@@ -8,6 +8,7 @@ struct ConnectionScreen: View {
 
     var body: some View {
         Screen(tab: .connection) {
+            if model.pairing.phase == .idle { useRegia }
             if model.pairing.phase != .idle {
                 PairingPanel(model: model)
             } else if let record = model.record {
@@ -15,6 +16,19 @@ struct ConnectionScreen: View {
             } else {
                 NotPairedPanel(model: model)
             }
+        }
+    }
+}
+
+extension ConnectionScreen {
+    private var useRegia: some View {
+        Card {
+            SwitchRow(
+                title: "Usa la regia", detail: model.regiaDetail,
+                isOn: Binding(
+                    get: { model.usesRegia },
+                    set: { on in Task { await model.setUsesRegia(on) } }))
+                .accessibilityIdentifier("connection.useRegia")
         }
     }
 }

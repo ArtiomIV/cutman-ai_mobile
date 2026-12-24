@@ -224,7 +224,7 @@ private struct CameraOverlay: View {
                         .padding(.top, 8)
                 }
                 if let notice = host.notice, host.cut == nil {
-                    CameraNoticeView(notice: notice, connect: { host.model.selectedTab = .connection }) {
+                    CameraNoticeView(notice: notice) {
                         Task { await host.undoPreset() }
                     }
                         .frame(maxWidth: 520)
@@ -404,7 +404,6 @@ private struct LensRow: View {
 
 struct CameraNoticeView: View {
     let notice: CameraNotice
-    var connect: () -> Void = {}
     let undo: () -> Void
 
     private var color: Color {
@@ -435,11 +434,10 @@ struct CameraNoticeView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("camera.notice")
-            if notice.connects { button("Collega", connect) }
             if notice.action == .undo { button("Annulla", undo).accessibilityIdentifier("camera.undo") }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, notice.connects || notice.action != nil ? 6 : 10)
+        .padding(.vertical, notice.action != nil ? 6 : 10)
         .background(Palette.card.opacity(0.95), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color))
     }

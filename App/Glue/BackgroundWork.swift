@@ -33,7 +33,10 @@ enum BackgroundWork {
     /// Asks iOS for a background refresh (replaces an earlier request).
     @MainActor
     static func scheduleRefresh() {
-        guard AppLaunch.model?.record != nil else { return }
+        guard let model = AppLaunch.model, model.record != nil, model.usesRegia else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshIdentifier)
+            return
+        }
         let request = BGAppRefreshTaskRequest(identifier: refreshIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: refreshAfter)
         // Refused on the simulator and when the user turned off «Aggiorna

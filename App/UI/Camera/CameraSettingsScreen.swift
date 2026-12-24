@@ -189,25 +189,33 @@ struct CameraSettingsScreen: View {
 
     private func gallery(_ controller: CameraController) -> some View {
         Card {
+            let isForced = !host.model.usesRegia
             SwitchRow(
-                title: "Copia in galleria", detail: "Una copia di sicurezza di ogni video.",
+                title: "Copia in galleria",
+                detail: isForced
+                    ? "Sempre accesa: la regia non è in uso, i video vanno in galleria."
+                    : "Una copia di sicurezza di ogni video.",
                 isOn: Binding(
-                    get: { controller.galleryCopy },
+                    get: { controller.copiesToGallery },
                     set: { on in
                         host.setGalleryCopy(on)
                         if !on, !host.waitingForCopy.isEmpty { askToFree() }
                     }))
+                .disabled(isForced)
             let isBlocked = host.access != .explain && !host.hasPhotos
-            if controller.galleryCopy, isBlocked {
+            if isForced, host.onlyInApp > 0 { note(CameraWords.onlyInApp(host.onlyInApp)) }
+            if controller.copiesToGallery, isBlocked {
                 note(
-                    "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio. "
+                    isForced
+                        ? "Senza il permesso Foto i video restano solo nell'app. Quando lo dai, li copio in galleria."
+                        : "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio. "
                         + "Dai il permesso, o spegni la copia.")
                 Button("Apri Impostazioni") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(.small)
             }
-            if !host.waitingForCopy.isEmpty, isBlocked || !controller.galleryCopy {
+            if !host.waitingForCopy.isEmpty, isBlocked || !controller.copiesToGallery {
                 Button(CameraWords.freeButton(host.waitingForCopy.count)) { askToFree() }
                     .buttonStyle(.small)
                     .accessibilityIdentifier("camera.free")
