@@ -67,11 +67,16 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: >-
           CutManAI usa la rete locale per inviare i tuoi video al computer di regia.
         NSCameraUsageDescription: >-
-          CutManAI usa la fotocamera per inquadrare il codice QR della regia e, più avanti,
-          per registrare i video.
+          CutManAI usa la fotocamera per registrare i video e per inquadrare il codice QR
+          della regia.
+        NSMicrophoneUsageDescription: >-
+          CutManAI usa il microfono per registrare l'audio dei video: la regia trova i momenti
+          forti anche dal boato del pubblico.
         NSPhotoLibraryUsageDescription: >-
           CutManAI accede alla galleria per scegliere i video da inviare alla regia e per salvarci
           una copia di quelli che registri qui.

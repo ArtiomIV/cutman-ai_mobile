@@ -33,6 +33,7 @@ struct AppConfigurationTests {
         arguments: [
             "NSLocalNetworkUsageDescription",
             "NSCameraUsageDescription",
+            "NSMicrophoneUsageDescription",
             "NSPhotoLibraryUsageDescription",
         ]
     )
@@ -95,19 +96,23 @@ struct AppConfigurationTests {
         #expect(value("UIDeviceFamily") as? [Int] == [1])
     }
 
-    @Test("portrait only, with no iPad orientations")
-    func portraitOnly() {
+    @Test("portrait and both landscapes (T16.18), with no iPad orientations")
+    func orientations() {
         let orientations = value("UISupportedInterfaceOrientations") as? [String]
-        #expect(orientations == ["UIInterfaceOrientationPortrait"])
+        #expect(
+            orientations == [
+                "UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft",
+                "UIInterfaceOrientationLandscapeRight",
+            ])
         #expect(value("UISupportedInterfaceOrientations~ipad") == nil)
     }
 }
 
 @Suite("Tabs")
 struct AppTabTests {
-    @Test("four tabs in order, with Italian labels")
+    @Test("five tabs in order, with Italian labels")
     func labels() {
-        #expect(AppTab.allCases.map(\.title) == ["Video", "Trasferimenti", "Connessione", "Impostazioni"])
+        #expect(AppTab.allCases.map(\.title) == ["Camera", "Video", "Trasferimenti", "Connessione", "Impostazioni"])
     }
 
     @Test("screen identifiers are unique")

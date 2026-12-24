@@ -54,8 +54,9 @@ public final class ToastCenter {
     }
 }
 
-/// The four tabs (ARCHITETTURA § 8). The camera tab arrives with M5.
+/// The five tabs (ARCHITETTURA § 8), the camera first.
 public enum AppTab: String, CaseIterable, Identifiable, Sendable {
+    case camera
     case videos
     case transfers
     case connection
@@ -65,6 +66,7 @@ public enum AppTab: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        case .camera: "Camera"
         case .videos: "Video"
         case .transfers: "Trasferimenti"
         case .connection: "Connessione"
@@ -75,6 +77,7 @@ public enum AppTab: String, CaseIterable, Identifiable, Sendable {
     /// SF Symbol, close to the N4-N6 icons.
     public var systemImage: String {
         switch self {
+        case .camera: "camera"
         case .videos: "video"
         case .transfers: "arrow.up"
         case .connection: "wifi"

@@ -1,7 +1,7 @@
 import XCTest
 
 /// Launches the app on the «never paired» fixture (in memory: no Keychain,
-/// no network), opens the four tabs, then walks the first screen a new
+/// no network), opens the five tabs, then walks the first screen a new
 /// videomaker sees: «Connessione» and the scanner.
 ///
 /// Tabs are found by their label: on iOS 26 an accessibility identifier set
@@ -17,6 +17,7 @@ final class TabNavigationUITests: XCTestCase {
 
     // Kept apart from AppTab on purpose: the UI test checks what the user sees.
     private let expectedTabs = [
+        ExpectedTab(label: "Camera", screenIdentifier: "screen.camera", screenshotName: "tab-camera"),
         ExpectedTab(label: "Video", screenIdentifier: "screen.videos", screenshotName: "tab-video"),
         ExpectedTab(
             label: "Trasferimenti", screenIdentifier: "screen.transfers", screenshotName: "tab-trasferimenti"),
@@ -37,7 +38,7 @@ final class TabNavigationUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    func testFourTabsOpenTheirScreens() throws {
+    func testFiveTabsOpenTheirScreens() throws {
         continueAfterFailure = false
         let app = launch("notPaired")
 
@@ -65,7 +66,10 @@ final class TabNavigationUITests: XCTestCase {
                 return
             }
             XCTAssertTrue(button.isSelected, "Tab \(tab.label) not selected after the tap")
-            XCTAssertTrue(app.navigationBars[tab.label].exists, "Title \(tab.label) missing")
+            if tab.label != "Camera" {
+                // The camera takes the whole screen: it has no title.
+                XCTAssertTrue(app.navigationBars[tab.label].exists, "Title \(tab.label) missing")
+            }
             keepScreenshot(of: app, named: tab.screenshotName)
         }
     }
@@ -81,7 +85,7 @@ final class TabNavigationUITests: XCTestCase {
             XCTFail("The app did not open on Connessione")
             return
         }
-        XCTAssertTrue(app.tabBars.buttons["Connessione"].isSelected, "Connessione is not the first tab")
+        XCTAssertTrue(app.tabBars.buttons["Connessione"].isSelected, "Connessione is not the open tab")
         XCTAssertTrue(element(app, "Stato: Nessuna regia").exists, "Pill «Nessuna regia» missing")
         XCTAssertTrue(app.staticTexts["Collega questo telefono alla regia"].exists)
 

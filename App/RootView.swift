@@ -13,6 +13,9 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $model.selectedTab) {
+            CameraScreen()
+                .tabItem { Label(AppTab.camera.title, systemImage: AppTab.camera.systemImage) }
+                .tag(AppTab.camera)
             VideoScreen(model: model)
                 .tabItem { Label(AppTab.videos.title, systemImage: AppTab.videos.systemImage) }
                 .tag(AppTab.videos)

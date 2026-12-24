@@ -24,6 +24,8 @@ struct CutmanMobileApp: App {
         #endif
         let (dependencies, warning) = LiveComposition.dependencies()
         let model = AppModel(dependencies: dependencies)
+        // Paired: the app opens on the camera (ARCHITETTURA § 8.1).
+        if model.selectedTab == .videos { model.selectedTab = .camera }
         if let warning { model.toast.show(warning, .refused) }
         // Before the session exists: a part task iOS resumes at launch is
         // checked against the saved regia's pin.
