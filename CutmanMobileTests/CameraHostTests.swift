@@ -38,8 +38,12 @@ struct CameraHostTests {
                 answers[kind] = .granted
             }
         }
-        func copy(_ id: UUID) -> Bool {
-            lock.withLock {
+        /// While on, a copy does not end.
+        private var held = false
+        var holdsCopies: Bool { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
+        func copy(_ id: UUID) async -> Bool {
+            while holdsCopies { try? await Task.sleep(for: .milliseconds(10)) }
+            return lock.withLock {
                 copied.append(id)
                 return copyWorks
             }
@@ -62,7 +66,7 @@ struct CameraHostTests {
         let host = CameraHost(
             model: model,
             parts: CameraParts(
-                makeDriver: { camera }, store: store, saveCopy: { outside.copy($0) },
+                makeDriver: { camera }, store: store, saveCopy: { await outside.copy($0) },
                 permissions: CameraPermissions(answer: { outside[$0] }, ask: { outside.ask($0) }), memory: memory,
                 freeSpace: { 200_000_000_000 }, battery: { outside.battery }, messageSeconds: 60))
         return Rig(host: host, model: model, camera: camera, outside: outside, store: store)
@@ -169,7 +173,7 @@ struct CameraHostTests {
         await rig.host.toggleRecording()
         await until("said") { rig.host.message != nil }
         #expect(rig.host.message?.title.hasPrefix("Video salvato") == true)
-        await rig.host.settled()
+        await rig.host.copied()
         let item = try #require(rig.store.all.first)
         #expect(item.state == .finished && rig.outside.copies == [item.id])
         await until("free again") { ScreenOrientation.allowed == .allButUpsideDown }
@@ -183,6 +187,93 @@ struct CameraHostTests {
         await rig.host.record()
         await rig.host.toggleRecording()
         await until("said") { rig.host.message?.title == "Video salvato, ma non in galleria" }
+    }
+
+    @Test("the failed copy is said when it can be read: after the card, and not in the background")
+    func failedCopyWaits() async throws {
+        let title = "Video salvato, ma non in galleria"
+        let rig = try await opened()
+        rig.outside.canCopy = false
+        await rig.host.record()
+        rig.camera.happen(.interrupted(.otherApp))
+        await until("the card") { rig.host.cut != nil }
+        await rig.host.copied()
+        #expect(rig.host.message?.title != title, "under the card")
+        rig.camera.happen(.interruptionEnded)
+        await until("free") { rig.host.resumeBlock == nil }
+        rig.host.dismissCut()
+        #expect(rig.host.message?.title == title)
+
+        rig.outside.holdsCopies = true
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await until("closed") { rig.host.message?.title.hasPrefix("Video salvato, in") == true }
+        rig.host.scene(isActive: false, isBackground: true)
+        await until("off") { !rig.host.isOpen }
+        rig.outside.holdsCopies = false
+        await rig.host.copied()
+        #expect(rig.host.message?.title != title, "in the background")
+        rig.host.scene(isActive: true, isBackground: false)
+        await until("on return") { rig.host.message?.title == title }
+    }
+
+    @Test("a long gallery copy holds neither the camera nor the queue")
+    func longCopy() async throws {
+        let rig = try await opened()
+        rig.outside.holdsCopies = true
+        await rig.host.record()
+        rig.model.selectedTab = .videos
+        await until("closed") { !rig.host.isOpen && rig.store.all.first?.state == .finished }
+        // What the scanner and the background wake wait for.
+        let settled = Task { await rig.host.settled() }
+        await until("the camera is free") { rig.host.controller?.state == .off }
+        rig.model.selectedTab = .camera
+        await until("open again") { rig.host.controller?.state == .ready }
+        #expect(rig.outside.copies.isEmpty, "still being made")
+        rig.outside.holdsCopies = false
+        await settled.value
+        await rig.host.copied()
+        #expect(rig.outside.copies.count == 1)
+    }
+
+    @Test("the model knows when the camera records")
+    func modelIsTold() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        #expect(rig.model.isCameraRecording)
+        await rig.host.toggleRecording()
+        await until("told") { !rig.model.isCameraRecording }
+    }
+
+    @Test("another format lets the locked focus go: its square goes too")
+    func focusMark() async throws {
+        let rig = try await opened()
+        await rig.host.toggleFocusLock()
+        #expect(rig.host.focusMark != nil && rig.host.controller?.isFocusLocked == true)
+        await rig.host.controller?.focus(at: nil, locked: false)
+        await until("gone") { rig.host.focusMark == nil }
+    }
+
+    @Test("movies kept only for a missing copy: counted, and freed only when the operator says so")
+    func waitingForCopy() async throws {
+        let outside = Outside()
+        outside[.photos] = .denied
+        let rig = try await opened(outside)
+        var ids: [UUID] = []
+        for (delivered, copy) in [(true, StoredRecording.GalleryCopy.failed), (true, .wanted), (false, .failed)] {
+            let item = try rig.store.begin(at: Date(), galleryCopy: true)
+            try Data([1]).write(to: rig.store.movieURL(item.id))
+            try rig.store.finish(item.id)
+            try rig.store.setGallery(item.id, copy)
+            if delivered { try rig.store.markDelivered(item.id) }
+            ids.append(item.id)
+        }
+        rig.host.setGalleryCopy(false)
+        #expect(Set(rig.host.waitingForCopy) == Set(ids.prefix(2)))
+        #expect(ids.allSatisfy(rig.store.hasMovie), "nothing goes by itself")
+        await rig.host.freeWaitingForCopy([ids[0]])
+        #expect(!rig.store.hasMovie(ids[0]) && rig.store.hasMovie(ids[1]) && rig.store.hasMovie(ids[2]))
+        #expect(rig.host.waitingForCopy == [ids[1]], "only those of the question")
     }
 
     @Test("a call: the card, true to the file; «Chiudi» takes it away")
@@ -344,10 +435,33 @@ struct CameraWordsTests {
         note()
         #expect(
             seen == [
-                "La registrazione non è partita", "Fatto", "Fotocamera occupata", "Telefono troppo caldo",
+                "Fatto", "Fatto", "Fotocamera occupata", "Telefono troppo caldo",
                 "Spazio finito", "Telefono caldo: invio in pausa", "Restano circa 6 minuti", "Batteria",
                 "Regia non collegata", "Video senza audio", nil,
             ])
+    }
+
+    @Test("a start that failed is said, unless something keeps «Registra» off")
+    func startFailed() {
+        var inputs = CameraNotice.Inputs(startFailed: true)
+        #expect(CameraNotice.current(inputs)?.title == "La registrazione non è partita")
+        inputs.space = .stop
+        #expect(CameraNotice.current(inputs)?.title == "Spazio finito")
+        inputs.space = .enough
+        inputs.isTooHotForRate = true
+        #expect(CameraNotice.current(inputs)?.title == "Telefono troppo caldo")
+    }
+
+    @Test("hot phone: safe, and never «in invio»")
+    func hotWords() {
+        let on = ConnectionStatus.connected(label: "CAM1", eventName: "Mestre")
+        let closed = ClosedRecording(seconds: 83, files: 1, cause: .heat)
+        #expect(
+            CameraWords.cutText(closed, connection: on, isHot: true)
+                == "Il video di 01:23 è salvo ed è in coda: parte quando il telefono si raffredda.")
+        let saved = CameraWords.saved(closed, connection: on, isHot: true, copy: true)
+        #expect(saved.title == "Video salvato, in coda")
+        #expect(saved.detail == "Parte quando il telefono si raffredda · copia in galleria")
     }
 
     @Test("without the regia: how many wait; while recording only the dot")

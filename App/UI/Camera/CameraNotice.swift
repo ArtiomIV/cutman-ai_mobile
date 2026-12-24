@@ -35,7 +35,9 @@ struct CameraNotice: Equatable, Sendable {
     /// The most important one. The answer to an action comes before the
     /// lasting ones: it goes away by itself in a few seconds.
     static func current(_ s: Inputs) -> CameraNotice? {
-        if s.startFailed {
+        // What keeps «Registra» off explains a failed start better.
+        let isBlocked = s.isSessionInterrupted || s.isTooHotForRate || s.space == .stop
+        if s.startFailed, !isBlocked {
             return CameraNotice(
                 tone: .bad, title: "La registrazione non è partita",
                 detail: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app.")
@@ -159,13 +161,17 @@ enum CameraWords {
     // MARK: - After a recording
 
     /// Where the video goes from here.
-    private static func destination(_ connection: ConnectionStatus) -> String {
-        if case .connected = connection { return "in invio alla regia" }
+    private static func destination(_ connection: ConnectionStatus, isHot: Bool) -> String {
+        if case .connected = connection {
+            return isHot ? "in coda: parte quando il telefono si raffredda" : "in invio alla regia"
+        }
         return "in coda: parte quando la regia è collegata"
     }
 
     /// The operator pressed stop.
-    static func saved(_ closed: ClosedRecording, connection: ConnectionStatus, copy: Bool) -> CameraNotice {
+    static func saved(
+        _ closed: ClosedRecording, connection: ConnectionStatus, isHot: Bool = false, copy: Bool
+    ) -> CameraNotice {
         guard closed.files > 0 else {
             return CameraNotice(
                 tone: .bad, title: "Nessun video salvato",
@@ -176,12 +182,14 @@ enum CameraWords {
         if closed.problem != nil {
             return CameraNotice(
                 tone: .warning, title: "Video salvato solo in parte",
-                detail: "\(length(closed.seconds)) \(destination(connection)). Il resto non si può leggere.")
+                detail: "\(length(closed.seconds)) \(destination(connection, isHot: isHot)). Il resto non si può leggere.")
         }
         return CameraNotice(
-            tone: .good, title: connected ? "Video salvato, in invio" : "Video salvato, in coda",
+            tone: .good, title: connected && !isHot ? "Video salvato, in invio" : "Video salvato, in coda",
             detail: [
-                connected ? length(closed.seconds) : "Parte quando la regia è collegata",
+                !connected
+                    ? "Parte quando la regia è collegata"
+                    : isHot ? "Parte quando il telefono si raffredda" : length(closed.seconds),
                 copy ? "copia in galleria" : nil,
             ].compactMap { $0 }.joined(separator: " · "))
     }
@@ -198,18 +206,30 @@ enum CameraWords {
     }
 
     /// Only what is true of the files: a lost one is said to be lost.
-    static func cutText(_ closed: ClosedRecording, connection: ConnectionStatus) -> String {
+    static func cutText(_ closed: ClosedRecording, connection: ConnectionStatus, isHot: Bool = false) -> String {
         guard closed.files > 0 else {
             return closed.problem == .damaged
                 ? "Il video non si può leggere: non è stato inviato."
                 : "Non c'è nessun video: si è fermata prima della prima immagine."
         }
-        let going = destination(connection)
+        let going = destination(connection, isHot: isHot)
         let safe =
             closed.files == 1
             ? "Il video di \(length(closed.seconds)) è salvo ed è \(going)."
             : "I \(closed.files) video, \(length(closed.seconds)) in tutto, sono salvi e sono \(going)."
         return closed.problem == nil ? safe : safe + " Un pezzo non si può leggere e non parte."
+    }
+
+    // MARK: - Movies waiting for a copy
+
+    static func freeButton(_ count: Int) -> String { "Libera spazio: \(count) video già in regia" }
+
+    static func freeTitle(_ count: Int) -> String { "Cancellare \(count) video dal telefono?" }
+
+    static func freeText(_ count: Int) -> String {
+        count == 1
+            ? "La regia l'ha già ricevuto, ma in galleria non c'è: resta solo in regia."
+            : "La regia li ha già ricevuti, ma in galleria non ci sono: restano solo in regia."
     }
 
     // MARK: - Lens and rate

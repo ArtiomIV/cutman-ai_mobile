@@ -7,6 +7,9 @@ import UIKit
 struct CameraSettingsScreen: View {
     let host: CameraHost
     @Environment(\.openURL) private var openURL
+    /// The movies the open question is about.
+    @State private var toFree: [UUID] = []
+    @State private var isAskingToFree = false
 
     var body: some View {
         ScrollView {
@@ -120,15 +123,44 @@ struct CameraSettingsScreen: View {
         Card {
             SwitchRow(
                 title: "Copia in galleria", detail: "Una copia di sicurezza di ogni video.",
-                isOn: Binding(get: { controller.galleryCopy }, set: { controller.setGalleryCopy($0) }))
-            if controller.galleryCopy, host.access == .ready, !host.hasPhotos {
-                note("Manca il permesso Foto: le copie non si fanno.")
+                isOn: Binding(
+                    get: { controller.galleryCopy },
+                    set: { on in
+                        host.setGalleryCopy(on)
+                        if !on, !host.waitingForCopy.isEmpty { askToFree() }
+                    }))
+            let isBlocked = host.access != .explain && !host.hasPhotos
+            if controller.galleryCopy, isBlocked {
+                note(
+                    "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio. "
+                        + "Dai il permesso, o spegni la copia.")
                 Button("Apri Impostazioni") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(.small)
             }
+            if !host.waitingForCopy.isEmpty, isBlocked || !controller.galleryCopy {
+                Button(CameraWords.freeButton(host.waitingForCopy.count)) { askToFree() }
+                    .buttonStyle(.small)
+                    .accessibilityIdentifier("camera.free")
+            }
         }
+        .confirmationDialog(
+            CameraWords.freeTitle(toFree.count), isPresented: $isAskingToFree, titleVisibility: .visible
+        ) {
+            Button("Cancella dal telefono", role: .destructive) {
+                let ids = toFree
+                Task { await host.freeWaitingForCopy(ids) }
+            }
+            Button("Tienili sul telefono", role: .cancel) {}
+        } message: {
+            Text(CameraWords.freeText(toFree.count))
+        }
+    }
+
+    private func askToFree() {
+        toFree = host.waitingForCopy
+        isAskingToFree = true
     }
 
     private func note(_ text: String) -> some View {

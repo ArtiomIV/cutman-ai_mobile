@@ -56,8 +56,11 @@ final class CameraHost {
     private(set) var label: String?
     private(set) var focusMark: FocusMark?
     private(set) var isStarting = false
+    /// Delivered recordings whose movie stays on the phone only because the
+    /// gallery copy the operator asked for is missing.
+    private(set) var waitingForCopy: [UUID] = []
     var isFormatOpen = false
-    var sheet: Sheet?
+    var sheet: Sheet? { didSet { showCopyFailure() } }
 
     @ObservationIgnored private let parts: CameraParts
     @ObservationIgnored private let space: FreeSpace
@@ -80,7 +83,10 @@ final class CameraHost {
     @ObservationIgnored private var seenRate: String?
     @ObservationIgnored private var seenSteady = true
     @ObservationIgnored private var regiaWasMissing = false
+    @ObservationIgnored private var wasFocusLocked = false
     @ObservationIgnored private var saidNoPhotos = false
+    /// Said when the operator can see it.
+    @ObservationIgnored private var copyFailure: CameraNotice?
 
     init(model: AppModel, parts: CameraParts, label: String? = nil) {
         self.model = model
@@ -162,9 +168,13 @@ final class CameraHost {
     }
 
     /// Everything asked so far is done: the camera is open or closed, and the
-    /// recordings closed are in the queue and copied.
+    /// recordings closed are in the queue. The gallery copies may go on.
     func settled() async {
         await life?.value
+    }
+
+    /// The gallery copies asked so far are made, or have failed.
+    func copied() async {
         await copying?.value
     }
 
@@ -192,6 +202,7 @@ final class CameraHost {
     /// «Impostazioni › Camera» without the camera open: the choices need to
     /// know the lenses.
     func prepare() async {
+        countWaitingForCopy()
         guard controller == nil else { return }
         guard let store = parts.store else {
             failure = .noFolder
@@ -263,7 +274,11 @@ final class CameraHost {
             let time = BackgroundTime()
             after { host in
                 if !host.wanted, host.isOpen { await host.close() }
-                await host.copying?.value
+            }
+            // Out of `life`: opening again never waits for a copy.
+            Task {
+                await settled()
+                await copied()
                 time.end()
             }
         }
@@ -310,6 +325,8 @@ final class CameraHost {
         cut = nil
         message = nil
         isFormatOpen = false
+        // Before the first wait: from here nothing takes the screen away.
+        model.isCameraRecording = true
         ScreenOrientation.lock(to: place.orientation)
         let level = await driver.captureRotation()
         await controller.record(rotation: level ?? rotation)
@@ -321,6 +338,7 @@ final class CameraHost {
     func dismissCut() {
         cut = nil
         controller?.dismissInterruption()
+        showCopyFailure()
     }
 
     /// Closed files: to the queue at once, then to the gallery. The copy does
@@ -335,14 +353,53 @@ final class CameraHost {
             await previous?.value
             var failed = 0
             for id in wanted where await !save(id) { failed += 1 }
-            guard failed > 0, let self else { return }
-            show(
-                CameraNotice(
-                    tone: .warning, title: "Video salvato, ma non in galleria",
-                    detail: hasPhotos
-                        ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
-                        : CameraWords.photosMissing))
+            guard let self else { return }
+            countWaitingForCopy()
+            guard failed > 0 else { return }
+            copyFailure = CameraNotice(
+                tone: .warning, title: "Video salvato, ma non in galleria",
+                detail: hasPhotos
+                    ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
+                    : CameraWords.photosMissing)
+            showCopyFailure()
         }
+    }
+
+    /// Not under the card, a sheet or another screen: its seconds would pass
+    /// with nobody reading it.
+    private func showCopyFailure() {
+        guard let notice = copyFailure, cut == nil, sheet == nil, sceneIsActive, isOpen, wanted else { return }
+        copyFailure = nil
+        show(notice)
+    }
+
+    // MARK: - Gallery copy
+
+    func setGalleryCopy(_ on: Bool) {
+        controller?.setGalleryCopy(on)
+        countWaitingForCopy()
+    }
+
+    private func countWaitingForCopy() {
+        guard let store = parts.store else { return }
+        waitingForCopy = store.all.filter { item in
+            guard item.delivered, item.state == .finished, store.hasMovie(item.id) else { return false }
+            return switch item.gallery {
+            case .wanted, .started, .failed: true
+            case .off, .saved: false
+            }
+        }.map(\.id)
+    }
+
+    /// The operator said yes to losing these movies: the regia has them.
+    func freeWaitingForCopy(_ ids: [UUID]) async {
+        // One may be on its way to the gallery right now.
+        await copied()
+        countWaitingForCopy()
+        for id in waitingForCopy where ids.contains(id) { parts.store?.deleteMovie(id) }
+        countWaitingForCopy()
+        await space.refresh()
+        freeBytes = space.bytes
     }
 
     // MARK: - Choices
@@ -380,6 +437,7 @@ final class CameraHost {
     func focus(at point: SIMD2<Double>, locked: Bool) async {
         let mark = FocusMark(point: point)
         focusMark = mark
+        wasFocusLocked = locked
         await controller?.focus(at: point, locked: locked)
         hideFocus?.cancel()
         guard !locked else { return }
@@ -426,7 +484,7 @@ final class CameraHost {
             _ = (model.isSendingPausedForHeat, model.record)
             guard let controller else { return }
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
-            _ = (controller.frameRateLimit, controller.startFailed, controller.book)
+            _ = (controller.frameRateLimit, controller.startFailed, controller.book, controller.isFocusLocked)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -441,10 +499,13 @@ final class CameraHost {
         if let known = model.label { label = known }
         if model.connection == .notPaired { label = nil }
         followRegia()
+        model.isCameraRecording = isStarting || isRecording
         // Locked by `record`, to the way the screen was then.
         if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
         followClosed()
         followRate()
+        followFocus()
+        showCopyFailure()
         Task { await syncHeat() }
     }
 
@@ -453,13 +514,23 @@ final class CameraHost {
         seenClosed = controller.lastClosed
         guard let closed = seenClosed else { return }
         if closed.cause == nil {
-            show(CameraWords.saved(closed, connection: model.connection, copy: controller.galleryCopy && hasPhotos))
+            show(
+                CameraWords.saved(
+                    closed, connection: model.connection, isHot: isTooHotToSend,
+                    copy: controller.galleryCopy && hasPhotos))
         } else {
             cut = closed
             message = nil
             isFormatOpen = false
             sheet = nil
         }
+    }
+
+    /// The camera let the lock go (another lens or format): its square too.
+    private func followFocus() {
+        let isLocked = controller?.isFocusLocked ?? false
+        if wasFocusLocked, !isLocked { focusMark = nil }
+        wasFocusLocked = isLocked
     }
 
     private func followRate() {
@@ -493,7 +564,11 @@ final class CameraHost {
                 show(
                     CameraNotice(
                         tone: .good, title: "Regia collegata",
-                        detail: count == 0 ? "I video partono da soli." : "\(count) video in invio."))
+                        detail: count == 0
+                            ? "I video partono da soli."
+                            : isTooHotToSend
+                                ? "\(count) in coda: l'invio riprende quando il telefono si raffredda."
+                                : "\(count) video in invio."))
             }
             regiaWasMissing = false
         } else if missing {
@@ -501,9 +576,15 @@ final class CameraHost {
         }
     }
 
+    /// The pause may be a moment away (`syncHeat`): the words never say «in
+    /// invio» meanwhile.
+    var isTooHotToSend: Bool { model.isSendingPausedForHeat || wantsHeatPause }
+
+    private var wantsHeatPause: Bool { isOpen && wanted && (controller?.heat ?? .normal) != .normal }
+
     /// Sending waits while the phone is hot and the camera works.
     private func syncHeat() async {
-        let hot = isOpen && wanted && (controller?.heat ?? .normal) != .normal
+        let hot = wantsHeatPause
         // Off screen the model takes the pause away: not put back there.
         guard hot != model.isSendingPausedForHeat, !hot || sceneIsActive else { return }
         await model.setSendingPausedForHeat(hot)
