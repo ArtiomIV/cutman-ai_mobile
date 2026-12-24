@@ -322,26 +322,30 @@ extension CGSize {
     }
 }
 
-/// What is chosen, and the way to change it (O1, O6): yellow when it is not
-/// how the phone would do.
+/// The ways to the panels (O1, O6): yellow when it is not how the phone would
+/// do. Which one is in use is in the panel, never here: it took the room of
+/// the lenses. VoiceOver hears it.
 struct CameraPills: View {
     let host: CameraHost
     let controller: CameraController
 
     var body: some View {
         HStack(spacing: 8) {
-            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut", warning: host.lutWarning)
-            pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
-                .fixedSize()
-            pill(host.presetTitle, .presets, isOn: controller.book.active != nil, id: "camera.pill.preset")
+            pill(
+                "LUT", .lut, isOn: controller.book.current.lutID != nil, value: host.lutInUse ?? "Nessuno",
+                id: "camera.pill.lut", warning: host.lutWarning)
+            pill("PRO", .pro, isOn: host.isAnythingFixed, value: host.fixedText, id: "camera.pill.pro")
+            pill(
+                "Preset", .presets, isOn: controller.book.active != nil, value: host.presetSpoken,
+                id: "camera.pill.preset")
             pill("Aiuti", .aids, isOn: controller.aids != CameraAids(), id: "camera.pill.aids", icon: "eye")
-                .fixedSize()
         }
+        .fixedSize()
     }
 
     private func pill(
-        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String, icon: String? = nil,
-        warning: String? = nil
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, value: String = "", id: String,
+        icon: String? = nil, warning: String? = nil
     ) -> some View {
         let isOpen = host.panel == panel
         return Button {
@@ -359,10 +363,13 @@ struct CameraPills: View {
                 .background(Color.black.opacity(0.7), in: Capsule())
                 .overlay(Capsule().strokeBorder(isOpen ? Palette.yellow : .clear))
                 .contentShape(Capsule())
+                // Said by the button: a word of its own would lie over it.
+                .accessibilityHidden(true)
         }
         .buttonStyle(.plain)
         .disabled(controller.state == .off)
-        .accessibilityLabel(warning.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(title)
+        .accessibilityValue(warning.map { "\(value), \($0)" } ?? value)
         .accessibilityHint(isOpen ? "Chiude i comandi" : "Apre i comandi")
         .accessibilityIdentifier(id)
     }

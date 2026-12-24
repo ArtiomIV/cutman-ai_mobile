@@ -77,11 +77,11 @@ struct CameraLooksTests {
         #expect(!rig.host.isComparing, "«Nessuno» has nothing to compare")
         #expect(rig.host.message?.detail == "Scegli un LUT per confrontarlo.")
         await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
-        #expect(rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutInUse == "Caldo")
         rig.host.toggleCompare()
         #expect(rig.host.isComparing && rig.camera.preview.split == .lut)
         await rig.host.choose(lut: nil)
-        #expect(!rig.host.isComparing && rig.host.lutTitle == "LUT")
+        #expect(!rig.host.isComparing && rig.host.lutInUse == nil)
         await rig.host.choose(lut: BuiltInLUT.cold.rawValue)
         rig.host.toggleCompare()
         rig.host.isFormatOpen = true
@@ -122,7 +122,7 @@ struct CameraLooksTests {
         draft.name = "Arena"
         await rig.host.saveImport()
         #expect(rig.host.card == nil && rig.camera.preview.split == .off)
-        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.message?.title == "LUT «Arena» in uso")
+        #expect(rig.host.lutInUse == "Arena" && rig.host.message?.title == "LUT «Arena» in uso")
     }
 
     @Test("import: every refusal has its reason, and the LUT in use stays")
@@ -142,7 +142,7 @@ struct CameraLooksTests {
         #expect(
             await reason(try file("curva.cube", Data("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n".utf8), in: rig)).contains("LUT 1D"))
         #expect(await reason(rig.folder.appendingPathComponent("sparito.cube")).contains("iOS non ha aperto"))
-        #expect(rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutInUse == "Caldo")
         rig.host.dismissCard()
         rig.host.picked(.failure(CocoaError(.fileReadUnknown)))
         #expect(rig.host.card != nil, "a picker that fails is said too")
@@ -258,16 +258,16 @@ struct CameraLooksTests {
         await rig.host.change { $0.lutID = id }
         await Self.until("said") { rig.host.notice?.title == "Il LUT «Arena» non si può leggere" }
         #expect(rig.host.notice?.detail?.hasPrefix("Si registra senza LUT.") == true)
-        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.lutWarning == "non si può leggere, si registra senza LUT")
+        #expect(rig.host.lutInUse == "Arena" && rig.host.lutWarning == "non si può leggere, si registra senza LUT")
         await Self.until("once") { rig.host.message == nil }
         await rig.host.change { $0.iso = .fixed(800) }
         try? await Task.sleep(for: .milliseconds(100))
         #expect(rig.host.message == nil, "not at every change")
         await rig.host.change { $0.lutID = "gone" }
         await Self.until("gone") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
-        #expect(rig.host.lutTitle == "LUT eliminato" && rig.host.lutWarning != nil)
+        #expect(rig.host.lutInUse == "LUT eliminato" && rig.host.lutWarning != nil)
         await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
-        #expect(rig.host.lutWarning == nil && rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutWarning == nil && rig.host.lutInUse == "Caldo")
         // Under the settings nobody reads it: it waits.
         await Self.until("clear") { rig.host.message == nil }
         rig.host.sheet = .settings
@@ -392,9 +392,10 @@ struct CameraLooksTests {
     @Test("«Auto» and fixed, from the value of now; while recording too")
     func fixing() async throws {
         let rig = try await Self.opened()
-        #expect(!rig.host.isAnythingFixed)
+        #expect(!rig.host.isAnythingFixed && rig.host.fixedText == "Tutto automatico")
         await rig.host.setFixed(.shutter, true)
         #expect(rig.settings.shutter == .fixed(0.01) && rig.host.isAnythingFixed)
+        #expect(rig.host.fixedText == "Tempo 1/100")
         await rig.host.record()
         await rig.host.setFixed(.whiteBalance, true)
         #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 5000)))
@@ -478,7 +479,7 @@ struct CameraLooksTests {
         draft.name = "Sala"
         await rig.host.saveCreated()
         #expect(rig.host.card == nil && rig.controller.comparison == nil)
-        #expect(rig.host.lutTitle == "LUT · Sala" && rig.host.message?.title == "LUT «Sala» in uso")
+        #expect(rig.host.lutInUse == "Sala" && rig.host.message?.title == "LUT «Sala» in uso")
     }
 
     @Test("«Azzera» takes the sliders back; away and back, the card and its picture are there; recording, none")
@@ -509,7 +510,7 @@ struct CameraLooksTests {
     @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")
     func presets() async throws {
         let rig = try await Self.opened()
-        #expect(rig.host.presetTitle == "Preset")
+        #expect(rig.host.presetTitle == "Preset" && rig.host.presetSpoken == "Nessuno")
         rig.host.askNewPreset()
         guard case .newPreset = rig.host.card else { throw TestFailure() }
         #expect(await rig.host.createPreset(named: "  ") == "Scrivi un nome.")
@@ -518,6 +519,7 @@ struct CameraLooksTests {
         #expect(rig.host.message?.title == "Preset «Interno» salvato")
         #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
         await rig.host.change { $0.iso = .fixed(1600) }
+        #expect(rig.host.presetSpoken == "Interno, modificato")
         #expect(rig.host.presetTitle == "Interno *" && rig.host.presetState.hasPrefix("Modificato"))
         await rig.host.revertPreset()
         #expect(rig.settings.iso == .auto && rig.host.presetTitle == "Interno")

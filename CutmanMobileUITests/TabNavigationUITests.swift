@@ -250,7 +250,8 @@ final class TabNavigationUITests: XCTestCase {
         let cold = app.buttons["LUT Freddo"]
         XCTAssertTrue(cold.waitForExistence(timeout: 10))
         cold.tap()
-        waitFor("label == 'LUT · Freddo'", pill)
+        waitFor("value == 'Freddo'", pill)
+        XCTAssertEqual(pill.label, "LUT")
         XCTAssertTrue(cold.isSelected)
         app.buttons["camera.lut.compare"].tap()
         let labels = element(app, "camera.comparison")
@@ -262,9 +263,9 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("label == 'Ferma'", record)
         // While recording the look still changes; nothing new is made.
         app.buttons["LUT Caldo"].tap()
-        waitFor("label == 'LUT · Caldo'", pill)
+        waitFor("value == 'Caldo'", pill)
         app.buttons["Nessun LUT"].firstMatch.tap()
-        waitFor("label == 'LUT'", pill)
+        waitFor("value == 'Nessuno'", pill)
         app.buttons["LUT Caldo"].tap()
         keepScreenshot(of: app, named: "lut-registra")
         record.tap()
@@ -299,7 +300,7 @@ final class TabNavigationUITests: XCTestCase {
             name.tap()
             name.typeText(" 2\n")
             app.buttons["card.done"].tap()
-            waitFor("label == 'LUT · Caldo 2'", app.buttons["camera.pill.lut"])
+            waitFor("value == 'Caldo 2'", app.buttons["camera.pill.lut"])
             XCTAssertTrue(element(app, "camera.notice").label.contains("in uso"))
         }
     }
@@ -367,10 +368,11 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(app.textFields["card.name"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["card.name"].value as? String, "Preset 1")
         app.buttons["card.done"].tap()
-        waitFor("label == 'Preset 1'", pill)
+        waitFor("value == 'Preset 1'", pill)
+        XCTAssertEqual(pill.label, "Preset")
         app.buttons["camera.pill.pro"].tap()
         app.buttons["camera.pro.auto"].tap()
-        waitFor("label == 'Preset 1 *'", pill)
+        waitFor("value == 'Preset 1, modificato'", pill)
         pill.tap()
         XCTAssertEqual(app.staticTexts["camera.preset.state"].label, "Modificato: il preset resta com'era")
         keepScreenshot(of: app, named: "preset-modificato")
@@ -449,7 +451,7 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(name.isHittable)
         name.typeText("\n")
         app.buttons["card.done"].tap()
-        waitFor("label == 'LUT · Il mio 2 sala'", app.buttons["camera.pill.lut"])
+        waitFor("value == 'Il mio 2 sala'", app.buttons["camera.pill.lut"])
         keepScreenshot(of: app, named: "crea-in-uso")
     }
 
@@ -574,7 +576,7 @@ final class TabNavigationUITests: XCTestCase {
         let app = launch("cameraLUTMissing")
         let pill = app.buttons["camera.pill.lut"]
         XCTAssertTrue(pill.waitForExistence(timeout: 60))
-        waitFor("label == 'LUT · palazzetto_vecchio, non si può leggere, si registra senza LUT'", pill, 20)
+        waitFor("value == 'palazzetto_vecchio, non si può leggere, si registra senza LUT'", pill, 20)
         waitFor("label CONTAINS 'non si può leggere'", element(app, "camera.notice"))
     }
 

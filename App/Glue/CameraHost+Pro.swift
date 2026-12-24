@@ -10,6 +10,14 @@ extension CameraHost {
         return ManualControl.allCases.contains(where: controller.isFixed)
     }
 
+    /// «ISO 640, Fuoco 45 %»: the pill, to VoiceOver.
+    var fixedText: String {
+        guard let controller else { return "" }
+        let fixed = ManualControl.allCases.filter(controller.isFixed)
+        guard !fixed.isEmpty else { return "Tutto automatico" }
+        return fixed.map { "\(Self.name($0)) \(controller.text($0))" }.joined(separator: ", ")
+    }
+
     /// The sliders; with the camera closed, those of the format it will open.
     var limits: ManualLimits? {
         guard let controller else { return nil }

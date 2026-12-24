@@ -10,6 +10,12 @@ extension CameraHost {
         return active.name + (book.isModified ? " *" : "")
     }
 
+    /// The pill, to VoiceOver.
+    var presetSpoken: String {
+        guard let book = controller?.book, let active = book.active else { return "Nessuno" }
+        return active.name + (book.isModified ? ", modificato" : "")
+    }
+
     /// Under the name.
     var presetState: String {
         guard let book = controller?.book, book.active != nil else { return "Nessun preset in uso" }
