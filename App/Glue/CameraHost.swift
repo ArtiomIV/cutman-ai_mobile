@@ -32,13 +32,13 @@ final class CameraHost {
 
     /// Under «Impostazioni › Camera».
     enum CameraPage: String, Identifiable {
-        case lut
+        case lut, presets
         var id: String { rawValue }
     }
 
     /// Over the picture, one at a time.
     enum Panel: Equatable {
-        case format, lut, pro
+        case format, lut, pro, presets
     }
 
     /// In front of the whole camera. Never while recording.
@@ -46,6 +46,7 @@ final class CameraHost {
         /// The file is being read: a big one takes a while.
         case reading(ReadingFile)
         case importing(LUTImport)
+        case newPreset
         /// Why the file is not one to import.
         case refused(String)
     }
@@ -71,6 +72,8 @@ final class CameraHost {
     /// What the last action did; it goes away by itself.
     private(set) var message: CameraNotice?
     private(set) var batteryNotice: CameraNotice?
+    /// «Annulla», for the seconds it is offered (`CameraHost+Presets`).
+    private(set) var undoNotice: CameraNotice?
     /// A recording something else ended: its card stays until the operator
     /// answers, also after the app was away.
     private(set) var cut: ClosedRecording?
@@ -124,6 +127,10 @@ final class CameraHost {
     @ObservationIgnored private var pulse: Task<Void, Never>?
     @ObservationIgnored private var hideMessage: Task<Void, Never>?
     @ObservationIgnored private var hideBattery: Task<Void, Never>?
+    @ObservationIgnored private var hideUndo: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingUndo: PresetBook.Undo?
+    /// Said when «Annulla» leaves the place.
+    @ObservationIgnored private var afterUndo: CameraNotice?
     @ObservationIgnored private var hideFocus: Task<Void, Never>?
     @ObservationIgnored private var zoomWanted: Double?
     @ObservationIgnored private var warnedBattery: Set<Int> = []
@@ -177,7 +184,9 @@ final class CameraHost {
                 startFailed: controller?.startFailed ?? false,
                 isSessionInterrupted: controller?.isSessionInterrupted ?? false, isTooHotForRate: controller?.isTooHotForRate ?? false,
                 fps: controller?.active?.fps ?? 0, isPausedForHeat: model.isSendingPausedForHeat,
-                isRecording: isRecording, space: controller?.space ?? .enough, message: message,
+                isRecording: isRecording, space: controller?.space ?? .enough,
+                // Under the settings: their page offers it.
+                message: message ?? (sheet == nil ? undoNotice : nil),
                 battery: batteryNotice, connection: model.connection, waiting: model.liveItemCount,
                 hasAudio: hasMicrophone))
     }
@@ -380,6 +389,7 @@ final class CameraHost {
         guard canRecord, let controller, let driver else { return }
         isStarting = true
         cut = nil
+        withdrawUndo()
         message = nil
         // The others stay: they work while recording too.
         if panel == .format { panel = nil }
@@ -623,6 +633,7 @@ final class CameraHost {
             showLater()
         } else {
             cut = closed
+            withdrawUndo()
             message = nil
             panel = nil
             sheet = nil
@@ -736,7 +747,35 @@ final class CameraHost {
         }
     }
 
+    /// The way back, for a few seconds.
+    func offer(_ undo: PresetBook.Undo, _ notice: CameraNotice) {
+        withdrawUndo()
+        message = nil
+        pendingUndo = undo
+        undoNotice = notice
+        UIAccessibility.post(notification: .announcement, argument: notice.spoken)
+        hideUndo = Task { [weak self, seconds = parts.undoSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            let next = afterUndo
+            withdrawUndo()
+            if let next { show(next) }
+        }
+    }
+
+    func withdrawUndo() {
+        hideUndo?.cancel()
+        pendingUndo = nil
+        undoNotice = nil
+        afterUndo = nil
+    }
+
     func show(_ notice: CameraNotice) {
+        // A refusal is read at once; the rest does not take «Annulla» away.
+        if undoNotice != nil, notice.tone != .bad {
+            afterUndo = notice
+            return
+        }
         message = notice
         UIAccessibility.post(notification: .announcement, argument: notice.spoken)
         hideMessage?.cancel()

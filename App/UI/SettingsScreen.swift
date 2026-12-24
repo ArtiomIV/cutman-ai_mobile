@@ -16,7 +16,7 @@ struct SettingsScreen: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Camera").font(.headline).foregroundStyle(Palette.text)
-                            Text("Risoluzione, FPS, stabilizzazione, copia in galleria")
+                            Text("Preset, risoluzione, FPS, ISO, LUT, copia in galleria")
                                 .font(.footnote)
                                 .foregroundStyle(Palette.muted)
                         }

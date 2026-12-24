@@ -11,6 +11,7 @@ struct CameraSettingsScreen: View {
     @State private var toFree: [UUID] = []
     @State private var isAskingToFree = false
     @State private var page: CameraHost.CameraPage?
+    @State private var card: PageCard?
 
     var body: some View {
         SettingsColumns {
@@ -18,6 +19,7 @@ struct CameraSettingsScreen: View {
                 if controller.capabilities.lenses.isEmpty {
                     note("La fotocamera non è disponibile su questo dispositivo.")
                 } else {
+                    preset(controller)
                     format(controller)
                     light(controller)
                 }
@@ -35,10 +37,13 @@ struct CameraSettingsScreen: View {
         }
         .navigationTitle("Camera")
         .accessibilityIdentifier("screen.cameraSettings")
+        .undoBar(host, isShown: page == nil)
+        .pageCard($card, host: host)
         .navigationDestination(item: $page) { page in
             if let controller = host.controller {
                 switch page {
                 case .lut: LUTSettingsScreen(host: host, controller: controller)
+                case .presets: PresetSettingsScreen(host: host, controller: controller)
                 }
             }
         }
@@ -53,6 +58,21 @@ struct CameraSettingsScreen: View {
             await host.prepare()
             // It may be made only now.
             host.controller?.watchValues(!host.valueViewers.isEmpty)
+        }
+    }
+
+    private func preset(_ controller: CameraController) -> some View {
+        Card {
+            SettingsLink(title: "Preset", value: controller.book.active == nil ? "Nessuno" : host.presetTitle) { page = .presets }
+            ButtonPair {
+                Button("Salva nel preset") { Task { await host.savePreset() } }
+                    .buttonStyle(.primary)
+                    .disabled(controller.book.active == nil || !controller.book.isModified)
+                    .accessibilityIdentifier("settings.savePreset")
+                Button("Nuovo preset") { card = .newPreset(host, controller) }
+                    .buttonStyle(.ghost)
+                    .accessibilityIdentifier("settings.newPreset")
+            }
         }
     }
 

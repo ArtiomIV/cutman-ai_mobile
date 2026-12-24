@@ -13,6 +13,13 @@ struct CameraNotice: Equatable, Sendable {
     var detail: String?
     /// «Collega»: opens «Connessione».
     var connects = false
+    var action: Action?
+
+    /// What its button does.
+    enum Action: Equatable, Sendable {
+        /// «Annulla»: the values of before the change of preset.
+        case undo
+    }
 
     var spoken: String { [title, detail].compactMap { $0 }.joined(separator: ". ") }
 

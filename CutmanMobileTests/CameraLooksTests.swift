@@ -22,7 +22,7 @@ struct CameraLooksTests {
         var settings: CameraSettings { controller.book.current }
     }
 
-    static func opened(messageSeconds: Double = 60) async throws -> Rig {
+    static func opened(messageSeconds: Double = 60, undoSeconds: Double = 60) async throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("looks-\(UUID().uuidString)")
@@ -33,7 +33,8 @@ struct CameraLooksTests {
                 makeDriver: { camera }, makeLibrary: { library }, store: try RecordingStore(root: folder),
                 saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
                 memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
-                battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds))
+                battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds,
+                undoSeconds: undoSeconds))
         host.scene(isActive: true, isBackground: false)
         await host.settled()
         #expect(host.controller?.state == .ready)
@@ -320,6 +321,99 @@ struct CameraLooksTests {
         await rig.host.setFixed(.focus, true)
         await rig.host.focus(at: SIMD2(0.5, 0.5), locked: false)
         #expect(rig.host.focusMark?.isLightOnly == true)
+    }
+
+    // MARK: - Presets
+
+    @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")
+    func presets() async throws {
+        let rig = try await Self.opened()
+        #expect(rig.host.presetTitle == "Preset")
+        rig.host.askNewPreset()
+        guard case .newPreset = rig.host.card else { throw TestFailure() }
+        #expect(await rig.host.createPreset(named: "  ") == "Scrivi un nome.")
+        #expect(await rig.host.createPreset(named: "Interno") == nil)
+        rig.host.dismissCard()
+        #expect(rig.host.message?.title == "Preset «Interno» salvato")
+        #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
+        await rig.host.change { $0.iso = .fixed(1600) }
+        #expect(rig.host.presetTitle == "Interno *" && rig.host.presetState.hasPrefix("Modificato"))
+        await rig.host.revertPreset()
+        #expect(rig.settings.iso == .auto && rig.host.presetTitle == "Interno")
+        #expect(rig.host.message?.title == "«Interno» come l'hai salvato")
+        await rig.host.change { $0.iso = .fixed(800) }
+        await rig.host.savePreset()
+        #expect(rig.host.presetTitle == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))
+        #expect(rig.host.message?.title == "Preset «Interno» aggiornato")
+    }
+
+    @Test("a change of preset with unsaved values: «Annulla» brings them back")
+    func undo() async throws {
+        let rig = try await Self.opened()
+        _ = await rig.host.createPreset(named: "Uno")
+        _ = await rig.host.createPreset(named: "Due")
+        let one = rig.controller.book.presets[0]
+        await rig.host.use(one)
+        #expect(rig.host.pendingUndo == nil && rig.host.message?.title == "«Uno» in uso", "nothing was lost")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(rig.controller.book.presets[1])
+        #expect(rig.host.notice?.action == .undo && rig.settings.iso == .auto)
+        #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
+        // Something else to say waits; a refusal does not.
+        rig.host.show(CameraNotice(tone: .warning, title: "x", detail: nil))
+        #expect(rig.host.notice?.action == .undo)
+        await rig.host.undoPreset()
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+        #expect(rig.host.notice?.title == "Tornano i valori di prima")
+    }
+
+    @Test("«Annulla» goes away by itself, and what waited is said; a recording ends it")
+    func undoEnds() async throws {
+        let rig = try await Self.opened(undoSeconds: 0.3)
+        _ = await rig.host.createPreset(named: "Uno")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(rig.controller.book.presets[0])
+        #expect(rig.host.undoNotice != nil)
+        rig.host.show(CameraNotice(tone: .warning, title: "x", detail: nil))
+        await Self.until("over") { rig.host.undoNotice == nil }
+        #expect(rig.host.pendingUndo == nil && rig.host.notice?.title == "x")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(rig.controller.book.presets[0])
+        await rig.host.record()
+        #expect(rig.host.pendingUndo == nil && rig.host.undoNotice == nil)
+        await rig.host.toggleRecording()
+    }
+
+    @Test("recording: a preset of another format is refused, with the reason; nothing new is made")
+    func presetsWhileRecording() async throws {
+        let rig = try await Self.opened()
+        _ = await rig.host.createPreset(named: "Uno")
+        await rig.host.change { $0.wantedFPS = 60 }
+        _ = await rig.host.createPreset(named: "Due")
+        await rig.host.record()
+        await rig.host.use(rig.controller.book.presets[0])
+        #expect(rig.host.message?.tone == .bad && rig.host.message?.detail?.isEmpty == false)
+        #expect(rig.host.presetTitle == "Due" && rig.settings.wantedFPS == 60)
+        rig.host.askNewPreset()
+        #expect(rig.host.card == nil && rig.host.message?.title == "Non adesso")
+        await rig.host.toggleRecording()
+    }
+
+    @Test("rename, duplicate, delete of a preset: done or refused, always said")
+    func presetList() async throws {
+        let rig = try await Self.opened()
+        _ = await rig.host.createPreset(named: "Uno")
+        rig.host.sheet = .settings
+        let one = rig.controller.book.presets[0]
+        #expect(await rig.host.rename(preset: one, to: "") == "Scrivi un nome.")
+        #expect(await rig.host.rename(preset: one, to: "Sala") == nil)
+        #expect(rig.model.toast.current?.text == "Preset rinominato")
+        await rig.host.duplicate(preset: rig.controller.book.presets[0])
+        #expect(rig.controller.book.presets.map(\.name) == ["Sala", "Sala 2"])
+        await rig.host.delete(preset: rig.controller.book.presets[0])
+        #expect(rig.model.toast.current?.text == "Preset «Sala» eliminato" && rig.host.presetTitle == "Preset")
+        await rig.host.delete(preset: one)
+        #expect(rig.model.toast.current?.text == "Non cambiato. Il preset non c'è più.")
     }
 
     @Test(

@@ -113,6 +113,8 @@ struct CameraParts {
     var now: @Sendable () -> Date = { Date() }
     /// How long a passing message stays.
     var messageSeconds = 5.0
+    /// How long «Annulla» is offered.
+    var undoSeconds = 8.0
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live

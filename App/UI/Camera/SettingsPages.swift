@@ -68,6 +68,18 @@ struct SettingsLink: View {
     }
 }
 
+/// Two buttons side by side; one over the other when their words are long.
+struct ButtonPair<Buttons: View>: View {
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { buttons }
+            VStack(spacing: 10) { buttons }
+        }
+    }
+}
+
 /// The round mark of the one in use.
 struct ChoiceMark: View {
     let isOn: Bool
@@ -121,6 +133,21 @@ extension View {
         }
         // The dark does not slide in from below.
         .transaction(value: card.wrappedValue?.id) { $0.disablesAnimations = true }
+    }
+}
+
+extension View {
+    /// «Annulla» at the bottom of a page: nothing on it moves.
+    func undoBar(_ host: CameraHost, isShown: Bool = true) -> some View {
+        overlay(alignment: .bottom) {
+            if isShown, let notice = host.undoNotice {
+                CameraNoticeView(notice: notice) { Task { await host.undoPreset() } }
+                    .frame(maxWidth: 520)
+                    .padding(12)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: host.undoNotice)
     }
 }
 

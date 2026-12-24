@@ -194,7 +194,8 @@
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
                     memory: InMemoryKeyValueStore(), freeSpace: { free },
-                    battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now }, messageSeconds: 60),
+                    battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now }, messageSeconds: 60,
+                    undoSeconds: 60),
                 label: self == .cameraNoRegia ? "CAM2" : nil)
             let fixture = self
             Task { @MainActor in
@@ -246,6 +247,29 @@
             let whole = recipe.table().cubeFile(title: "arena_34")
             try? (isWhole ? whole : whole.prefix(whole.count / 2 / 27 * 27)).write(to: file)
             return file
+        }
+
+        /// Those of O7: «Interno» is the one in use.
+        @MainActor
+        private static func makePresets(_ host: CameraHost) async {
+            func make(_ name: String, _ edit: (inout CameraSettings) -> Void) async {
+                await host.change(edit)
+                _ = await host.controller?.use { _ = try? $0.create(named: name) }
+            }
+            await make("Ingressi") {
+                $0.resolution = .hd1080
+                $0.lutID = BuiltInLUT.warm.rawValue
+            }
+            await make("Interviste") {
+                $0.resolution = .uhd4K
+                $0.iso = .fixed(400)
+                $0.lutID = nil
+            }
+            await make("Interno") {
+                $0.iso = .fixed(640)
+                $0.shutter = .fixed(1 / 100)
+                $0.lutID = BuiltInLUT.contrast.rawValue
+            }
         }
 
         @MainActor
@@ -311,7 +335,21 @@
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.firstPage = .lut
                 host.sheet = .settings
+            case .cameraPresets, .cameraPresetNew, .cameraPresetUndo, .settingsPresets:
+                await Self.makePresets(host)
+                await host.change { $0.iso = .fixed(1600) }
+                if self == .cameraPresets { host.panel = .presets }
+                if self == .cameraPresetNew { host.askNewPreset() }
+                if self == .cameraPresetUndo, let first = host.controller?.book.presets.first { await host.use(first) }
+                if self == .settingsPresets {
+                    host.firstPage = .presets
+                    host.sheet = .settings
+                }
             case .cameraSettings, .cameraNoPhotos:
+                if self == .cameraSettings {
+                    await Self.makePresets(host)
+                    await host.change { $0.iso = .fixed(1600) }
+                }
                 host.sheet = .settings
             default:
                 break

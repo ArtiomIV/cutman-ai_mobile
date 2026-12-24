@@ -353,6 +353,54 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("value == 'Auto'", iso)
     }
 
+    /// O7, O8, O18a: a new preset, a change, the way back.
+    func testNewPresetChangeAndBack() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        let pill = app.buttons["camera.pill.preset"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 60))
+        waitFor("isEnabled == true", pill, 20)
+        pill.tap()
+        app.buttons["camera.preset.new"].tap()
+        XCTAssertTrue(app.textFields["card.name"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["card.name"].value as? String, "Preset 1")
+        app.buttons["card.done"].tap()
+        waitFor("label == 'Preset 1'", pill)
+        app.buttons["camera.pill.pro"].tap()
+        app.buttons["camera.pro.auto"].tap()
+        waitFor("label == 'Preset 1 *'", pill)
+        pill.tap()
+        XCTAssertEqual(app.staticTexts["camera.preset.state"].label, "Modificato: il preset resta com'era")
+        keepScreenshot(of: app, named: "preset-modificato")
+        app.buttons["camera.settings"].tap()
+        let link = app.buttons["settings.preset"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertEqual(link.value as? String, "Preset 1 *")
+        link.tap()
+        let back = app.buttons["preset.revert"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["preset.now"].label, "Preset 1, modificato")
+        back.tap()
+        waitFor("label == 'Preset 1'", app.staticTexts["preset.now"])
+        waitFor("isEnabled == false", back)
+        keepScreenshot(of: app, named: "preset-tornato")
+    }
+
+    /// O18b, from the page: «Annulla» brings the unsaved values back.
+    func testUndoAChangeOfPresetInTheSettings() throws {
+        continueAfterFailure = false
+        let app = launch("settingsPresets")
+        let now = app.staticTexts["preset.now"]
+        XCTAssertTrue(now.waitForExistence(timeout: 60))
+        waitFor("label == 'Interno, modificato'", now, 20)
+        app.buttons["preset.Ingressi"].tap()
+        waitFor("label == 'Ingressi'", now)
+        keepScreenshot(of: app, named: "preset-annulla")
+        app.buttons["camera.undo"].tap()
+        waitFor("label == 'Interno, modificato'", now)
+        waitFor("exists == false", app.buttons["camera.undo"])
+    }
+
     private func keepScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

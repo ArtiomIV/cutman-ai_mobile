@@ -199,6 +199,19 @@ struct CameraCardView: View {
                 }
             }
         case .importing(let draft): ImportCard(host: host, draft: draft, layout: layout, slot: $slot)
+        case .newPreset:
+            CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
+                if let controller = host.controller {
+                    NameCard(
+                        title: "Nuovo preset", start: controller.book.proposedName,
+                        detail: controller.book.current.longSummary(lutName: controller.lutName), action: "Salva"
+                    ) {
+                        await host.createPreset(named: $0)
+                    } close: {
+                        host.dismissCard()
+                    }
+                }
+            }
         case .refused(let reason):
             CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
                 VStack(alignment: .leading, spacing: 14) {

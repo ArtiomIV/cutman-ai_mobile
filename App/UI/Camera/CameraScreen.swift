@@ -205,7 +205,9 @@ private struct CameraOverlay: View {
         ZStack {
             VStack(spacing: 0) {
                 if let notice = host.notice, host.cut == nil {
-                    CameraNoticeView(notice: notice) { host.model.selectedTab = .connection }
+                    CameraNoticeView(notice: notice, connect: { host.model.selectedTab = .connection }) {
+                        Task { await host.undoPreset() }
+                    }
                         .frame(maxWidth: 520)
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
@@ -222,6 +224,8 @@ private struct CameraOverlay: View {
                     LUTPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 case .pro:
                     ProPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
+                case .presets:
+                    PresetPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 default:
                     if !layout.isLandscape { HStack { lenses; Spacer(minLength: 8); padlock }.padding(.horizontal, 12) }
                 }
@@ -304,6 +308,7 @@ struct CameraPills: View {
             pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut")
             pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
                 .fixedSize()
+            pill(host.presetTitle, .presets, isOn: controller.book.active != nil, id: "camera.pill.preset")
         }
     }
 
@@ -368,7 +373,8 @@ private struct LensRow: View {
 
 struct CameraNoticeView: View {
     let notice: CameraNotice
-    let connect: () -> Void
+    var connect: () -> Void = {}
+    let undo: () -> Void
 
     private var color: Color {
         switch notice.tone {
@@ -398,19 +404,22 @@ struct CameraNoticeView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("camera.notice")
-            if notice.connects {
-                Button("Collega", action: connect)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .overlay(Capsule().strokeBorder(Palette.strongBorder))
-                    .contentShape(Capsule())
-            }
+            if notice.connects { button("Collega", connect) }
+            if notice.action == .undo { button("Annulla", undo).accessibilityIdentifier("camera.undo") }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, notice.connects ? 6 : 10)
+        .padding(.vertical, notice.connects || notice.action != nil ? 6 : 10)
         .background(Palette.card.opacity(0.95), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color))
+    }
+
+    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .overlay(Capsule().strokeBorder(Palette.strongBorder))
+            .contentShape(Capsule())
     }
 }
