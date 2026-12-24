@@ -171,6 +171,26 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertEqual(record.frame.midY, place.midY, accuracy: 0.5, "the button moved back")
     }
 
+    /// Hot phone: the transfers, opened over a running recording, say why
+    /// nothing moves; closed, it is still recording.
+    func testTransfersSayThePhoneIsHot() throws {
+        continueAfterFailure = false
+        let app = launch("cameraHeat")
+        let record = app.buttons["camera.record"]
+        XCTAssertTrue(record.waitForExistence(timeout: 60))
+        let running = expectation(for: NSPredicate(format: "label == 'Ferma'"), evaluatedWith: record)
+        wait(for: [running], timeout: 20)
+        XCTAssertTrue(element(app, "camera.notice").waitForExistence(timeout: 20))
+        app.buttons["camera.transfers"].tap()
+        let card = app.staticTexts["Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda."]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        keepScreenshot(of: app, named: "trasferimenti-caldo")
+        app.buttons["Chiudi"].tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: card)
+        wait(for: [closed], timeout: 10)
+        XCTAssertEqual(record.label, "Ferma")
+    }
+
     /// The same page from «Impostazioni».
     func testCameraSettingsFromTheSettingsTab() throws {
         continueAfterFailure = false
