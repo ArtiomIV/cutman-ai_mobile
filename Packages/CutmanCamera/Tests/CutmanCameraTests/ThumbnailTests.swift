@@ -85,4 +85,49 @@ struct ThumbnailControllerTests {
         await camera.close()
         #expect(camera.thumbnails.image(for: nil) == nil)
     }
+
+    private func opened(_ driver: FakeDriver) async throws -> CameraController {
+        driver.picture = SmallFrame(try frame(SIMD3(0.7, 0.2, 0.2)), rotation: 90)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ctl-\(UUID().uuidString)")
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root), environment: Outside().environment)
+        await camera.open(camera: true, microphone: true)
+        camera.showThumbnails(true)
+        try await wait { camera.thumbnails.image(for: nil) != nil }
+        return camera
+    }
+
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(done())
+    }
+
+    /// The strip is still there when the app comes back.
+    @Test func againAfterClosing() async throws {
+        let driver = FakeDriver(.twoLenses)
+        let camera = try await opened(driver)
+        await camera.close()
+        let asked = driver.picturesAsked
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(driver.picturesAsked == asked, "nothing while closed")
+        await camera.open(camera: true, microphone: true)
+        try await wait { camera.thumbnails.image(for: nil) != nil }
+        camera.showThumbnails(false)
+    }
+
+    @Test func aFastRecordingKeepsTheLastOnes() async throws {
+        let driver = FakeDriver(.twoLenses)
+        let camera = try await opened(driver)
+        await camera.change { $0.wantedFPS = 120 }
+        await camera.record(rotation: 90)
+        let asked = driver.picturesAsked
+        try await Task.sleep(for: .milliseconds(2300))
+        #expect(driver.picturesAsked == asked)
+        #expect(camera.thumbnails.image(for: nil) != nil, "the last ones stay")
+        #expect(camera.thumbnailsOffText == "Mentre registri a 120 fps le anteprime restano ferme.")
+        await camera.stop()
+        #expect(camera.thumbnailsOffText == nil)
+        try await wait { driver.picturesAsked > asked }
+        camera.showThumbnails(false)
+    }
 }

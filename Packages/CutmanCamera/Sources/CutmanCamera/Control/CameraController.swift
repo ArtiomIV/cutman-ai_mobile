@@ -177,11 +177,13 @@ public final class CameraController {
     @ObservationIgnored private var wasRecordingCut = false
     /// The session died; `driver.start()` brings it back.
     @ObservationIgnored private var isSessionDown = false
-    /// `watchValues`.
+    /// `watchValues`: asked for, and going on. The first outlives `close`.
+    @ObservationIgnored var wantsValues = false
     @ObservationIgnored var watching: Task<Void, Never>?
     /// The audio levels, while they are on the screen.
     @ObservationIgnored var hearing: Task<Void, Never>?
-    /// `showThumbnails`.
+    /// `showThumbnails`, the same two.
+    @ObservationIgnored var wantsThumbnails = false
     @ObservationIgnored var drawingThumbnails: Task<Void, Never>?
     /// What the session was last configured for: only a change of these needs
     /// `configure` again.
@@ -273,6 +275,9 @@ public final class CameraController {
         checkSpace()
         apply(.opened)
         followAudio()
+        // The panel or the strip may have been open since before.
+        followValues()
+        followThumbnails()
         await readStabilization()
     }
 
@@ -282,9 +287,9 @@ public final class CameraController {
         await inOrder {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
-            self.watchValues(false)
+            self.followValues()
             self.endComparisons()
-            self.showThumbnails(false)
+            self.followThumbnails()
             self.thumbnails.clear()
             await self.driver.stop()
             self.followAudio()
