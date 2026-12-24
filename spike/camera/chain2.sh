@@ -1,6 +1,6 @@
 #!/bin/zsh
 # T16.18.C, second round.
-D=00008140-00067D8E3652801C; B=com.artiomivanov.cutmanai.cameraprobe
+D=${CUTMAN_IPHONE_ID:?the phone, from: xcrun devicectl list devices}; B=com.artiomivanov.cutmanai.cameraprobe
 R() { zsh ~/dev/probe-run.sh "$1" > /dev/null; if [ $? -ne 0 ]; then echo "FAILED $(date +%T) $1"; tail -4 /tmp/probe-launch.log; exit 1; fi; echo "done $(date +%T) $1"; }
 R "-lens wide -res hd1080 -fps 120 -stab off -seconds 600"
 # Open without a job: camera off, screen on, so that the phone does not lock.
