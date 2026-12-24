@@ -121,6 +121,9 @@ public final class CameraController {
     /// `record()` could not open the file or the encoder; cleared by the next one.
     public private(set) var startFailed = false
 
+    /// Why the last `change` or `use` answered false; cleared by the next one.
+    public private(set) var refusal: ChangeRefusal?
+
     public let capabilities: CameraCapabilities
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).
     public var lutFrameRateLimit: Int?
@@ -295,22 +298,46 @@ public final class CameraController {
         let before = book
         var next = book
         try edit(&next)
-        if state == .recording || state.isClosing,
-            next.current.resolution != before.current.resolution || next.current.wantedFPS != before.current.wantedFPS
-                || next.current.stabilization != before.current.stabilization
-        {
-            return false
-        }
+        refusal = refusal(for: next.current)
+        guard refusal == nil else { return false }
         book = next
         if next.current != before.current, state != .off, !state.isUnavailable {
             guard await reconfigure() else {
                 book = before
                 _ = await reconfigure()
+                refusal = .cameraFailed
                 return false
             }
         }
         remember()
         return true
+    }
+
+    /// Whether these settings can be put in use now; `nil` = yes. To say it
+    /// before the tap.
+    public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
+        guard state == .recording || state.isClosing else { return nil }
+        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization]
+        let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
+            .filter(fixed.contains)
+        return changed.isEmpty ? nil : .whileRecording(changed)
+    }
+
+    /// A tap on a preset: in use at once.
+    /// - Returns: whether it is (if not, `refusal` says why), and the way back
+    ///   when changes that were not saved were left (`undoPreset`).
+    @discardableResult
+    public func selectPreset(_ id: UUID) async throws(PresetError) -> (isApplied: Bool, undo: PresetBook.Undo?) {
+        guard book.presets.contains(where: { $0.id == id }) else { throw .notFound }
+        var undo: PresetBook.Undo?
+        let isApplied = (try? await use { undo = try $0.select(id) }) ?? false
+        return (isApplied, isApplied ? undo : nil)
+    }
+
+    /// «Annulla» after `selectPreset`.
+    @discardableResult
+    public func undoPreset(_ undo: PresetBook.Undo) async -> Bool {
+        await use { $0.undo(undo) }
     }
 
     /// After any change of the library.

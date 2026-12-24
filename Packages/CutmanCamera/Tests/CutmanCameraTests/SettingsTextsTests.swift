@@ -1,0 +1,130 @@
+import Foundation
+import Testing
+
+@testable import CutmanCamera
+
+struct SettingsTextsTests {
+    private func name(_ id: String?) -> String {
+        switch id {
+        case nil: "Nessuno"
+        case "gone": "LUT eliminato"
+        case let id?: BuiltInLUT(rawValue: id)?.name ?? "?"
+        }
+    }
+
+    private func settings(_ edit: (inout CameraSettings) -> Void) -> CameraSettings {
+        var settings = CameraSettings()
+        edit(&settings)
+        return settings
+    }
+
+    @Test func summaries() {
+        let indoor = settings {
+            $0.iso = .fixed(640)
+            $0.lutID = BuiltInLUT.contrast.rawValue
+        }
+        #expect(indoor.summary(lutName: name) == "4K/30 · ISO 640 · Contrasto")
+        let talk = settings {
+            $0.resolution = .hd1080
+            $0.wantedFPS = 25
+            $0.lutID = "gone"
+        }
+        #expect(talk.summary(lutName: name) == "1080p/25 · ISO Auto · LUT eliminato")
+        #expect(talk.longSummary(lutName: name) == "1080p · 25 fps · ISO Auto · LUT eliminato")
+        #expect(CameraSettings().summary(lutName: name) == "4K/30 · ISO Auto · Nessun LUT")
+        let new = settings {
+            $0.iso = .fixed(1600)
+            $0.shutter = .fixed(0.01)
+            $0.lutID = BuiltInLUT.contrast.rawValue
+        }
+        #expect(new.longSummary(lutName: name) == "4K · 30 fps · ISO 1600 · tempo 1/100 · LUT Contrasto")
+    }
+
+    @Test func theDifferenceOfTheSketch() throws {
+        var book = PresetBook()
+        #expect(book.differences(lutName: name).isEmpty)
+        book.current.iso = .fixed(640)
+        try book.create(named: "Interno")
+        #expect(book.differences(lutName: name).isEmpty)
+        book.current.iso = .fixed(1600)
+        #expect(book.differences(lutName: name).map(\.text) == ["ISO: 640 nel preset, 1600 adesso"])
+    }
+
+    /// The asterisk and the list never disagree: a new setting must be in both.
+    @Test func everySettingHasItsLine() throws {
+        let other = settings {
+            $0.resolution = .hd1080
+            $0.wantedFPS = 60
+            $0.stabilization = .cinematicExtended
+            $0.antiflicker = false
+            $0.iso = .fixed(400)
+            $0.shutter = .fixed(1.0 / 250)
+            $0.focus = .fixed(0.45)
+            $0.whiteBalance = .fixed(WhiteBalance(kelvin: 5600, tint: -10))
+            $0.lutID = BuiltInLUT.warm.rawValue
+            $0.lutIntensity = 0.8
+            $0.lutInVideo = false
+        }
+        let found = other.differences(from: CameraSettings(), lutName: name)
+        #expect(Set(found.map(\.setting)) == Set(SettingDifference.Setting.allCases))
+        #expect(Set(found.map(\.text)).count == found.count)
+        let raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(other)) as? [String: Any]
+        #expect(raw?.count == found.count, "a setting without its line")
+        #expect(found.last { $0.setting == .shutter }?.text == "Tempo: Auto nel preset, 1/250 adesso")
+        #expect(found.last { $0.setting == .whiteBalance }?.now == "5600 K, tinta -10")
+        #expect(found.last { $0.setting == .lutIntensity }?.text == "Intensità del LUT: 100 % nel preset, 80 % adesso")
+    }
+}
+
+@MainActor
+struct PresetControllerTests {
+    private let outside = Outside()
+    private let driver = FakeDriver(.twoLenses)
+
+    private func opened() async throws -> CameraController {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ctl-\(UUID().uuidString)")
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root), environment: outside.environment)
+        await camera.open(camera: true, microphone: true)
+        return camera
+    }
+
+    @Test func aPresetWhileRecording() async throws {
+        let camera = try await opened()
+        try await camera.use { try $0.create(named: "Interno") }
+        let indoor = try #require(camera.book.activeID)
+        await camera.change { $0.wantedFPS = 60 }
+        try await camera.use { try $0.create(named: "Ingressi") }
+        await camera.change { $0.iso = .fixed(1250) }
+        try await camera.use { try $0.create(named: "Buio") }
+        let dark = try #require(camera.book.activeID)
+        let fast = try #require(camera.book.presets.first { $0.name == "Ingressi" }?.id)
+        await camera.record(rotation: 90)
+
+        let refused = try await camera.selectPreset(indoor)
+        #expect(!refused.isApplied && refused.undo == nil)
+        #expect(camera.refusal == .whileRecording([.frameRate]))
+        #expect(camera.refusal?.text.contains("FPS") == true)
+        #expect(camera.book.activeID == dark && camera.book.current.wantedFPS == 60)
+        // The same size and rate: at once.
+        #expect(try await camera.selectPreset(fast).isApplied)
+        #expect(camera.refusal == nil && camera.book.current.iso == .auto)
+        await camera.stop()
+        #expect(try await camera.selectPreset(indoor).isApplied)
+        #expect(camera.active?.fps == 30)
+        await #expect(throws: PresetError.notFound) { try await camera.selectPreset(UUID()) }
+    }
+
+    @Test func undo() async throws {
+        let camera = try await opened()
+        try await camera.use { try $0.create(named: "Interno") }
+        let indoor = try #require(camera.book.activeID)
+        await camera.change { $0.iso = .fixed(1250) }
+        try await camera.use { try $0.create(named: "Ingressi") }
+        await camera.change { $0.wantedFPS = 60 }
+        let undo = try #require(try await camera.selectPreset(indoor).undo)
+        #expect(camera.active?.fps == 30)
+        #expect(await camera.undoPreset(undo))
+        #expect(camera.active?.fps == 60 && camera.book.isModified && camera.book.active?.name == "Ingressi")
+    }
+}

@@ -8,8 +8,20 @@ public struct CameraPreset: Codable, Sendable, Equatable, Identifiable {
 
 public enum PresetError: Error, Sendable, Equatable {
     case emptyName
+    /// Longer than `PresetBook.maxNameLength`.
+    case nameTooLong
     case nameTaken
     case notFound
+
+    /// The reason, for the operator.
+    public func explanation(for name: String) -> String {
+        switch self {
+        case .emptyName: "Scrivi un nome."
+        case .nameTooLong: "Il nome è troppo lungo: al massimo \(PresetBook.maxNameLength) caratteri."
+        case .nameTaken: "C'è già un preset «\(name)». Scegli un altro nome."
+        case .notFound: "Il preset non c'è più."
+        }
+    }
 }
 
 /// The settings in use and the saved presets. The first are kept at every
@@ -21,6 +33,8 @@ public struct PresetBook: Codable, Sendable, Equatable {
         let settings: CameraSettings
         let activeID: UUID?
     }
+
+    public static let maxNameLength = 40
 
     public var current: CameraSettings
     public private(set) var activeID: UUID?
@@ -64,6 +78,16 @@ public struct PresetBook: Codable, Sendable, Equatable {
         return preset
     }
 
+    /// The name «Nuovo preset» proposes: with three presets, «Preset 4».
+    public var proposedName: String {
+        Names.numbered("Preset", from: presets.count + 1) { isTaken($0, except: nil) }
+    }
+
+    /// What is different now from the preset in use; empty without one.
+    public func differences(lutName: (String?) -> String) -> [SettingDifference] {
+        active.map { current.differences(from: $0.settings, lutName: lutName) } ?? []
+    }
+
     /// «Salva nel preset».
     public mutating func saveToActive() throws(PresetError) {
         presets[try index(of: activeID)].settings = current
@@ -98,9 +122,8 @@ public struct PresetBook: Codable, Sendable, Equatable {
     public mutating func duplicate(_ id: UUID) throws(PresetError) -> CameraPreset {
         let position = try index(of: id)
         let source = presets[position]
-        var number = 2
-        while isTaken("\(source.name) \(number)", except: nil) { number += 1 }
-        let copy = CameraPreset(id: UUID(), name: "\(source.name) \(number)", settings: source.settings)
+        let name = Names.free(source.name, limit: Self.maxNameLength, always: true) { isTaken($0, except: nil) }
+        let copy = CameraPreset(id: UUID(), name: name, settings: source.settings)
         presets.insert(copy, at: position + 1)
         return copy
     }
@@ -125,11 +148,12 @@ public struct PresetBook: Codable, Sendable, Equatable {
     private func freeName(_ name: String, except id: UUID?) throws(PresetError) -> String {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { throw .emptyName }
+        guard clean.count <= Self.maxNameLength else { throw .nameTooLong }
         guard !isTaken(clean, except: id) else { throw .nameTaken }
         return clean
     }
 
     private func isTaken(_ name: String, except id: UUID?) -> Bool {
-        presets.contains { $0.id != id && $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
+        presets.contains { $0.id != id && Names.same($0.name, name) }
     }
 }

@@ -53,6 +53,20 @@ struct PresetBookTests {
         #expect(try book.duplicate(ring.id).name == "RING 3")
     }
 
+    @Test func longNames() throws {
+        var book = PresetBook()
+        #expect(throws: PresetError.nameTooLong) { try book.create(named: String(repeating: "x", count: 41)) }
+        let long = try book.create(named: String(repeating: "x", count: 40))
+        #expect(try book.duplicate(long.id).name == String(repeating: "x", count: 38) + " 2")
+    }
+
+    @Test func proposesAFreeName() throws {
+        var book = PresetBook()
+        #expect(book.proposedName == "Preset 1")
+        for name in ["Interno", "preset 4", "Interviste"] { try book.create(named: name) }
+        #expect(book.proposedName == "Preset 5")
+    }
+
     @Test func deletingKeepsTheSettingsInUse() throws {
         var book = PresetBook()
         book.current.lutID = "mine"
