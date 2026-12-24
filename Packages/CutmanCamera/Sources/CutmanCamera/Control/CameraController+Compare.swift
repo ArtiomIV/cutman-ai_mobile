@@ -48,6 +48,11 @@ extension CameraController {
     /// Shows a table that is not saved, on the right half; the file keeps the
     /// LUT in use. `nil` = away with it.
     public func preview(_ table: CubeLUT?) {
+        stopCooking()
+        show(candidate: table)
+    }
+
+    func show(candidate table: CubeLUT?) {
         candidate = isAway ? nil : table
         showPreview()
     }
@@ -89,6 +94,7 @@ extension CameraController {
 
     /// Everything of the screen goes back to the plain picture.
     func endComparisons() {
+        stopCooking()
         adjusting = nil
         candidate = nil
         isComparingLUT = false

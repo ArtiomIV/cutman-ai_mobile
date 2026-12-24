@@ -133,6 +133,9 @@ public final class CameraController {
     var candidate: CubeLUT?
     /// The control being moved, and what it was before.
     var adjusting: (control: ManualControl, before: String)?
+    /// The recipe to show next, and the one being made (`+Recipe`).
+    @ObservationIgnored var wantedRecipe: (recipe: LUTRecipe, base: CubeLUT?)?
+    @ObservationIgnored var cooking: Task<Void, Never>?
     @ObservationIgnored var previewRotation = 90
     @ObservationIgnored var shownPreview = PreviewSetup()
 
