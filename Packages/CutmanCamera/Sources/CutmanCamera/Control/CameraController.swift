@@ -128,7 +128,10 @@ public final class CameraController {
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).
     public var lutFrameRateLimit: Int?
 
-    @ObservationIgnored private let driver: any CaptureDriving
+    /// What changes many times a second.
+    public let live = LiveValues()
+
+    @ObservationIgnored let driver: any CaptureDriving
     @ObservationIgnored private let store: RecordingStore
     @ObservationIgnored let environment: CameraEnvironment
     @ObservationIgnored private var memory = CameraMemory()
@@ -138,6 +141,11 @@ public final class CameraController {
     @ObservationIgnored private var wasRecordingCut = false
     /// The session died; `driver.start()` brings it back.
     @ObservationIgnored private var isSessionDown = false
+    /// `watchValues`.
+    @ObservationIgnored var watching: Task<Void, Never>?
+    /// What the session was last configured for: only a change of these needs
+    /// `configure` again.
+    @ObservationIgnored private var configured: Configured?
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// The file being opened (`false` = it could not be), then the files being
     /// closed, then their way to the queue and the gallery.
@@ -175,7 +183,18 @@ public final class CameraController {
         }
     }
 
-    deinit { listening?.cancel() }
+    deinit {
+        listening?.cancel()
+        watching?.cancel()
+    }
+
+    private struct Configured: Equatable {
+        var lensID: String
+        var resolution: VideoResolution
+        var fps: Int
+        var stabilization: StabilizationMode
+        var microphone: Bool
+    }
 
     /// The remembered lens if this phone has it, else the 1x.
     private static func lens(_ id: String?, in capabilities: CameraCapabilities) -> String {
@@ -193,6 +212,7 @@ public final class CameraController {
 
     private func openNow(camera: Bool, microphone: Bool) async {
         hasMicrophone = microphone
+        configured = nil
         guard camera else {
             apply(.failed(.cameraDenied))
             return
@@ -218,6 +238,7 @@ public final class CameraController {
         await inOrder {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
+            self.watchValues(false)
             await self.driver.stop()
             self.isSessionInterrupted = false
             self.activeStabilization = nil
@@ -277,8 +298,6 @@ public final class CameraController {
             _ = await reconfigure()
             return false
         }
-        zoom = 1
-        isFocusLocked = false
         remember()
         return true
     }
@@ -577,7 +596,22 @@ public final class CameraController {
         let table = settings.lutID.flatMap(environment.table)
         do {
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
-            active = try await driver.configure(lens: lensID, settings: settings, fps: fps, audio: hasMicrophone)
+            let wanted = Configured(
+                lensID: lensID, resolution: settings.resolution, fps: fps, stabilization: settings.stabilization,
+                microphone: hasMicrophone)
+            var isDone = false
+            if configured == wanted { isDone = await driver.apply(settings) }
+            if !isDone {
+                let isSameLens = configured?.lensID == wanted.lensID
+                configured = nil
+                active = try await driver.configure(
+                    lens: wanted.lensID, settings: settings, fps: fps, audio: hasMicrophone)
+                configured = wanted
+                // The camera starts again from its own zoom and from
+                // automatic: the screen must not say otherwise.
+                isFocusLocked = false
+                zoom = isSameLens && zoom != 1 ? await driver.setZoom(zoom) : 1
+            }
         } catch {
             return false
         }

@@ -29,6 +29,10 @@
         private var servoTimer: (any DispatchSourceTimer)?
         /// Exposure locked by the operator from this moment on.
         private var servoHoldsFrom: Date?
+        private var isExposureLocked = false
+        /// The format in use, and the values the sensor has from the settings.
+        private var capability: FormatCapability?
+        private var fitted = CameraSettings()
         private var pressure: NSKeyValueObservation?
         /// Of the lens in use: a new one at every change of lens.
         private var rotation: AVCaptureDevice.RotationCoordinator?
@@ -143,18 +147,59 @@
             device.videoZoomFactor = min(
                 max(entry.deviceZoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
             baseZoom = Double(entry.deviceZoom)
-            applyFocusAndWhite(fitted, to: device)
+            applyFocus(fitted, to: device)
+            applyWhite(fitted, to: device)
             device.unlockForConfiguration()
 
             if let connection = videoOutput.connection(with: .video), connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = fitted.stabilization.av
             }
+            isExposureLocked = false
+            self.capability = capability
+            self.fitted = fitted
             applyExposure(ExposureServo(settings: settings, format: capability, fps: fps), to: device)
             let result = ActiveCapture(
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: fitted.stabilization,
                 hasAudio: audioInput != nil)
             active = result
             return result
+        }
+
+        /// Only what is different: a new ISO must not undo a focus locked by hand.
+        public func apply(_ settings: CameraSettings) async -> Bool {
+            let done = try? await onControl { engine -> Bool in
+                guard let active = engine.active, let capability = engine.capability,
+                    let device = engine.videoInput?.device
+                else { return false }
+                let next = settings.fitted(to: capability, fps: active.fps)
+                let before = engine.fitted
+                if next.focus != before.focus || next.whiteBalance != before.whiteBalance {
+                    guard (try? device.lockForConfiguration()) != nil else { return false }
+                    if next.focus != before.focus { engine.applyFocus(next, to: device) }
+                    if next.whiteBalance != before.whiteBalance { engine.applyWhite(next, to: device) }
+                    device.unlockForConfiguration()
+                }
+                if next.iso != before.iso || next.shutter != before.shutter || next.antiflicker != before.antiflicker {
+                    engine.applyExposure(ExposureServo(settings: settings, format: capability, fps: active.fps), to: device)
+                }
+                engine.fitted = next
+                return true
+            }
+            return done ?? false
+        }
+
+        public func readout() async -> CameraReadout? {
+            let read = try? await onControl { engine -> CameraReadout? in
+                guard let device = engine.videoInput?.device, engine.session.isRunning else { return nil }
+                let shutter = device.exposureDuration.seconds
+                guard shutter.isFinite, shutter > 0 else { return nil }
+                let values = device.temperatureAndTintValues(
+                    for: Self.inRange(device.deviceWhiteBalanceGains, of: device))
+                return CameraReadout(
+                    iso: device.iso, shutter: shutter, lensPosition: device.lensPosition,
+                    white: WhiteBalance(kelvin: Double(values.temperature), tint: Double(values.tint)))
+            }
+            return read ?? nil
         }
 
         /// What iOS turned on, once the session runs.
@@ -223,24 +268,32 @@
         // MARK: - Focus, exposure, white
 
         /// The device must be locked.
-        private func applyFocusAndWhite(_ settings: CameraSettings, to device: AVCaptureDevice) {
+        private func applyFocus(_ settings: CameraSettings, to device: AVCaptureDevice) {
             switch settings.focus {
             case .fixed(let position) where device.isLockingFocusWithCustomLensPositionSupported:
                 device.setFocusModeLocked(lensPosition: position)
             default:
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
             }
+        }
+
+        /// Gains out of range are an exception, not an error.
+        private static func inRange(
+            _ gains: AVCaptureDevice.WhiteBalanceGains, of device: AVCaptureDevice
+        ) -> AVCaptureDevice.WhiteBalanceGains {
+            let top = max(1, device.maxWhiteBalanceGain)
+            return AVCaptureDevice.WhiteBalanceGains(
+                redGain: gains.redGain.clamped(to: 1...top), greenGain: gains.greenGain.clamped(to: 1...top),
+                blueGain: gains.blueGain.clamped(to: 1...top))
+        }
+
+        /// The device must be locked.
+        private func applyWhite(_ settings: CameraSettings, to device: AVCaptureDevice) {
             switch settings.whiteBalance {
             case .fixed(let white) where device.isLockingWhiteBalanceWithCustomDeviceGainsSupported:
                 let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
                     temperature: Float(white.kelvin), tint: Float(white.tint))
-                var gains = device.deviceWhiteBalanceGains(for: values)
-                // Out of range is an exception, not an error.
-                let top = device.maxWhiteBalanceGain
-                gains.redGain = gains.redGain.clamped(to: 1...top)
-                gains.greenGain = gains.greenGain.clamped(to: 1...top)
-                gains.blueGain = gains.blueGain.clamped(to: 1...top)
-                device.setWhiteBalanceModeLocked(with: gains)
+                device.setWhiteBalanceModeLocked(with: Self.inRange(device.deviceWhiteBalanceGains(for: values), of: device))
             default:
                 if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     device.whiteBalanceMode = .continuousAutoWhiteBalance
@@ -250,13 +303,15 @@
 
         private func applyExposure(_ servo: ExposureServo?, to device: AVCaptureDevice) {
             self.servo = servo
-            servoHoldsFrom = nil
+            // Locked by hand and then given another value: that one first,
+            // then it stays again.
+            servoHoldsFrom = isExposureLocked ? Date().addingTimeInterval(1.5) : nil
             servoTimer?.cancel()
             servoTimer = nil
             guard servo != nil, device.isExposureModeSupported(.custom) else {
-                guard device.isExposureModeSupported(.continuousAutoExposure), (try? device.lockForConfiguration()) != nil
-                else { return }
-                device.exposureMode = .continuousAutoExposure
+                let mode: AVCaptureDevice.ExposureMode = isExposureLocked ? .autoExpose : .continuousAutoExposure
+                guard device.isExposureModeSupported(mode), (try? device.lockForConfiguration()) != nil else { return }
+                device.exposureMode = mode
                 device.unlockForConfiguration()
                 return
             }
@@ -309,6 +364,7 @@
                 // `autoFocus` focuses once, then stays: that is the lock.
                 let focus: AVCaptureDevice.FocusMode = locked ? .autoFocus : .continuousAutoFocus
                 if device.isFocusModeSupported(focus) { device.focusMode = focus }
+                engine.isExposureLocked = locked
                 // With the servo at work the exposure is the app's own.
                 guard engine.servo == nil else {
                     // The new point is metered first, then the values stay.

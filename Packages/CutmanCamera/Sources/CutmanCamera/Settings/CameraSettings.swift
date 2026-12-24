@@ -59,7 +59,10 @@ public struct CameraSettings: Codable, Sendable, Equatable {
         if case .fixed(let iso) = iso { fitted.iso = .fixed(iso.clamped(to: format.iso)) }
         if case .fixed(let shutter) = shutter {
             let longest = max(format.exposure.lowerBound, min(format.exposure.upperBound, 1 / Double(fps)))
-            fitted.shutter = .fixed(shutter.clamped(to: format.exposure.lowerBound...longest))
+            let bands = antiflicker ? Antiflicker50Hz.shutters(fps: fps, in: format.exposure) : []
+            fitted.shutter = .fixed(
+                ShutterScale.nearest(to: shutter, among: bands)
+                    ?? shutter.clamped(to: format.exposure.lowerBound...longest))
         }
         if case .fixed(let focus) = focus { fitted.focus = .fixed(focus.clamped(to: 0...1)) }
         fitted.lutIntensity = lutIntensity.clamped(to: 0...1)

@@ -81,4 +81,16 @@ public protocol CaptureDriving: Sendable {
     /// Clockwise degrees (0, 90, 180, 270) that make a video level the way
     /// the phone is held now; `nil` = not known.
     func captureRotation() async -> Int?
+    /// New ISO, shutter, focus or white on the format in use, without touching
+    /// the session: at every step of a slider, also while recording.
+    /// - Returns: false when it must be done with `configure`.
+    func apply(_ settings: CameraSettings) async -> Bool
+    /// The values of the sensor now; `nil` = not known.
+    func readout() async -> CameraReadout?
+}
+
+/// What a camera without a sensor does not have to write.
+extension CaptureDriving {
+    public func apply(_ settings: CameraSettings) async -> Bool { false }
+    public func readout() async -> CameraReadout? { nil }
 }

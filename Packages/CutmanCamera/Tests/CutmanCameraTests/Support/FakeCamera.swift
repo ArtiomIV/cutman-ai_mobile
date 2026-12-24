@@ -60,6 +60,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var log: [String] = []
     private var url: URL?
     private var lutOn = false
+    private var canApply = true
+    private var values: CameraReadout?
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
     private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
@@ -77,6 +79,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         get { lock.withLock { state.stabilization } }
         set { lock.withLock { state.stabilization = newValue } }
     }
+    /// Off = a camera that knows only `configure`.
+    var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
+    var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
     /// `configure`, `startRecording` and `stopRecording` wait for these.
     var configuring: Latch? {
         get { lock.withLock { latches.configuring } }
@@ -127,6 +132,13 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
     func focus(at point: SIMD2<Double>?, locked: Bool) async {}
+    func apply(_ settings: CameraSettings) async -> Bool {
+        lock.withLock {
+            if canApply { log.append("apply") }
+            return canApply
+        }
+    }
+    func readout() async -> CameraReadout? { now }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }
 }
