@@ -15,16 +15,12 @@ extension CameraHost {
         for item in recordings where item.gallery == .off { try? parts.store?.setGallery(item.id, .wanted) }
     }
 
-    /// Whether the last recording is in the gallery too, or will be.
-    var isLastTakeCopied: Bool {
-        hasPhotos && (controller?.galleryCopy == true || !model.isLastTakeSent)
-    }
-
     /// Finished, never sent by itself, and still in the app.
     var leftOutMovies: [StoredRecording] {
         guard let store = parts.store else { return [] }
-        return store.all.filter {
-            $0.state == .finished && model.isLeftOut(recordingID: $0.recordingID) && store.hasMovie($0.id)
+        return store.everything.filter {
+            $0.state == .finished && (!$0.kind.isForRegia || model.isLeftOut(recordingID: $0.recordingID))
+                && store.hasMovie($0.id)
         }
     }
 

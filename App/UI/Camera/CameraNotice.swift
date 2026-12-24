@@ -24,6 +24,11 @@ struct CameraNotice: Equatable, Sendable {
     /// What the choice depends on.
     struct Inputs {
         var startFailed = false
+        /// Why, when it was the drive; what a drive is doing; where the next
+        /// take goes instead of there (`CameraHost+Storage`).
+        var notStarted: CameraNotice?
+        var closing: CameraNotice?
+        var beforeTake: CameraNotice?
         var isSessionInterrupted = false
         var isTooHotForRate = false
         var fps = 30
@@ -42,11 +47,12 @@ struct CameraNotice: Equatable, Sendable {
         // What keeps «Registra» off explains a failed start better.
         let isBlocked = s.isSessionInterrupted || s.isTooHotForRate || s.space == .stop
         if s.startFailed, !isBlocked {
-            return CameraNotice(
+            return s.notStarted ?? CameraNotice(
                 tone: .bad, title: "La registrazione non è partita",
                 detail: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app.")
         }
         if let message = s.message { return message }
+        if let closing = s.closing { return closing }
         if s.isSessionInterrupted {
             return CameraNotice(
                 tone: .bad, title: "Fotocamera occupata",
@@ -72,6 +78,7 @@ struct CameraNotice: Equatable, Sendable {
                 detail: "Poi la registrazione si ferma da sola e il video è salvo.")
         }
         if let battery = s.battery { return battery }
+        if let before = s.beforeTake { return before }
         if !s.hasAudio {
             return CameraNotice(
                 tone: .warning, title: "Video senza audio",

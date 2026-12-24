@@ -79,13 +79,15 @@ public enum RecordingStoreError: Error, Sendable, Equatable {
 /// truth: there is no database. The small `.json` stays after the movie is
 /// gone, because the gallery copy must be recognised for ever.
 public final class RecordingStore: @unchecked Sendable {
-    // @unchecked: `items`, `active` and `lost` are touched only under `lock`.
+    // @unchecked: `items`, `active`, `lost` and `judged` are touched only under `lock`.
     public let root: URL
     private let lock = NSLock()
     private var items: [UUID: StoredRecording] = [:]
     /// Being written by this process.
     private var active: Set<UUID> = []
     private var lost: [StoredRecording] = []
+    /// Being looked at by `recover` or `recoverFromDrives`.
+    private var judged: Set<UUID> = []
 
     public init(root: URL) throws {
         self.root = root
@@ -122,7 +124,7 @@ public final class RecordingStore: @unchecked Sendable {
     /// Those the operator keeps and the regia does not get.
     public var originals: [StoredRecording] { sorted { !$0.kind.isForRegia } }
 
-    /// Until the app says which of the two it means.
+    /// For the callers of before there were two kinds.
     @available(*, deprecated, message: "forRegia, or everything")
     public var all: [StoredRecording] { forRegia }
 
@@ -196,38 +198,68 @@ public final class RecordingStore: @unchecked Sendable {
         }
     }
 
-    /// At launch: what a crash left half-written becomes a normal recording,
-    /// if it plays.
+    /// At launch: what a crash left half-written on the phone becomes a normal
+    /// recording, if it plays. Never waits for a drive.
     /// - Returns: the recovered ones, to say so.
     public func recover(
         isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable
     ) async -> [StoredRecording] {
-        let left = lock.withLock { items.values.filter { $0.state == .recording && !active.contains($0.id) } }
         var recovered: [StoredRecording] = []
-        for item in left.sorted(by: { $0.startedAt < $1.startedAt }) {
-            var file = ScopedFile(own: movieURL(item.id))
-            if let drive = item.kind.drive {
-                guard let bookmark = drive.bookmark else {
-                    // Cut in its first moments: it may be there, and its name
-                    // is all there is.
-                    if let kept = try? change(item.id, { $0.state = .broken }) { lock.withLock { lost.append(kept) } }
-                    continue
-                }
-                // Its drive is not here: looked at again another time.
-                guard let found = ScopedFile.resolve(bookmark) else { continue }
-                file = found
+        for item in claim({ $0.drive?.bookmark == nil }) {
+            defer { release(item) }
+            if item.kind.drive != nil {
+                // Cut in its first moments: it may be there, and its name is
+                // all there is.
+                if let kept = try? change(item.id, { $0.state = .broken }) { lock.withLock { lost.append(kept) } }
+            } else if let kept = await judge(item, movieURL(item.id), isPlayable) {
+                recovered.append(kept)
             }
-            defer { file.close() }
-            let url = file.url
-            guard Self.size(url) > 0 else {
-                discardEmpty(item.id)
-                continue
-            }
-            let playable = await isPlayable(url)
-            guard let changed = try? change(item.id, { $0.state = playable ? .finished : .broken }) else { continue }
-            if playable { recovered.append(changed) }
         }
         return recovered
+    }
+
+    /// The same for the files cut on a drive, when one is connected. It takes
+    /// as long as the drive does.
+    public func recoverFromDrives(
+        isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable
+    ) async -> [StoredRecording] {
+        var recovered: [StoredRecording] = []
+        for item in claim({ $0.drive?.bookmark != nil }) {
+            defer { release(item) }
+            // Its drive is not here: looked at again another time.
+            guard let bookmark = item.kind.drive?.bookmark,
+                let file = await Blocking.run({ ScopedFile.resolve(bookmark) })
+            else { continue }
+            if let kept = await judge(item, file.url, isPlayable) { recovered.append(kept) }
+            await Blocking.run { file.close() }
+        }
+        return recovered
+    }
+
+    /// Those nobody writes nor judges now, oldest first.
+    private func claim(_ isWanted: (RecordingKind) -> Bool) -> [StoredRecording] {
+        lock.withLock {
+            let mine = items.values.filter {
+                $0.state == .recording && isWanted($0.kind) && !active.contains($0.id) && !judged.contains($0.id)
+            }
+            judged.formUnion(mine.map(\.id))
+            return mine.sorted { $0.startedAt < $1.startedAt }
+        }
+    }
+
+    private func release(_ item: StoredRecording) { lock.withLock { _ = judged.remove(item.id) } }
+
+    /// - Returns: the recording, if it plays. Never written = no trace.
+    private func judge(
+        _ item: StoredRecording, _ url: URL, _ isPlayable: @Sendable (URL) async -> Bool
+    ) async -> StoredRecording? {
+        guard await Blocking.run({ Self.size(url) }) > 0 else {
+            discardEmpty(item.id)
+            return nil
+        }
+        let playable = await isPlayable(url)
+        let settled = try? change(item.id) { $0.state = playable ? .finished : .broken }
+        return playable ? settled : nil
     }
 
     /// A file that could not be closed: what is on disk is judged as after a

@@ -7,6 +7,8 @@ public struct TakePlan: Sendable, Equatable {
     /// or never is not decided here.
     public struct Main: Sendable, Equatable {
         public var galleryCopy: Bool
+
+        public init(galleryCopy: Bool) { self.galleryCopy = galleryCopy }
     }
 
     /// The other file, or the only one.
@@ -21,6 +23,11 @@ public struct TakePlan: Sendable, Equatable {
         public var place: Place
 
         public var isOnDrive: Bool { place != .phone }
+
+        public init(format: SaveFormat, place: Place) {
+            self.format = format
+            self.place = place
+        }
     }
 
     /// When the Standard for the regia is written, if a Log is kept too.

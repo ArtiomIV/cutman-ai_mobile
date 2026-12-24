@@ -62,13 +62,7 @@ public struct DriveSpeedTest: Sendable {
     public func run(on id: String) async throws -> DriveSpeed {
         let stop = Flag()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                // Everything that asks something of the drive may block: not
-                // on Swift's own threads.
-                DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try write(on: id, stop: stop) })
-                }
-            }
+            try await Blocking.run { Result { try write(on: id, stop: stop) } }.get()
         } onCancel: {
             stop.raise()
         }

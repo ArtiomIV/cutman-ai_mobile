@@ -237,8 +237,10 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try stage.settle(await recorder.finish())
         #expect(stage.told.stops.map(\.cause) == [.full])
         let kept = try #require(stage.told.stops.first).seconds
-        #expect(abs(kept - 59.0 / 30) < 0.01)
-        #expect(try await decoded(try stage.onDrive()[0]) == 60, "the reserve leaves room to close it")
+        // The last frames may still have been waiting for the encoder.
+        let frames = Int((kept * 30).rounded()) + 1
+        #expect((60 - SecondFile.maxHeld...60).contains(frames), "\(kept)")
+        #expect(try await decoded(try stage.onDrive()[0]) == frames, "the reserve leaves room to close it")
         #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 75)
         #expect(stage.store.originals.first?.state == .finished && stage.drives.scoped == (1, 1))
     }
@@ -399,8 +401,8 @@ private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
         try FileManager.default.copyItem(at: stage.root, to: later)
 
         let store = try RecordingStore(root: later)
-        let recovered = await store.recover()
-        #expect(recovered.count == 2)
+        #expect(await store.recover().map(\.kind.format) == [.standard], "the launch does not wait for a drive")
+        #expect(await store.recoverFromDrives().map(\.kind.format) == [.log])
         let regia = try #require(store.forRegia.first)
         #expect(store.forRegia.count == 1 && regia.state == .finished)
         #expect(await seconds(store.movieURL(regia.id)) >= 400.0 / 30 - 2 * MovieWriter.fragmentSeconds)

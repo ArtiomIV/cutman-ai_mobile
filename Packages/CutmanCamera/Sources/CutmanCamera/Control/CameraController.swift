@@ -315,6 +315,8 @@ public final class CameraController {
         await inOrder {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
+            // The app may be stopped half-way: the drive would look slow.
+            await self.storage.stopMeasuring()
             self.followValues()
             self.endComparisons()
             self.followThumbnails()
@@ -335,6 +337,7 @@ public final class CameraController {
     /// touches it. What is chosen meanwhile is put in use by `open`.
     public func lend() async {
         isLent = true
+        await storage.stopMeasuring()
         await lastChange?.value
         // What was already on its way to the camera comes before this.
         await driver.stop()

@@ -83,6 +83,24 @@ struct LogTakeTests {
         #expect(store.forRegia.map(\.gallery) == [.wanted] && outside.recorded.map(\.id) == store.forRegia.map(\.id))
     }
 
+    /// The two rows of the table the simulator cannot write (`CameraStorageTests`).
+    @Test(arguments: [true, false]) func proResOnTheDrive(regia: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: regia, .logProRes)
+        await camera.record(rotation: 0)
+        await camera.stop()
+        #expect(outside.recorded.map(\.kind.format) == (regia ? [.standard] : []))
+        #expect(store.originals.map(\.kind.format) == [.logProRes] && store.everything.count == (regia ? 2 : 1))
+        #expect(store.everything.allSatisfy { $0.state == .finished })
+        let file = try #require(
+            try FileManager.default.contentsOfDirectory(at: drives.folder("T7"), includingPropertiesForKeys: nil)
+                .first { $0.pathExtension == "MOV" })
+        #expect(try await pictures(file).count == 45)
+        let track = try #require(try await AVURLAsset(url: file).loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.formatDescriptions).map(\.mediaSubType) == [.proRes422HQ])
+    }
+
     /// T16.27.C: a call, the heat, the space over...: both files are closed
     /// and readable, only the Standard goes to the queue, the cause is said.
     @Test(arguments: InterruptionTests.causes) func bothFilesAreClosed(_ cause: InterruptionCause) async throws {
@@ -132,6 +150,20 @@ struct LogTakeTests {
         drives.release()
         try await until { camera.storage.busy.isEmpty && camera.storage.testing == nil }
         #expect(camera.nextPlan.second?.isOnDrive == true)
+    }
+
+    /// The QR scanner needs the phone for itself.
+    @Test func theSpeedTestStopsForTheScanner() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened(try RecordingStore(root: root), regia: true, .logProRes)
+        await camera.tick()
+        try await until { drives.scoped.started == 1 }
+        await camera.close()
+        await camera.lend()
+        // Not waited for longer than a moment: a slow Mac needs more.
+        try await until { camera.storage.testing == nil }
+        #expect(drives.scoped.stopped == 1 && camera.storage.busy.isEmpty)
+        #expect(camera.storage.speeds.isEmpty, "stopped, not finished")
     }
 
     /// Nothing is recorded, and nothing says so, until the only file is open.

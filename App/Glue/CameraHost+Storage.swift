@@ -1,0 +1,179 @@
+import CutmanAppModel
+import CutmanCamera
+import Foundation
+
+/// «Salva» and «Dove salvare» inside the app: what a drive did, on the screen,
+/// and the files cut on it.
+extension CameraHost {
+    /// What was said already.
+    struct StorageSeen {
+        var take: StorageNotice?
+        var isClosing = false
+    }
+
+    // MARK: - Files cut on a drive
+
+    func followDrives(of controller: CameraController) {
+        controller.storage.driveAppeared = { [weak self] in
+            Task { await self?.recoverFromDrives() }
+        }
+    }
+
+    private func recoverFromDrives() async {
+        guard let found = await parts.store?.recoverFromDrives().compactMap(\.kind.drive), let last = found.last else {
+            return
+        }
+        tellNext(
+            CameraNotice(
+                tone: .good, title: "Video recuperato sulla chiavetta",
+                detail: "Si era interrotto: \(last.fileName), su \(last.driveName)."))
+    }
+
+    // MARK: - Lasting notices
+
+    /// The only file waits for the drive: before anything else.
+    var openingNotice: CameraNotice? {
+        controller?.storage.takeNotice == .openingDrive ? CameraWords.storage(.openingDrive) : nil
+    }
+
+    /// Why the recording did not start, when it was the drive.
+    var notStartedNotice: CameraNotice? {
+        controller?.storage.takeNotice == .driveDidNotOpen ? CameraWords.storage(.driveDidNotOpen) : nil
+    }
+
+    var closingNotice: CameraNotice? { controller?.storage.closingNotice.map(CameraWords.storage) }
+
+    /// Where the next take would go, when it is not where the operator chose.
+    var beforeTakeNotice: CameraNotice? {
+        guard let controller, controller.state == .ready, let active = controller.active,
+            case let plan = controller.nextPlan,
+            let notice = controller.storage.notice(for: plan, active.resolution, fps: active.fps),
+            // For a Standard the settings say it, as before there were drives.
+            notice != .keptInGallery || plan.second != nil
+        else { return nil }
+        return CameraWords.storage(notice)
+    }
+
+    // MARK: - Said once
+
+    /// After what is on the screen: also «Video salvato» is read.
+    func followStorage() {
+        guard let storage = controller?.storage else { return }
+        let before = seenStorage
+        seenStorage = StorageSeen(take: storage.takeNotice, isClosing: storage.closingNotice != nil)
+        // The card of a recording that was cut says it.
+        let isOnCard = cut != nil && isLastTakeOnlyOnDrive
+        if let notice = storage.takeNotice, notice != before.take, !isOnCard {
+            switch notice {
+            case .openingDrive, .driveDidNotOpen: break
+            default:
+                showControls()
+                tellNext(CameraWords.storage(notice))
+            }
+        }
+        if before.isClosing, !seenStorage.isClosing {
+            // How it stopped was said just above.
+            if case .secondStopped = storage.takeNotice { return }
+            tellNext(CameraWords.driveIsFree)
+        }
+    }
+
+    // MARK: - The last take
+
+    private var lastSecond: TakePlan.Second? { controller?.storage.takePlan?.second }
+
+    private var isLastTakeOnlyOnDrive: Bool {
+        guard let plan = controller?.storage.takePlan else { return false }
+        return plan.main == nil && plan.second?.isOnDrive == true
+    }
+
+    /// Whether some file of the last take is in the gallery too, or will be.
+    var isLastTakeCopied: Bool {
+        guard hasPhotos, let plan = controller?.storage.takePlan else { return false }
+        return plan.main?.galleryCopy == true || plan.second?.place == .phone
+            || plan.main != nil && !model.isLastTakeSent
+    }
+
+    /// The operator pressed stop.
+    func savedNotice(_ closed: ClosedRecording) -> CameraNotice {
+        var notice = CameraWords.saved(
+            closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: isLastTakeCopied)
+        guard closed.files > 0, lastSecond?.isOnDrive == true, let storage = controller?.storage else { return notice }
+        if isLastTakeOnlyOnDrive {
+            notice = CameraNotice(
+                tone: .good, title: "Video salvato", detail: "\(CameraWords.length(closed.seconds)) · sulla chiavetta")
+        }
+        if storage.closingNotice != nil {
+            notice.tone = .warning
+            notice.detail = "La chiavetta sta ancora scrivendo: non staccarla."
+        }
+        return notice
+    }
+
+    /// On the card of a recording something else ended.
+    func cutText(_ closed: ClosedRecording) -> String {
+        guard closed.files > 0, isLastTakeOnlyOnDrive, let storage = controller?.storage else {
+            return CameraWords.cutText(
+                closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: hasPhotos)
+        }
+        if let closing = storage.closingNotice { return CameraWords.storage(closing).spoken }
+        if case .secondStopped? = storage.takeNotice, let stop = storage.takeNotice {
+            return CameraWords.storage(stop).spoken
+        }
+        return "Il video di \(CameraWords.length(closed.seconds)) è salvo sulla chiavetta."
+    }
+
+    /// The copies of a recording were tried.
+    func copyNotice(leftOut: Bool, failed: [UUID]) -> CameraNotice? {
+        let isLogOnly = !failed.isEmpty && failed.allSatisfy { parts.store?.recording($0)?.kind.isForRegia == false }
+        // The regia gets the other file of the same recording.
+        if isLogOnly, !leftOut { return CameraWords.logNotCopied(hasPhotos: hasPhotos) }
+        return copyNotice(leftOut: leftOut, failed: !failed.isEmpty)
+    }
+}
+
+extension AppModel {
+    /// Whether the regia gets the take that runs, as decided when it started
+    /// (`cameraStarts`); without one, the next.
+    var sendsThisTake: Bool { isCameraRecording ? isLastTakeSent : sendsCameraVideos }
+}
+
+extension CameraWords {
+    static func storage(_ notice: StorageNotice) -> CameraNotice {
+        let tone: CameraNotice.Tone =
+            switch notice {
+            case .driveDidNotOpen, .standardMissing: .bad
+            case .secondStopped(_, _, _, let goesOn): goesOn ? .warning : .bad
+            default: .warning
+            }
+        return CameraNotice(tone: tone, title: notice.title, detail: notice.detail)
+    }
+
+    static let driveIsFree = CameraNotice(
+        tone: .good, title: "File sulla chiavetta salvato", detail: "Ora la puoi staccare.")
+
+    static func logNotCopied(hasPhotos: Bool) -> CameraNotice {
+        CameraNotice(
+            tone: .warning, title: "Il Log è solo nell'app",
+            detail: hasPhotos
+                ? "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app."
+                : photosNeeded + " Poi lo copio da solo.")
+    }
+
+    /// At launch, after the app was closed while it recorded; `nil` = nothing
+    /// to say. The file of the regia first: the others are of the same take.
+    @MainActor
+    static func afterCrash(
+        _ recovered: [StoredRecording], lostOnDrive: [StoredRecording], _ model: AppModel
+    ) -> String? {
+        var parts: [String] = []
+        if let last = recovered.last(where: \.kind.isForRegia) ?? recovered.last {
+            let isLeftOut = model.isLeftOut(recordingID: last.recordingID)
+            parts.append(self.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia))
+        }
+        if let lost = lostOnDrive.compactMap(\.kind.drive).last {
+            parts.append("Interrotto sulla chiavetta \(lost.driveName): \(lost.fileName).")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}

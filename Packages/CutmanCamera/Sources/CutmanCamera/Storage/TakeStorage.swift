@@ -20,6 +20,8 @@ public final class TakeStorage {
     public private(set) var takeNotice: StorageNotice?
     /// Until every file on the drive is closed, whatever else happens.
     public var closingNotice: StorageNotice? { closing.isEmpty ? nil : .stillWriting }
+    /// What the take that runs, or the last one, writes and where.
+    public var takePlan: TakePlan? { current?.plan }
     /// The takes whose file on the drive is late.
     private var closing: Set<UUID> = []
 
@@ -36,10 +38,10 @@ public final class TakeStorage {
     @ObservationIgnored private var isAsking = false
     @ObservationIgnored private var asksAgain = false
     /// The take that runs, or the last one, and how its second file stopped.
-    @ObservationIgnored private var current: (id: UUID, hasBegun: Bool, isOver: Bool)?
+    @ObservationIgnored private var current: (id: UUID, plan: TakePlan, hasBegun: Bool, isOver: Bool)?
     @ObservationIgnored private(set) var secondStop: SecondFile.Stop?
-    /// A drive appeared: files cut there, or a Standard still to make, can be
-    /// looked at now.
+    /// A drive appeared: the files cut there can be looked at now
+    /// (`RecordingStore.recoverFromDrives`).
     @ObservationIgnored public var driveAppeared: (@MainActor () -> Void)?
 
     /// - Parameter folder: on the phone, for what the speed test writes down.
@@ -184,7 +186,7 @@ public final class TakeStorage {
         await stopMeasuring()
         let plan = plan(format, now)
         let id = UUID()
-        current = (id, hasBegun: false, isOver: false)
+        current = (id, plan, hasBegun: false, isOver: false)
         secondStop = nil
         takeNotice = plan.waitsForDrive ? .openingDrive : nil
         // Shown nowhere until now: it was found out here.

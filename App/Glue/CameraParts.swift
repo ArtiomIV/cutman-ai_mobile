@@ -105,6 +105,7 @@ struct CameraParts {
     /// thread: it reads the folder.
     var makeLibrary: @Sendable () -> LUTLibrary? = { nil }
     var store: RecordingStore?
+    var drives: any DriveProviding = SystemDrives()
     var saveCopy: @Sendable (UUID) async -> Bool
     /// Makes the copies still missing (`CameraArchive.finishCopies`).
     var finishCopies: @Sendable () async -> Void = {}

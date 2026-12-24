@@ -37,14 +37,17 @@
         private var sound = [AudioLevel(decibels: -18, isClipping: false), AudioLevel(decibels: -22, isClipping: false)]
         private let now: @Sendable () -> Date
 
-        init(now: @escaping @Sendable () -> Date) {
+        /// - Parameter hasLog: every lens gives Apple Log, whatever the rate.
+        init(hasLog: Bool = false, now: @escaping @Sendable () -> Date) {
             self.now = now
             (events, send) = AsyncStream.makeStream()
             capabilities = CameraCapabilities(
                 lenses: [
                     Self.lens("ultra", 0.5, top: 60), Self.lens("wide", 1, top: 120), Self.lens("wide@2", 2, top: 60),
                     Self.lens("tele", 5, top: 60),
-                ])
+                ].map {
+                    LensCapability(id: $0.id, zoom: $0.zoom, formats: $0.formats, logFormats: hasLog ? $0.formats : [])
+                })
         }
 
         private static func lens(_ id: String, _ zoom: Double, top: Double) -> LensCapability {

@@ -39,9 +39,14 @@ struct PhotoVideoSource: VideoSource {
 
     func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer? {
         if let camera, let recording = camera.store.recording(copiedAs: id) {
-            return camera.transfer(recording)
+            // A Log alone: only a Standard goes to the regia.
+            return recording.kind.isForRegia ? camera.transfer(recording) : nil
         }
         return library.video(localIdentifier: id).map { NewTransfer($0, automatic: automatic) }
+    }
+
+    func isOriginal(localIdentifier id: String) -> Bool {
+        camera?.store.recording(copiedAs: id)?.kind.isForRegia == false
     }
 
     func chunkSource(for item: TransferItem) -> (any ChunkSource)? {

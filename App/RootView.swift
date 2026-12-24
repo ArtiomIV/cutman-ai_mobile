@@ -71,10 +71,8 @@ struct RootView: View {
             if isLive, let camera = CameraArchive.live {
                 let recovered = await camera.store.recover()
                 await model.start(loop: true)
-                if let last = recovered.last {
-                    let isLeftOut = model.isLeftOut(recordingID: last.recordingID)
-                    model.toast.show(
-                        CameraWords.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia), .done)
+                if let text = CameraWords.afterCrash(recovered, lostOnDrive: camera.store.lostOnDrive, model) {
+                    model.toast.show(text, .done)
                 }
                 await self.camera.finishCopies()
                 return

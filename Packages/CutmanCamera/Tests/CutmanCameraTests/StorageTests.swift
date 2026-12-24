@@ -340,6 +340,21 @@ struct TwoFilesStoreTests {
         #expect(store.freeIfSafe(log.id))
     }
 
+    /// The launch and a drive that appears may look at the same moment.
+    @Test func twoLooksAtOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let item = try RecordingStore(root: root).begin(at: date, galleryCopy: false)
+        let store = try RecordingStore(root: root)
+        try Data([1]).write(to: store.movieURL(item.id))
+        let slow: @Sendable (URL) async -> Bool = { _ in
+            try? await Task.sleep(for: .milliseconds(100))
+            return true
+        }
+        async let first = store.recover(isPlayable: slow)
+        async let second = store.recover(isPlayable: slow)
+        #expect(await first.count + second.count == 1)
+    }
+
     /// Killed before the file on the drive could be found again: its name is
     /// said, once.
     @Test(arguments: [true, false]) func aFileOfTheFirstSecond(killed: Bool) async throws {
@@ -424,10 +439,11 @@ struct TwoFilesStoreTests {
         try FileManager.default.removeItem(at: movie)
         let store = try RecordingStore(root: root)
         #expect(await store.recover { _ in true }.isEmpty)
+        #expect(await store.recoverFromDrives { _ in true }.isEmpty)
         #expect(store.recording(item.id)?.state == .recording)
         try Data([1]).write(to: movie)
         defer { try? FileManager.default.removeItem(at: movie) }
-        #expect(await store.recover { _ in true }.map(\.id) == [item.id])
+        #expect(await store.recoverFromDrives { _ in true }.map(\.id) == [item.id])
         #expect(FileManager.default.fileExists(atPath: movie.path))
     }
 }

@@ -164,6 +164,7 @@ final class CameraHost {
     @ObservationIgnored private var zoomWanted: Double?
     @ObservationIgnored private var warnedBattery: Set<Int> = []
     @ObservationIgnored private var seenClosed: ClosedRecording?
+    @ObservationIgnored var seenStorage = StorageSeen()
     @ObservationIgnored private var seenRate: String?
     @ObservationIgnored private var seenSteady = true
     @ObservationIgnored private var wasFocusLocked = false
@@ -211,12 +212,13 @@ final class CameraHost {
     var notice: CameraNotice? {
         CameraNotice.current(
             .init(
-                startFailed: controller?.startFailed ?? false,
+                startFailed: controller?.startFailed ?? false, notStarted: notStartedNotice, closing: closingNotice,
+                beforeTake: beforeTakeNotice,
                 isSessionInterrupted: controller?.isSessionInterrupted ?? false, isTooHotForRate: controller?.isTooHotForRate ?? false,
                 fps: controller?.active?.fps ?? 0, isPausedForHeat: model.isSendingPausedForHeat,
                 isRecording: isRecording, space: controller?.space ?? .enough,
                 // Under the settings: their page offers it.
-                message: message ?? (sheet == nil ? undoNotice : nil),
+                message: openingNotice ?? message ?? (sheet == nil ? undoNotice : nil),
                 battery: batteryNotice, hasAudio: hasMicrophone))
     }
 
@@ -330,6 +332,7 @@ final class CameraHost {
         self.library = library
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
         controller.setPreviewRotation(rotation)
+        followDrives(of: controller)
         self.controller = controller
         freeBytes = space.bytes
         track()
@@ -347,7 +350,7 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            mustCopyToGallery: { [model] in !model.sendsCameraVideos })
+            mustCopyToGallery: { [model] in !model.sendsThisTake }, drives: parts.drives)
     }
 
     private func readPermissions() {
@@ -481,12 +484,12 @@ final class CameraHost {
         let save = parts.saveCopy
         copying = Task { [weak self] in
             await previous?.value
-            var failed = 0
-            for id in wanted where await !save(id) { failed += 1 }
+            var failed: [UUID] = []
+            for id in wanted where await !save(id) { failed.append(id) }
             guard let self else { return }
             await model.freeLeftOutRecordings()
             countWaitingForCopy()
-            guard let notice = copyNotice(leftOut: !left.isEmpty, failed: failed > 0) else { return }
+            guard let notice = copyNotice(leftOut: !left.isEmpty, failed: failed) else { return }
             later = notice
             isLaterAnAnswer = false
             showLater()
@@ -526,7 +529,7 @@ final class CameraHost {
             if case .saved = item.gallery { return false }
             return true
         }
-        waitingForCopy = store.all.filter { item in
+        waitingForCopy = store.forRegia.filter { item in
             guard item.delivered, item.state == .finished, store.hasMovie(item.id) else { return false }
             return switch item.gallery {
             case .wanted, .started, .failed: true
@@ -563,7 +566,8 @@ final class CameraHost {
             show(
                 CameraNotice(
                     tone: .warning, title: "\(CameraWords.lens(lens.zoom)) non disponibile adesso",
-                    detail: "Stai registrando a \(fps) fps e questo obiettivo non ci arriva."))
+                    detail: controller.refusal(forLens: id)?.text
+                        ?? "Stai registrando a \(fps) fps e questo obiettivo non ci arriva."))
             return
         }
         focusMark = nil
@@ -675,6 +679,7 @@ final class CameraHost {
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
             _ = (controller.frameRateLimit, controller.startFailed, controller.book, controller.isFocusLocked)
             _ = (controller.isLUTMissing, controller.luts)
+            _ = (controller.storage.takeNotice, controller.storage.closingNotice)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -692,6 +697,7 @@ final class CameraHost {
         // Locked by `record`, to the way the screen was then.
         if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
         followClosed()
+        followStorage()
         followTroubles()
         followRate()
         followFocus()
@@ -706,8 +712,7 @@ final class CameraHost {
         seenClosed = controller.lastClosed
         guard let closed = seenClosed else { return }
         if closed.cause == nil {
-            later = CameraWords.saved(
-                closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: isLastTakeCopied)
+            later = savedNotice(closed)
             isLaterAnAnswer = true
             showLater()
         } else {
@@ -852,13 +857,18 @@ final class CameraHost {
     /// What nobody asked for: it does not take «Annulla» away.
     func tell(_ notice: CameraNotice) {
         if undoNotice != nil || isClean || !waitingNotices.isEmpty {
-            // The same news again: only the last.
-            waitingNotices.removeAll { $0.title == notice.title }
-            waitingNotices.append(notice)
-            tellWaiting()
+            tellNext(notice)
         } else {
             show(notice)
         }
+    }
+
+    /// The same, and what is on the screen stays until its time is over.
+    func tellNext(_ notice: CameraNotice) {
+        // The same news again: only the last.
+        waitingNotices.removeAll { $0.title == notice.title }
+        waitingNotices.append(notice)
+        tellWaiting()
     }
 
     /// Its turn: no offer and no answer is on the screen.

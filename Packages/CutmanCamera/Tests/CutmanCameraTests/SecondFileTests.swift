@@ -110,7 +110,7 @@ private func until(_ isTrue: () -> Bool) async throws {
             try await until { second.isReady }
             second.append(picture, at: time(index))
         }
-        try await until { second.seconds > 1.4 }
+        try await until { second.seconds > 1.46 }
         second.stop(.tooSlow)
         #expect(told.stops == [.init(cause: .tooSlow, seconds: 0)])
         _ = await second.finish(within: 20)

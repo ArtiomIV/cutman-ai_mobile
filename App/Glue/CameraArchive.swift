@@ -34,7 +34,7 @@ struct CameraArchive: CameraRecordings {
     // MARK: - Queue
 
     func toSend() -> [NewTransfer] {
-        store.all
+        store.forRegia
             .filter { $0.state == .finished && !$0.delivered && store.hasMovie($0.id) }
             .map(transfer)
     }
@@ -122,7 +122,7 @@ struct CameraArchive: CameraRecordings {
     /// At launch: copies interrupted half-way are checked, those missing are
     /// made.
     func finishCopies() async {
-        for item in store.all where item.state == .finished {
+        for item in store.everything where item.state == .finished {
             switch item.gallery {
             case .started, .wanted, .failed: await saveCopy(item.id)
             case .off, .saved: break
