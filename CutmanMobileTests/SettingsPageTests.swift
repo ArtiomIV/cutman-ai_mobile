@@ -29,7 +29,7 @@ struct SettingsPageTests {
         #expect(value(.stabilization) == "Spenta", "above 60 there is none, whatever was chosen")
         #expect(value(.light) == "ISO 640" && value(.lut) == "Contrasto")
         #expect(value(.preset) == "Interno · modificato")
-        rig.host.setGalleryCopy(false)
+        rig.host.save(to: .noCopy)
         #expect(value(.file) == "Solo regia")
         await rig.model.setUsesRegia(false)
         #expect(value(.file) == "In galleria", "without the regia it is the only place")
@@ -63,5 +63,7 @@ struct SettingsPageTests {
         settings.shutter = .fixed(1 / 100)
         settings.whiteBalance = .fixed(WhiteBalance(kelvin: 4500))
         #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K")
+        settings.saveFormat = .log
+        #expect(CameraWords.values(settings, lutName: name).hasSuffix("4500K · Log"), "«Salva» is part of a preset")
     }
 }

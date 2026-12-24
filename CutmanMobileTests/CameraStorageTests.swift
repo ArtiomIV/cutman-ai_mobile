@@ -5,72 +5,6 @@ import Testing
 
 @testable import CutmanMobile
 
-/// A drive made of a folder: it comes, goes and hangs when the test says so.
-private final class FolderDrive: DriveProviding, @unchecked Sendable {
-    // @unchecked: every `var` is touched only under `lock`.
-    static let target = SaveTarget.drive(id: "T7", name: "Samsung T7")
-    enum Hang { case opening, closing }
-
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("drive-\(UUID().uuidString)")
-    let isSupported = true
-    let access = DriveAccess.granted
-    private let lock = NSLock()
-    private var isHere: Bool
-    private var broken = false
-    private var given = 0
-    private var gate: (at: Hang, open: DispatchSemaphore)?
-    private var listeners: [AsyncStream<Void>.Continuation] = []
-
-    init(isHere: Bool) throws {
-        self.isHere = isHere
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    }
-
-    /// It is in the list and takes no file.
-    var isBroken: Bool { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
-    /// Without those of the speed test.
-    var movies: Int {
-        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count { $0.hasSuffix(".MOV") }
-    }
-
-    func plug(_ isHere: Bool) {
-        lock.withLock { self.isHere = isHere }
-        lock.withLock { listeners }.forEach { $0.yield() }
-    }
-
-    func hang(at what: Hang) { lock.withLock { gate = (what, DispatchSemaphore(value: 0)) } }
-    func release() {
-        lock.withLock {
-            defer { gate = nil }
-            return gate
-        }?.open.signal()
-    }
-    private func wait(_ here: Hang) {
-        guard let gate = lock.withLock({ gate }), gate.at == here else { return }
-        gate.open.wait()
-        gate.open.signal()
-    }
-
-    func requestAccess() async -> Bool { true }
-    var drives: [ExternalDrive] {
-        lock.withLock { isHere }
-            ? [ExternalDrive(id: "T7", name: "Samsung T7", freeBytes: 900_000_000_000, isRecommended: true)] : []
-    }
-    func changes() -> AsyncStream<Void> { AsyncStream { stream in lock.withLock { listeners.append(stream) } } }
-    func newFile(on id: String, extension: String) throws -> ScopedFile {
-        wait(.opening)
-        guard drive(id) != nil else { throw DriveError.missing }
-        guard !isBroken else { throw DriveError.noFile }
-        let number = lock.withLock {
-            given += 1
-            return given
-        }
-        return ScopedFile(
-            folder.appendingPathComponent(String(format: "IMG_%04d.\(`extension`)", number)), start: { _ in true },
-            stop: { _ in self.wait(.closing) })
-    }
-}
-
 /// «Salva» and «Dove salvare» through the whole app but the sensor: the files
 /// are real, the gallery and the drive are false.
 @MainActor
@@ -82,7 +16,7 @@ struct CameraStorageTests {
             switch self {
             case .gallery: .gallery
             case .regiaOnly: .noCopy
-            case .drive, .driveMissing: FolderDrive.target
+            case .drive, .driveMissing: FixtureDrive.target
             }
         }
     }
@@ -151,7 +85,7 @@ struct CameraStorageTests {
         let model: AppModel
         let store: RecordingStore
         let gallery: Gallery
-        let drive: FolderDrive
+        let drive: FixtureDrive
         @MainActor var controller: CameraController { get throws { try #require(host.controller) } }
 
         /// The files there are, as in the table; one that is nowhere the
@@ -177,7 +111,7 @@ struct CameraStorageTests {
             root: FileManager.default.temporaryDirectory.appendingPathComponent("storage-\(UUID().uuidString)"))
         let model = (sending ? Fixture.cameraReady : .cameraNotSending).makeModel(camera: CameraArchive(store: store))
         let gallery = Gallery()
-        let drive = try FolderDrive(isHere: hasDrive)
+        let drive = try FixtureDrive(isHere: hasDrive)
         let host = CameraHost(
             model: model,
             parts: CameraParts(
@@ -226,7 +160,7 @@ struct CameraStorageTests {
 
     @Test("«Invio automatico» flipped during a take: its files are those of the start; the next take follows the switch")
     func flippedMeanwhile() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(sending: true, .log, FixtureDrive.target)
         await rig.host.record()
         await rig.model.setAutoSend(false)
         await rig.host.toggleRecording()
@@ -253,7 +187,7 @@ struct CameraStorageTests {
 
     @Test("the only file waits for the drive: said, and nothing looks like a recording")
     func opening() async throws {
-        let rig = try await opened(sending: false, .log, FolderDrive.target)
+        let rig = try await opened(sending: false, .log, FixtureDrive.target)
         rig.drive.hang(at: .opening)
         let tap = Task { await rig.host.record() }
         try await until("said") { rig.host.notice?.title == "Sto aprendo l'SSD" }
@@ -268,7 +202,7 @@ struct CameraStorageTests {
 
     @Test("the drive does not open: the reason, not «Il file non si è aperto»")
     func doesNotOpen() async throws {
-        let rig = try await opened(sending: false, .log, FolderDrive.target)
+        let rig = try await opened(sending: false, .log, FixtureDrive.target)
         rig.drive.isBroken = true
         await rig.host.record()
         #expect(rig.host.notice?.title == "L'SSD non si apre")
@@ -280,7 +214,7 @@ struct CameraStorageTests {
 
     @Test("the drive still writes after the stop: «non staccarlo» until it is over, then «lo puoi staccare»")
     func stillWriting() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(sending: true, .log, FixtureDrive.target)
         await rig.host.record()
         rig.drive.hang(at: .closing)
         await rig.host.toggleRecording()
@@ -296,7 +230,7 @@ struct CameraStorageTests {
 
     @Test("pulled out while recording, with a clean screen: the controls come back and say it")
     func pulled() async throws {
-        let rig = try await opened(sending: true, .log, FolderDrive.target)
+        let rig = try await opened(sending: true, .log, FixtureDrive.target)
         await rig.host.record()
         rig.host.hideControls()
         #expect(rig.host.isClean)

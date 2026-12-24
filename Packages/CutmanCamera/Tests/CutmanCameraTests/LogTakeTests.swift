@@ -62,6 +62,21 @@ struct LogTakeTests {
         #expect(isTrue())
     }
 
+    /// For the top bar: its own, next to `minutesLeft` that is of the take.
+    @Test func howLongTheDriveLasts() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened(try RecordingStore(root: root), regia: true)
+        let log = try #require(camera.driveMinutesLeft)
+        #expect(await camera.change { $0.saveFormat = .standard })
+        #expect(try #require(camera.driveMinutesLeft) > log, "a lighter file")
+        camera.setTarget(.gallery)
+        #expect(camera.driveMinutesLeft == nil)
+        camera.setTarget(.drive(id: "T7", name: "Samsung T7"))
+        #expect(camera.driveMinutesLeft != nil)
+        drives.pull()
+        try await until { camera.driveMinutesLeft == nil }
+    }
+
     /// Only what «Salva» says, where «Dove salvare» says; without the drive,
     /// the gallery.
     @Test func withoutTheRegia() async throws {

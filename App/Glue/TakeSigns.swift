@@ -1,0 +1,96 @@
+import CutmanAppModel
+import CutmanCamera
+
+/// What the top bar says of the files of a take: the one that runs, or the
+/// next. Nothing for a Standard on the phone.
+struct TakeSigns: Equatable {
+    struct Drive: Equatable {
+        /// How long it lasts, or what is wrong with it.
+        var text: String
+        var spoken: String
+        var isTrouble = false
+    }
+
+    /// The operator's file is a Log.
+    var badge: SaveFormat?
+    /// It has stopped by itself; the take goes on.
+    var isBadgeOff = false
+    var drive: Drive?
+    /// Of the phone; `nil` = not to be shown.
+    var minutes: Int?
+
+    var hasFiles: Bool { badge != nil || drive != nil }
+
+    /// - Parameters:
+    ///   - stop: how the second file of the take that runs ended.
+    ///   - free: of the drive.
+    ///   - minutes: until the take must stop, `CameraController.minutesLeft`.
+    ///   - isRoomy: the phone's are shown also when there are many.
+    init(
+        _ plan: TakePlan, stop: SecondFile.StopCause? = nil, driveMinutes: Int? = nil, free: Int64? = nil,
+        minutes: Int?, space: SpaceBudget.Level, isRoomy: Bool
+    ) {
+        if let second = plan.second, second.format.isLog { badge = second.format }
+        isBadgeOff = stop != nil
+        let isOnDrive = plan.second?.isOnDrive == true
+        var isPhoneShorter = true
+        if case .driveNotReady(let why, _) = plan.notice {
+            drive = Self.trouble(why)
+        } else if isOnDrive, let stop {
+            drive = Self.trouble(stop)
+        } else if isOnDrive {
+            drive = Self.left(driveMinutes, free: free)
+            // The phone writes nothing: the minutes are the drive's.
+            if plan.main == nil, !plan.makesStandardAfter { return }
+            isPhoneShorter = driveMinutes.map { (minutes ?? .max) < $0 } ?? true
+        }
+        // A phone with little space is never hidden by its drive.
+        if space != .enough || isPhoneShorter && (isRoomy || hasFiles) { self.minutes = minutes }
+    }
+
+    private static func left(_ minutes: Int?, free: Int64?) -> Drive {
+        if let minutes {
+            return Drive(
+                text: CameraWords.minutes(minutes), spoken: "SSD. \(CameraWords.minutesSpoken(minutes))",
+                isTrouble: Double(minutes) <= SpaceBudget.warningMinutes)
+        }
+        let text = free.map(ItalianFormat.bytes) ?? "SSD"
+        return Drive(text: text, spoken: free == nil ? "SSD collegato" : "SSD, \(text) liberi")
+    }
+
+    private static func trouble(_ why: StorageNotice.Unready) -> Drive {
+        let text =
+            switch why {
+            case .missing: "Scollegato"
+            case .full: "Pieno"
+            case .notAllowed: "Senza permesso"
+            case .busy: "Non risponde"
+            }
+        return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
+    }
+
+    private static func trouble(_ why: SecondFile.StopCause) -> Drive {
+        let text =
+            switch why {
+            case .disconnected: "Scollegato"
+            case .full: "Pieno"
+            case .tooSlow: "Troppo lento"
+            case .phoneTooSlow, .failed: "Fermo"
+            }
+        return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
+    }
+}
+
+extension TakeSigns {
+    @MainActor
+    init(_ controller: CameraController, isRoomy: Bool) {
+        let storage = controller.storage
+        let isRunning = controller.state == .recording || controller.state == .opening
+        var stop: SecondFile.StopCause?
+        if isRunning, case .secondStopped(let cause, _, _, _) = storage.takeNotice { stop = cause }
+        self.init(
+            isRunning ? storage.takePlan ?? controller.nextPlan : controller.nextPlan, stop: stop,
+            driveMinutes: controller.driveMinutesLeft, free: storage.drive?.freeBytes, minutes: controller.minutesLeft,
+            space: controller.space, isRoomy: isRoomy)
+    }
+}

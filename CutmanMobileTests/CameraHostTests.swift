@@ -89,15 +89,15 @@ struct CameraHostTests {
     @Test("regia not in use: every video goes to the gallery, whatever «Copia in galleria» says; on again, the choice is back")
     func onlyACamera() async throws {
         let rig = try await opened()
-        rig.host.setGalleryCopy(false)
+        rig.host.save(to: .noCopy)
         await rig.model.setUsesRegia(false)
         let controller = try #require(rig.host.controller)
         #expect(controller.copiesToGallery && !controller.galleryCopy)
         await rig.host.record()
-        #expect(rig.store.all.first?.gallery == .wanted, "written down before the first frame")
+        #expect(rig.store.forRegia.first?.gallery == .wanted, "written down before the first frame")
         await rig.host.toggleRecording()
         await rig.host.copied()
-        #expect(rig.outside.copies == rig.store.all.map(\.id))
+        #expect(rig.outside.copies == rig.store.forRegia.map(\.id))
         #expect(rig.host.message?.title == "Video salvato")
         await rig.model.setUsesRegia(true)
         #expect(controller.copiesToGallery, "«Invio automatico» went off with it")
@@ -112,14 +112,14 @@ struct CameraHostTests {
     @Test("begun with the regia, closed without: the gallery gets it all the same")
     func turnedOffMeanwhile() async throws {
         let rig = try await opened()
-        rig.host.setGalleryCopy(false)
+        rig.host.save(to: .noCopy)
         await rig.host.record()
-        #expect(rig.store.all.first?.gallery == .off)
+        #expect(rig.store.forRegia.first?.gallery == .off)
         await rig.model.setUsesRegia(false)
         await rig.host.toggleRecording()
         await rig.host.copied()
         #expect(rig.outside.copies.count == 1)
-        #expect(rig.store.all.first?.gallery != .off, "tried again if the app dies before the copy")
+        #expect(rig.store.forRegia.first?.gallery != .off, "tried again if the app dies before the copy")
     }
 
     @Test("Photos refused and no regia: the video stays in the app, it is said, and it is copied when the permission comes")
@@ -139,7 +139,7 @@ struct CameraHostTests {
         await rig.host.toggleRecording()
         await until("said") { rig.host.message?.title == "Video salvato solo nell'app" }
         #expect(rig.host.message?.detail?.contains("Impostazioni › CutManAI › Foto") == true)
-        let id = try #require(rig.store.all.first?.id)
+        let id = try #require(rig.store.forRegia.first?.id)
         #expect(outside.finishes == 0 && rig.host.onlyInApp == 1 && store.hasMovie(id))
         outside[.photos] = .granted
         rig.host.scene(isActive: true, isBackground: false)
@@ -184,22 +184,22 @@ struct CameraHostTests {
     @Test("«Invio automatico» off: the gallery gets it, whatever «Copia in galleria» says; said only when it is there")
     func notSent() async throws {
         let rig = try await notSending()
-        rig.host.setGalleryCopy(false)
+        rig.host.save(to: .noCopy)
         #expect(rig.host.controller?.copiesToGallery == true)
         #expect(rig.host.notice == nil, "nothing over the picture")
         #expect(rig.model.sendsByHand, "a small sign on «Invii»")
         rig.outside.holdsCopies = true
         await rig.host.record()
-        #expect(rig.store.all.first?.gallery == .wanted)
+        #expect(rig.store.forRegia.first?.gallery == .wanted)
         await rig.host.toggleRecording()
         await until("closed") { rig.host.message?.title == "Video salvato" }
         #expect(rig.host.message?.detail?.hasSuffix("va in galleria") == true)
         rig.outside.holdsCopies = false
         await rig.host.copied()
         await until("said") { rig.host.message == CameraWords.onlyInGallery }
-        #expect(rig.outside.copies == rig.store.all.map(\.id))
+        #expect(rig.outside.copies == rig.store.forRegia.map(\.id))
         #expect(rig.model.items.isEmpty)
-        let id = try #require(rig.store.all.first?.id)
+        let id = try #require(rig.store.forRegia.first?.id)
         #expect(rig.store.hasMovie(id), "the false copy is not in the gallery: the only one there is")
     }
 
@@ -225,7 +225,7 @@ struct CameraHostTests {
         await model.setAutoSend(false)
         await rig.host.toggleRecording()
         await rig.host.copied()
-        let first = try #require(store.all.first)
+        let first = try #require(store.forRegia.first)
         #expect(model.items.contains { $0.recordingID == first.recordingID })
         #expect(rig.host.message != CameraWords.onlyInGallery)
         #expect(rig.host.message?.title.hasPrefix("Video salvato, in") == true)
@@ -234,7 +234,7 @@ struct CameraHostTests {
         await rig.host.toggleRecording()
         await rig.host.copied()
         await until("said") { rig.host.message == CameraWords.onlyInGallery }
-        let second = try #require(store.all.first { $0.id != first.id })
+        let second = try #require(store.forRegia.first { $0.id != first.id })
         #expect(!model.items.contains { $0.recordingID == second.recordingID })
     }
 
@@ -332,7 +332,7 @@ struct CameraHostTests {
         await rig.host.record()
         #expect(rig.host.controller?.state == .recording)
         await rig.host.toggleRecording()
-        #expect(rig.store.all.first?.state == .finished)
+        #expect(rig.store.forRegia.first?.state == .finished)
     }
 
     // MARK: - Under a sheet
@@ -387,7 +387,7 @@ struct CameraHostTests {
         await until("said") { rig.host.message != nil }
         #expect(rig.host.message?.title.hasPrefix("Video salvato") == true)
         await rig.host.copied()
-        let item = try #require(rig.store.all.first)
+        let item = try #require(rig.store.forRegia.first)
         #expect(item.state == .finished && rig.outside.copies == [item.id])
         await until("free again") { ScreenOrientation.allowed == .allButUpsideDown }
         #expect(rig.host.cut == nil)
@@ -458,7 +458,7 @@ struct CameraHostTests {
         rig.outside.holdsCopies = true
         await rig.host.record()
         rig.model.isEveningMode = true
-        await until("closed") { !rig.host.isOpen && rig.store.all.first?.state == .finished }
+        await until("closed") { !rig.host.isOpen && rig.store.forRegia.first?.state == .finished }
         // What the scanner and the background wake wait for.
         let settled = Task { await rig.host.settled() }
         await until("the camera is free") { rig.host.controller?.state == .off }
@@ -520,7 +520,7 @@ struct CameraHostTests {
             if delivered { try rig.store.markDelivered(item.id) }
             ids.append(item.id)
         }
-        rig.host.setGalleryCopy(false)
+        rig.host.save(to: .noCopy)
         #expect(Set(rig.host.waitingForCopy) == Set(ids.prefix(2)))
         #expect(ids.allSatisfy(rig.store.hasMovie), "nothing goes by itself")
         await rig.host.freeWaitingForCopy([ids[0]])
@@ -547,7 +547,7 @@ struct CameraHostTests {
         await until("free") { rig.host.resumeBlock == nil }
         await rig.host.record()
         #expect(rig.host.controller?.state == .recording && rig.host.cut == nil)
-        #expect(rig.store.all.count == 3)
+        #expect(rig.store.forRegia.count == 3)
         await rig.host.toggleRecording()
     }
 
@@ -575,7 +575,7 @@ struct CameraHostTests {
         await rig.host.record()
         rig.host.scene(isActive: false, isBackground: true)
         await rig.host.settled()
-        #expect(rig.store.all.map(\.state) == [.finished])
+        #expect(rig.store.forRegia.map(\.state) == [.finished])
         #expect(rig.outside.copies.count == 1)
         rig.host.scene(isActive: true, isBackground: false)
         await rig.host.settled()
@@ -644,7 +644,7 @@ struct CameraHostTests {
         let first = try rig(memory: memory)
         await first.host.prepare()
         await first.host.change { $0.resolution = .hd1080 }
-        first.host.controller?.setGalleryCopy(false)
+        first.host.controller?.setTarget(.noCopy)
         let second = try rig(memory: memory)
         await second.host.prepare()
         #expect(second.host.controller?.book.current.resolution == .hd1080)

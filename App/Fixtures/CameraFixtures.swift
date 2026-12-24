@@ -18,6 +18,11 @@
         private let send: AsyncStream<CaptureEvent>.Continuation
         private let lock = NSLock()
         private var running: (recorder: TakeRecorder, since: Date)?
+        /// Seconds in the files already (`write`).
+        private var rolled: Double?
+        private var missing = 0
+        /// Frames the second file will say it lost.
+        var lost: Int { get { lock.withLock { missing } } set { lock.withLock { missing = newValue } } }
         private var mode = StabilizationMode.off
         private var shown = FixtureLook()
         private var changes = 0
@@ -132,7 +137,23 @@
                 throw CaptureError.noFile
             }
             let since = now()
-            lock.withLock { running = (recorder, since) }
+            lock.withLock {
+                running = (recorder, since)
+                rolled = nil
+            }
+        }
+
+        /// The files are this long, now.
+        func write(until seconds: Double) {
+            if let recorder = lock.withLock({ running?.recorder }) { write(until: seconds, to: recorder) }
+        }
+
+        private func write(until seconds: Double, to recorder: TakeRecorder) {
+            guard let frame = try? Self.black() else { return }
+            if lock.withLock({ rolled }) == nil { try? recorder.append(standard: frame, original: frame, at: .zero) }
+            try? recorder.append(
+                standard: frame, original: frame, at: CMTime(seconds: seconds, preferredTimescale: 600))
+            lock.withLock { rolled = seconds }
         }
 
         func stopRecording() async -> TakeRecorder.Outcome {
@@ -142,13 +163,10 @@
             }
             guard let (recorder, since) = ended else { return .init() }
             // The first and the last frame: a file as long as it looked.
-            if let frame = try? Self.black() {
-                let seconds = max(1, now().timeIntervalSince(since))
-                try? recorder.append(standard: frame, original: frame, at: .zero)
-                try? recorder.append(
-                    standard: frame, original: frame, at: CMTime(seconds: seconds, preferredTimescale: 600))
-            }
-            return await recorder.finish()
+            write(until: max((lock.withLock { rolled } ?? 0) + 1, now().timeIntervalSince(since)), to: recorder)
+            var outcome = await recorder.finish()
+            if lost > 0 { outcome.dropped = lost }
+            return outcome
         }
 
         private static func black() throws -> CVPixelBuffer {
@@ -249,16 +267,20 @@
             let noPhotos = self == .cameraNoPhotos
             let store = try? RecordingStore(root: root)
             if noPhotos, let store { Self.fillWithoutCopies(store) }
+            let ssd = self == .cameraSSD ? FixtureSSD.requested : .absent
+            let drive = ssd.makeDrive()
             let library = Self.library(root.appendingPathComponent("LUT"), hasDamaged: rawValue.hasPrefix("settingsLUT") || self == .cameraLUTMissing)
             let host = CameraHost(
                 model: model,
                 parts: CameraParts(
-                    makeDriver: { FixtureCamera(now: { dial.now }) }, makeLibrary: { library }, store: store,
+                    makeDriver: { [hasLog = self == .cameraSSD] in FixtureCamera(hasLog: hasLog, now: { dial.now }) },
+                    makeLibrary: { library }, store: store, drives: drive ?? SystemDrives(),
                     saveCopy: { _ in !noPhotos },
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
                     memory: InMemoryKeyValueStore(), freeSpace: { free },
-                    battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now }, messageSeconds: 60,
+                    battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now },
+                    messageSeconds: ssd.messageSeconds,
                     undoSeconds: 60, compareSeconds: self == .cameraKelvin ? 60 : 2),
                 label: self == .cameraNoRegia ? "CAM2" : nil)
             let fixture = self
@@ -341,12 +363,24 @@
             for _ in 0..<50 {
                 let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                 if let scene = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                    if scene.effectiveGeometry.interfaceOrientation.isLandscape { return }
+                    // The geometry may come late: the window tells it too.
+                    let size = scene.windows.first?.bounds.size ?? .zero
+                    if scene.effectiveGeometry.interfaceOrientation.isLandscape || size.width > size.height { return }
                     // Again until it turns: lost while a cover is opening.
                     scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+        }
+
+        /// `-cutmanPage light`: straight to a page.
+        private static let wantedPage =
+            UserDefaults.standard.string(forKey: "cutmanPage").flatMap(SettingsPage.init(rawValue:))
+
+        @MainActor
+        private static func openSettings(_ host: CameraHost, _ page: SettingsPage? = nil) {
+            host.settingsPage = wantedPage ?? page
+            host.model.sheet = .settings
         }
 
         /// The steps an operator would do.
@@ -455,10 +489,14 @@
                     await Self.makePresets(host)
                     await host.change { $0.iso = .fixed(1600) }
                 }
-                if self == .cameraNoPhotos { host.settingsPage = .file }
-                // `-cutmanPage light`: straight to a page.
-                if let page = UserDefaults.standard.string(forKey: "cutmanPage") { host.settingsPage = SettingsPage(rawValue: page) }
-                host.model.sheet = .settings
+                Self.openSettings(host, self == .cameraNoPhotos ? .file : nil)
+            case .cameraSSD:
+                await FixtureSSD.requested.play(host) {
+                    dial.behind = 84
+                    await host.record()
+                    dial.behind = 0
+                }
+                if Self.wantedPage != nil { Self.openSettings(host) }
             default:
                 break
             }

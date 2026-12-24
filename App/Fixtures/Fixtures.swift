@@ -55,6 +55,8 @@
         case cameraHeat
         case cameraLowSpace
         case cameraNoRegia
+        /// `-cutmanSSD`: FixtureSSD.
+        case cameraSSD
         case cameraFast
         case cameraPermissions
         case cameraRefused

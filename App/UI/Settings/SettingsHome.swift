@@ -75,7 +75,7 @@ struct SettingsList: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 2) {
-                ForEach(SettingsPage.allCases) { row($0) }
+                ForEach(SettingsPage.list) { row($0) }
                 Toggle(isOn: EveningSwitch.isOn(model)) {
                     HStack(spacing: 11) {
                         PlainIcon(.moon).frame(width: 23, height: 23)
@@ -104,7 +104,8 @@ struct SettingsList: View {
     }
 
     private func row(_ page: SettingsPage) -> some View {
-        let isOpen = page == (host.settingsPage ?? .format)
+        let open = host.settingsPage ?? .format
+        let isOpen = page == (open.parent ?? open)
         return Button {
             host.settingsPage = page
         } label: {

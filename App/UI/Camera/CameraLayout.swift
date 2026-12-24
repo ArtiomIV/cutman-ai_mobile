@@ -66,6 +66,10 @@ struct CameraLayout: Equatable {
     /// they open.
     var toolsWidth: Double { overlay.width < 620 ? 228 : 264 }
 
+    /// What the take saves and where fits in the top bar, beside the rest;
+    /// otherwise in a row of its own under it.
+    var hasSignsInBar: Bool { isLandscape && topBar.width > 680 }
+
     /// The buttons lie over the picture.
     var isBandOverPicture: Bool { controls.intersection(video).height > 8 && !isLandscape }
 

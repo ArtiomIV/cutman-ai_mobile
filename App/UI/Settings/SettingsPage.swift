@@ -4,11 +4,19 @@ import SwiftUI
 /// The pages of «Impostazioni» (Q10-Q19), in their order.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case format, stabilization, light, lut, preset, file, phone
+    /// Opened from «File».
+    case saveFormat, savePlace
 
     var id: String { rawValue }
 
     /// The six with a tile, that says the value in use.
     static let tiles: [SettingsPage] = [.format, .stabilization, .light, .lut, .preset, .file]
+
+    /// The list of a phone lying down.
+    static let list = tiles + [.phone]
+
+    /// The page its way back leads to; `nil` = the tiles.
+    var parent: SettingsPage? { self == .saveFormat || self == .savePlace ? .file : nil }
 
     var title: String {
         switch self {
@@ -19,6 +27,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .preset: "Preset"
         case .file: "File"
         case .phone: "App e telefono"
+        case .saveFormat: "Salva"
+        case .savePlace: "Dove salvare"
         }
     }
 
@@ -35,7 +45,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .light: ISOIcon(position: host.position(.iso))
         case .lut: LUTIcon(colors: .of(lutID: settings?.lutID))
         case .preset: PresetIcon(selection: host.controller?.book.activeID)
-        case .file: PlainIcon(.file)
+        case .file, .saveFormat, .savePlace: PlainIcon(.file)
         case .phone: PlainIcon(.info)
         }
     }
@@ -54,7 +64,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .lut: return controller.lutName(settings.lutID)
         case .preset:
             return controller.book.active.map { $0.name + (controller.book.isModified ? " · modificato" : "") } ?? "Nessuno"
-        case .file: return controller.copiesToGallery ? "In galleria" : "Solo regia"
+        case .file:
+            let place = CameraWords.place(controller)
+            if settings.saveFormat.isLog { return "\(settings.saveFormat.name) · \(place)" }
+            return controller.copiesToGallery ? "In galleria" : place
+        case .saveFormat: return settings.saveFormat.name
+        case .savePlace: return CameraWords.place(controller)
         case .phone: return ""
         }
     }

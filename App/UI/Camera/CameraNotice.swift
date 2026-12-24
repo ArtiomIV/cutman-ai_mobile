@@ -169,13 +169,17 @@ enum CameraWords {
             : String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
     }
 
+    private static let day = 24 * 60
+
     /// «42 min», «3 h 20»: how long it can still record.
     static func minutes(_ left: Int) -> String {
-        left < 100 ? "\(left) min" : String(format: "%d h %02d", left / 60, left % 60)
+        if left > day { return "oltre 24 h" }
+        return left < 100 ? "\(left) min" : String(format: "%d h %02d", left / 60, left % 60)
     }
 
     static func minutesSpoken(_ left: Int) -> String {
-        left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
+        if left > day { return "Restano oltre 24 ore di registrazione" }
+        return left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
     }
 
     // MARK: - After a recording
@@ -284,6 +288,7 @@ enum CameraWords {
         if settings.shutter.value != nil { parts.append(CameraSettings.text(shutter: settings.shutter)) }
         if settings.focus.value != nil { parts.append("Fuoco \(CameraSettings.text(focus: settings.focus))") }
         if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
+        if settings.saveFormat.isLog { parts.append(settings.saveFormat.name) }
         return parts.joined(separator: " · ")
     }
 

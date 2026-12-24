@@ -14,19 +14,20 @@ final class SettingsUITests: CutmanUITestCase {
         XCTAssertTrue(free.label.contains("3 video"), free.label)
         XCTAssertTrue(app.buttons["Apri Impostazioni"].exists)
         keepScreenshot(of: app, named: "copia-senza-permesso")
-        let place = app.buttons["file.place"]
+        let place = app.buttons["file.savePlace"]
         XCTAssertEqual(place.value as? String, "Galleria")
         place.tap()
-        app.buttons["Solo regia"].tap()
+        app.buttons["place.none"].tap()
         let yes = app.buttons["Cancella dal telefono"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10), "turning the copy off asks about the three")
         XCTAssertTrue(app.staticTexts["Cancellare 3 video dal telefono?"].exists)
         keepScreenshot(of: app, named: "copia-conferma")
         yes.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: free)
-        wait(for: [gone], timeout: 10)
         XCTAssertTrue(app.staticTexts["3 video cancellati dal telefono."].waitForExistence(timeout: 5))
-        XCTAssertEqual(place.value as? String, "Solo regia")
+        XCTAssertTrue(app.buttons["place.none"].isSelected)
+        app.buttons["sheet.back"].tap()
+        waitFor("value == 'Solo regia'", place)
+        XCTAssertFalse(free.exists)
         keepScreenshot(of: app, named: "copia-liberati")
     }
 
@@ -133,21 +134,26 @@ final class SettingsUITests: CutmanUITestCase {
     }
 
     /// Without the regia the gallery is the only place of the videos: on,
-    /// not a choice, and it says why.
+    /// and «Non tenere una copia» is off and says why.
     func testWithoutTheRegiaTheGalleryIsNotAChoice() throws {
         continueAfterFailure = false
         for landscape in [false, true] {
             let app = launch("cameraNoPhotos", landscape: landscape, ["-cutmanRegiaOff", "YES"])
-            let place = app.buttons["file.place"]
+            let place = app.buttons["file.savePlace"]
             XCTAssertTrue(place.waitForExistence(timeout: 60))
             XCTAssertTrue(app.buttons["Apri Impostazioni"].isHittable, "the way to give the permission")
             XCTAssertEqual(place.value as? String, "Galleria")
-            XCTAssertFalse(place.isEnabled)
             XCTAssertTrue(app.staticTexts["file.explained"].label.contains("La regia non è in uso"))
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = landscape ? "galleria-senza-regia-land" : "galleria-senza-regia"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            place.tap()
+            let none = app.buttons["place.none"]
+            XCTAssertTrue(none.waitForExistence(timeout: 10))
+            XCTAssertFalse(none.isEnabled)
+            XCTAssertTrue((none.value as? String ?? "").contains("La regia non è in uso"))
+            XCTAssertTrue(app.buttons["place.gallery"].isSelected)
         }
     }
 

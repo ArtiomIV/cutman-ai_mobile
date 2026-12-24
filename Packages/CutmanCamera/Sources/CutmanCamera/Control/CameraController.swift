@@ -485,8 +485,6 @@ public final class CameraController {
         return plan.main?.galleryCopy == true || plan.second?.place == .phone
     }
 
-    public func setGalleryCopy(_ on: Bool) { setTarget(on ? .gallery : .noCopy) }
-
     /// Of the next take: the one that runs has its files.
     public func setTarget(_ target: SaveTarget) {
         storage.target = target
@@ -788,7 +786,7 @@ public final class CameraController {
         storage.conditions(usesRegia: !environment.mustCopyToGallery(), hasLog: hasLog)
     }
 
-    private var rates: FormatRates {
+    var rates: FormatRates {
         let nominal = active.map(Self.estimate) ?? 1
         func measured(_ format: SaveFormat) -> Int64? { active.flatMap { memory.measured[Self.rateKey($0, format)] } }
         return FormatRates(

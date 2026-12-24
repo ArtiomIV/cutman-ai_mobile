@@ -16,10 +16,11 @@ struct SettingsSheet: View {
                     SettingsList(host: host, model: model)
                         // The corner, and the island, on the side of the edge.
                         .padding(.leading, layout.isMirrored ? 12 : 0)
-                    sheet(host.settingsPage ?? .format, back: nil)
+                    let page = host.settingsPage ?? .format
+                    sheet(page, back: page.parent.map { parent in { host.settingsPage = parent } })
                 }
             } else if let page = host.settingsPage {
-                sheet(page) { host.settingsPage = nil }
+                sheet(page) { host.settingsPage = page.parent }
             } else {
                 SheetBody(
                     title: AppSheet.settings.title, identifier: AppSheet.settings.screenIdentifier, page: "settings.home",
@@ -68,6 +69,8 @@ private struct SettingsPageContent: View {
                 case .lut: LUTPage(host: host, controller: controller)
                 case .preset: PresetPage(host: host, controller: controller)
                 case .file: FilePage(host: host, controller: controller)
+                case .saveFormat: SaveFormatPage(host: host, controller: controller)
+                case .savePlace: SavePlacePage(host: host, controller: controller)
                 case .phone: EmptyView()
                 }
             }

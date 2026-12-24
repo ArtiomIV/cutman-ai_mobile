@@ -140,7 +140,7 @@ struct CameraControllerTests {
         try await camera.use { try $0.create(named: "Ring") }
         await camera.change { $0.iso = .fixed(800) }
         await camera.select(lens: "tele")
-        camera.setGalleryCopy(false)
+        camera.setTarget(.noCopy)
         let again = try controller()
         #expect(again.lensID == "tele")
         #expect(!again.galleryCopy)

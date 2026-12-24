@@ -13,9 +13,12 @@ struct CameraOverlay: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if hasBars, layout.isLandscape {
-                AudioBars(host: host, controller: controller, isVertical: true).padding(8)
+                AudioBars(host: host, controller: controller, isVertical: true)
+                    .padding(8)
+                    .padding(.top, TakeSignsRow.isShown(controller, layout) ? TakeSignsRow.height : 0)
             }
             VStack(spacing: 0) {
+                TakeSignsRow(controller: controller, layout: layout)
                 if hasBars, !layout.isLandscape {
                     AudioBars(host: host, controller: controller, isVertical: false)
                         .padding(.horizontal, 12)

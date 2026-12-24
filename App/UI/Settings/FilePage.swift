@@ -1,106 +1,82 @@
 import CutmanCamera
 import SwiftUI
 
-/// Q16: what becomes of a recording. One row for each choice.
+/// Q16: what becomes of a recording. One row for each choice, then the files
+/// there will be.
 struct FilePage: View {
     let host: CameraHost
     let controller: CameraController
-    /// The movies the open question is about.
-    @State private var toFree: [UUID] = []
-    @State private var isAskingToFree = false
+    @State private var toFree = MoviesToFree()
 
     var body: some View {
         RowsCard {
-            SavePlaceRow(host: host, controller: controller, askToFree: askToFree)
+            row(.saveFormat, .film)
+            RowLine()
+            row(.savePlace, controller.storage.drive == nil ? .gallery : .usb)
         }
-        SavePlaceNotes(host: host, controller: controller, askToFree: askToFree)
-            .confirmationDialog(CameraWords.freeTitle(toFree.count), isPresented: $isAskingToFree, titleVisibility: .visible) {
-                Button("Cancella dal telefono", role: .destructive) {
-                    let ids = toFree
-                    Task { await host.freeWaitingForCopy(ids) }
-                }
-                Button("Tienili sul telefono", role: .cancel) {}
-            } message: {
-                Text(CameraWords.freeText(toFree.count))
-            }
+        NextFiles(files: TakeFile.next(host, controller))
+        if !host.model.sendsCameraVideos {
+            Text(host.model.usesRegia ? "L'invio automatico è spento." : "La regia non è in uso.")
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("file.explained")
+        }
+        missingCopies.freesMovies(host, $toFree)
     }
 
-    private func askToFree() {
-        toFree = host.waitingForCopy
-        isAskingToFree = true
-    }
-}
-
-/// «Dove salvare». When nothing goes to the regia the gallery is not a choice:
-/// it is the only place of the videos.
-private struct SavePlaceRow: View {
-    let host: CameraHost
-    let controller: CameraController
-    let askToFree: () -> Void
-
-    var body: some View {
-        let isForced = !host.model.sendsCameraVideos
-        let value = controller.copiesToGallery ? "Galleria" : "Solo regia"
-        Menu {
-            Picker("Dove salvare", selection: choice) {
-                Text("Galleria").tag(true)
-                Text("Solo regia").tag(false)
-            }
+    private func row(_ page: SettingsPage, _ icon: PlainIcon.Name) -> some View {
+        Button {
+            host.settingsPage = page
         } label: {
-            InfoRow(title: "Dove salvare", value: value, leadsOn: !isForced) { PlainIcon(.gallery) }
+            InfoRow(title: page.title, value: page.value(host), leadsOn: true) { PlainIcon(icon) }
         }
         .buttonStyle(.plain)
-        .disabled(isForced)
-        .accessibilityLabel("Dove salvare")
-        .accessibilityValue(value)
-        .accessibilityIdentifier("file.place")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(page.title)
+        .accessibilityValue(page.value(host))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("file.\(page.rawValue)")
     }
 
-    private var choice: Binding<Bool> {
-        Binding(
-            get: { controller.copiesToGallery },
-            set: { on in
-                host.setGalleryCopy(on)
-                if !on, !host.waitingForCopy.isEmpty { askToFree() }
-            })
-    }
-}
-
-/// Why it is so, and the videos that wait for their copy.
-private struct SavePlaceNotes: View {
-    let host: CameraHost
-    let controller: CameraController
-    let askToFree: () -> Void
-
-    var body: some View {
-        let isForced = !host.model.sendsCameraVideos
+    /// The videos that wait for their copy, and why.
+    @ViewBuilder
+    private var missingCopies: some View {
         let isBlocked = host.access != .explain && !host.hasPhotos
         VStack(alignment: .leading, spacing: 10) {
-            Text(
-                isForced
-                    ? CameraWords.forcedCopy(usesRegia: host.model.usesRegia)
-                    : controller.copiesToGallery
-                        ? "Ogni video va alla regia, con una copia in galleria."
-                        : "I video vanno alla regia, senza copia in galleria."
-            )
-            .font(.footnote)
-            .foregroundStyle(Palette.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("file.explained")
-            if isForced, host.onlyInApp > 0 { SettingsNote(text: CameraWords.onlyInApp(host.onlyInApp)) }
+            if host.onlyInApp > 0 { SettingsNote(text: CameraWords.onlyInApp(host.onlyInApp)) }
             if controller.copiesToGallery, isBlocked {
                 SettingsNote(
-                    text: isForced
+                    text: !host.model.sendsCameraVideos
                         ? "Senza il permesso Foto i video restano solo nell'app. Quando lo dai, li copio in galleria."
                         : "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio.")
                 IOSSettingsButton(isRecording: host.isRecording)
             }
             if !host.waitingForCopy.isEmpty, isBlocked || !controller.copiesToGallery {
-                Button(CameraWords.freeButton(host.waitingForCopy.count), action: askToFree)
+                Button(CameraWords.freeButton(host.waitingForCopy.count)) { toFree.ask(host) }
                     .buttonStyle(.small)
                     .accessibilityIdentifier("camera.free")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// «Allo stop» (P1): the files of the next recording, as things are now.
+private struct NextFiles: View {
+    let files: [TakeFile]
+
+    var body: some View {
+        Card {
+            Text("Allo stop").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+            ForEach(files, id: \.self) { file in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(file.name).font(.subheadline).foregroundStyle(Palette.text)
+                    Text(file.place).font(.footnote).foregroundStyle(Palette.muted)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("file.next")
     }
 }

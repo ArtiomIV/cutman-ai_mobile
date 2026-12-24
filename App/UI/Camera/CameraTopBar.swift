@@ -2,13 +2,15 @@ import CutmanAppModel
 import CutmanCamera
 import SwiftUI
 
-/// Label, time, stabilization, minutes left and format, on one line (Q1, Q5).
+/// Label, time, stabilization, what the take saves with the minutes left, and
+/// format, on one line (Q1, Q5, P3).
 struct CameraTopBar: View {
     let host: CameraHost
     let controller: CameraController
     let layout: CameraLayout
 
     var body: some View {
+        let signs = TakeSigns(controller, isRoomy: layout.isLandscape)
         ZStack {
             HStack(spacing: 12) {
                 label
@@ -16,9 +18,12 @@ struct CameraTopBar: View {
                 HStack(spacing: layout.isLandscape ? 12 : 8) {
                     if !host.hasMicrophone { microphone }
                     stabilization
-                    minutes
+                    if layout.hasSignsInBar || !signs.hasFiles { TakeSignsView(signs: signs, space: controller.space) }
                     format
                 }
+                // Never under the time.
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: layout.topBar.width / 2 - 56, alignment: .trailing)
             }
             timer
         }
@@ -77,27 +82,6 @@ struct CameraTopBar: View {
                 .accessibilityElement()
                 .accessibilityLabel("Stabilizzazione \(CameraWords.stabilization(mode).lowercased())")
                 .accessibilityIdentifier("camera.stabilization")
-        }
-    }
-
-    /// Upright there is room for it only when it matters.
-    @ViewBuilder
-    private var minutes: some View {
-        if let left = controller.minutesLeft, layout.isLandscape || controller.space != .enough {
-            Text(CameraWords.minutes(left))
-                .fontWeight(.medium)
-                .monospacedDigit()
-                .foregroundStyle(spaceColor)
-                .accessibilityLabel(CameraWords.minutesSpoken(left))
-                .accessibilityIdentifier("camera.minutes")
-        }
-    }
-
-    private var spaceColor: Color {
-        switch controller.space {
-        case .enough: Palette.text
-        case .warning: Palette.yellow
-        case .stop: Palette.red
         }
     }
 

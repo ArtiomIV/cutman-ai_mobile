@@ -481,8 +481,8 @@ final class CameraHost {
 
     // MARK: - Gallery copy
 
-    func setGalleryCopy(_ on: Bool) {
-        controller?.setGalleryCopy(on)
+    func save(to target: SaveTarget) {
+        controller?.setTarget(target)
         countWaitingForCopy()
     }
 

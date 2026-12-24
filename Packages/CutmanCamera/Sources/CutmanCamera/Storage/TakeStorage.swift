@@ -249,3 +249,13 @@ public final class TakeStorage {
         if id == current?.id { takeNotice = .standardMissing(kept: plan.second?.format) }
     }
 }
+
+#if DEBUG
+    extension TakeStorage {
+        /// For the fixtures: as if the test had just run, without its gigabytes.
+        public func pretend(_ speed: DriveSpeed, of id: String) {
+            tried.insert(id)
+            speeds[id] = speed
+        }
+    }
+#endif
