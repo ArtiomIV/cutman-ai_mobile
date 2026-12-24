@@ -146,10 +146,10 @@ struct KelvinValues: View {
                 Button {
                     host.use(kelvin: kelvin)
                 } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.light(kelvin: kelvin)).frame(width: 9, height: 9)
-                            .overlay(Circle().strokeBorder(isOn ? Palette.background.opacity(0.4) : .clear))
-                        Text("\(Int(kelvin))").monospacedDigit()
+                    // On a small phone lying down the light is over its number.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { lamp(kelvin, isOn: isOn) }
+                        VStack(spacing: 2) { lamp(kelvin, isOn: isOn) }
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -158,5 +158,12 @@ struct KelvinValues: View {
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
+    }
+
+    @ViewBuilder
+    private func lamp(_ kelvin: Double, isOn: Bool) -> some View {
+        Circle().fill(Color.light(kelvin: kelvin)).frame(width: 9, height: 9)
+            .overlay(Circle().strokeBorder(isOn ? Palette.background.opacity(0.4) : .clear))
+        Text("\(Int(kelvin))").monospacedDigit()
     }
 }

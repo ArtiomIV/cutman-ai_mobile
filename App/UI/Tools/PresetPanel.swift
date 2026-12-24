@@ -19,6 +19,7 @@ struct PresetPanel: View {
                     .accessibilityIdentifier("camera.preset.new")
             }
             .frame(height: 74)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -46,12 +47,9 @@ struct PresetPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollViewReader { scroll in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) { ForEach(controller.book.presets, content: tile) }
-                }
-                .onAppear { scroll.scrollTo(controller.book.activeID, anchor: .center) }
+                TileRow(corner: 12) { ForEach(controller.book.presets, content: tile) }
+                    .onAppear { scroll.scrollTo(controller.book.activeID, anchor: .center) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
     }
 

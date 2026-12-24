@@ -7,6 +7,7 @@ struct TransferRowView: View {
     let row: TransferRow
     let isBusy: Bool
     let perform: (TransferAction) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -51,7 +52,7 @@ struct TransferRowView: View {
                     .font(.body.weight(.semibold))
                     .fontWidth(.condensed)
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     .truncationMode(.middle)
                 Text(row.line)
                     .font(.caption)
@@ -113,5 +114,6 @@ private struct ProgressRing: View {
         }
         .padding(1.75)
         .frame(width: 40, height: 40)
+        .dynamicTypeSize(.large)
     }
 }

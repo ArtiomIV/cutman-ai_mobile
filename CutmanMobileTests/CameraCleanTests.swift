@@ -70,6 +70,7 @@ struct CameraCleanTests {
         await Looks.until("hot") { rig.controller.heat == .serious }
         await rig.host.beat()
         #expect(rig.host.isClean, "it records all the same")
+        #expect(rig.host.lastingNotice?.tone == .hot, "said over the picture alone too")
         rig.camera.happen(.pressure(.shutdown))
         await Looks.until("too hot") { !rig.host.isClean }
         rig.host.hideControls()

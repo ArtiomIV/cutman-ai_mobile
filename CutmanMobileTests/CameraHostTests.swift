@@ -344,11 +344,11 @@ struct CameraHostTests {
         rig.model.sheet = .transfers
         await rig.host.settled()
         #expect(rig.host.isOpen && rig.host.controller?.state == .recording)
-        #expect(rig.host.sheetNotice == nil)
+        #expect(rig.host.lastingNotice == nil)
         rig.host.tell(CameraNotice(tone: .warning, title: "Una cosa"))
         #expect(rig.host.message == nil, "nobody would read it")
         rig.camera.happen(.pressure(.serious))
-        await until("hot") { rig.host.sheetNotice?.title == "Telefono caldo: invio in pausa" }
+        await until("hot") { rig.host.lastingNotice?.title == "Telefono caldo: invio in pausa" }
         rig.model.sheet = nil
         await until("its turn") { rig.host.message?.title == "Una cosa" }
         await rig.host.toggleRecording()

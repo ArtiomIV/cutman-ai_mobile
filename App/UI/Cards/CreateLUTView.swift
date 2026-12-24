@@ -78,14 +78,12 @@ struct CreateLUTView: View {
     private func sheet(rowHeight: Double) -> some View {
         VStack(spacing: 8) {
             header
-            ScrollView {
+            FadingScroll(height: $rowsHeight) {
                 VStack(spacing: 0) {
                     ForEach(LUTRecipe.Slider.allCases) { slider($0).frame(minHeight: rowHeight) }
                     start.frame(minHeight: rowHeight)
                 }
-                .onGeometryChange(for: Double.self) { $0.size.height } action: { rowsHeight = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize)
             // The last row may be under the edge.
             .scrollIndicatorsFlash(onAppear: true)
             .frame(maxHeight: rowsHeight == 0 ? nil : rowsHeight)

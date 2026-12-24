@@ -72,21 +72,19 @@ private struct LUTStrip: View {
     var body: some View {
         HStack(spacing: 8) {
             ScrollViewReader { scroll in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        tile(nil, name: LUTLibrary.noneName)
-                        ForEach(controller.luts) { tile($0.id, name: $0.name, isDamaged: $0.isDamaged) }
-                    }
+                TileRow(corner: 8) {
+                    tile(nil, name: LUTLibrary.noneName)
+                    ForEach(controller.luts) { tile($0.id, name: $0.name, isDamaged: $0.isDamaged) }
                 }
                 .onAppear { scroll.scrollTo(controller.book.current.lutID ?? "", anchor: .center) }
                 .onChange(of: controller.book.current.lutID) { _, id in
                     withAnimation { scroll.scrollTo(id ?? "", anchor: .center) }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
             AddLUTMenu(host: host) { PlusTile() }
         }
         .frame(height: 44)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topLeading) {
             if let reason = controller.thumbnailsOffText {
                 Text("Anteprime ferme")

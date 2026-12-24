@@ -17,14 +17,19 @@ struct CleanScreen: View {
                 ZStack {
                     if isHintShown {
                         Text("Tocca per tornare")
-                            .font(.footnote.weight(.semibold))
+                            .font(.callout)
                             .foregroundStyle(Palette.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.black.opacity(0.6), in: Capsule())
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            .padding(.bottom, 40)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(Palette.glass, in: Capsule())
                             .transition(.opacity)
+                    }
+                    // Little space, a hot phone: never hidden.
+                    if let notice = host.lastingNotice {
+                        CameraNoticeView(notice: notice) {}
+                            .frame(maxWidth: 520)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
                     state
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -40,7 +45,8 @@ struct CleanScreen: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Mostra i comandi")
-            .accessibilityValue(isRecording ? "Sta registrando" : "Non registra")
+            .accessibilityValue(
+                [isRecording ? "Sta registrando" : "Non registra", host.lastingNotice?.spoken].compactMap { $0 }.joined(separator: ". "))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { host.showControls() }
             .accessibilityIdentifier("camera.showControls")
@@ -56,7 +62,7 @@ struct CleanScreen: View {
                     .opacity(isLit ? 1 : 0.15)
             }
             Text(isRecording ? "REC" : "STOP")
-                .font(.caption.weight(.bold))
+                .condensed(.subheadline, .bold)
                 .foregroundStyle(Palette.text)
         }
         .shadow(color: .black, radius: 2)

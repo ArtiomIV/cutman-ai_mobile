@@ -60,15 +60,13 @@ struct SheetBody<Content: View, Footer: View>: View {
     var body: some View {
         VStack(spacing: 12) {
             SheetHeader(title: title, page: page, back: back, close: close)
-            if let notice = host.sheetNotice {
+            if let notice = host.lastingNotice {
                 CameraNoticeView(notice: notice) {}
             }
-            ScrollView {
+            FadingScroll(height: $height) {
                 VStack(alignment: .leading, spacing: 12) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: layout.isLandscape ? .infinity : height)
             footer
         }

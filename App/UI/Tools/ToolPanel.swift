@@ -49,6 +49,22 @@ struct PanelPillStyle: ButtonStyle {
     }
 }
 
+/// Tiles side by side, no wider than they are: «+» comes right after the last.
+struct TileRow<Content: View>: View {
+    let corner: Double
+    @ViewBuilder let content: Content
+    @State private var width = 0.0
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) { content }
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+        }
+        .frame(maxWidth: width == 0 ? nil : width)
+        .clipShape(RoundedRectangle(cornerRadius: corner))
+    }
+}
+
 /// «+» of a list.
 struct PlusTile: View {
     var body: some View {
@@ -56,7 +72,7 @@ struct PlusTile: View {
             .frame(width: 20, height: 20)
             .foregroundStyle(Palette.text)
             .frame(minWidth: 44, maxHeight: .infinity)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.strongBorder, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.text.opacity(0.4), lineWidth: 1.5))
             .contentShape(Rectangle())
     }
 }

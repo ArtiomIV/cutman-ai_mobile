@@ -608,7 +608,7 @@ struct CameraLooksTests {
     @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")
     func presets() async throws {
         let rig = try await Self.opened()
-        #expect(rig.host.presetTitle == "Preset" && rig.host.presetSpoken == "Nessuno")
+        #expect(rig.host.presetSpoken == "Nessuno")
         rig.host.askNewPreset()
         guard case .newPreset = rig.host.card else { throw TestFailure() }
         #expect(await rig.host.createPreset(named: "  ") == "Scrivi un nome.")
@@ -618,13 +618,12 @@ struct CameraLooksTests {
         #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
         await rig.host.change { $0.iso = .fixed(1600) }
         #expect(rig.host.presetSpoken == "Interno, modificato")
-        #expect(rig.host.presetTitle == "Interno *" && rig.host.presetState.hasPrefix("Modificato"))
         await rig.host.revertPreset()
-        #expect(rig.settings.iso == .auto && rig.host.presetTitle == "Interno")
+        #expect(rig.settings.iso == .auto && rig.host.presetSpoken == "Interno")
         #expect(rig.host.message?.title == "«Interno» come l'hai salvato")
         await rig.host.change { $0.iso = .fixed(800) }
         await rig.host.savePreset()
-        #expect(rig.host.presetTitle == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))
+        #expect(rig.host.presetSpoken == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))
         #expect(rig.host.message?.title == "Preset «Interno» aggiornato")
     }
 
@@ -641,7 +640,7 @@ struct CameraLooksTests {
         #expect(rig.host.notice?.action == .undo && rig.settings.iso == .auto)
         #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
         await rig.host.undoPreset()
-        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetSpoken == "Uno, modificato")
         #expect(rig.host.notice?.title == "Tornano i valori di prima")
     }
 
@@ -676,7 +675,7 @@ struct CameraLooksTests {
         #expect(rig.host.notice?.title == "«Tre» in uso" && rig.host.notice?.action == .undo)
         #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
         await rig.host.undoPreset()
-        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetSpoken == "Uno, modificato")
     }
 
     @Test("two things to say while «Annulla» is offered: both are said, in order")
@@ -735,7 +734,7 @@ struct CameraLooksTests {
         await rig.host.record()
         await rig.host.use(rig.controller.book.presets[0])
         #expect(rig.host.message?.tone == .bad && rig.host.message?.detail?.isEmpty == false)
-        #expect(rig.host.presetTitle == "Due" && rig.settings.wantedFPS == 60)
+        #expect(rig.host.presetSpoken == "Due" && rig.settings.wantedFPS == 60)
         rig.host.askNewPreset()
         #expect(rig.host.card == nil && rig.host.message?.title == "Non adesso")
         await rig.host.toggleRecording()
@@ -753,7 +752,7 @@ struct CameraLooksTests {
         await rig.host.duplicate(preset: rig.controller.book.presets[0])
         #expect(rig.controller.book.presets.map(\.name) == ["Sala", "Sala 2"])
         await rig.host.delete(preset: rig.controller.book.presets[0])
-        #expect(rig.model.toast.current?.text == "Preset «Sala» eliminato" && rig.host.presetTitle == "Preset")
+        #expect(rig.model.toast.current?.text == "Preset «Sala» eliminato" && rig.host.presetSpoken == "Nessuno")
         await rig.host.delete(preset: one)
         #expect(rig.model.toast.current?.text == "Non cambiato. Il preset non c'è più.")
     }

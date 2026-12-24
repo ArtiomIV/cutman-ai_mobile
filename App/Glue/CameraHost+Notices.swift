@@ -8,9 +8,9 @@ extension CameraHost {
         current(message: message ?? (model.sheet == nil ? undoNotice : nil), hasAudio: hasMicrophone)
     }
 
-    /// In the sheet that covers the camera: only what lasts. What an action did
-    /// is in the message over everything.
-    var sheetNotice: CameraNotice? {
+    /// In a sheet that covers the camera, and over the picture alone: only what
+    /// lasts. What an action did is in the message over everything.
+    var lastingNotice: CameraNotice? {
         guard isOpen else { return nil }
         return current(message: nil, hasAudio: true)
     }
