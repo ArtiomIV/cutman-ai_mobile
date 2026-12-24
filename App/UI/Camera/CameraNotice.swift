@@ -11,8 +11,6 @@ struct CameraNotice: Equatable, Sendable {
     var tone: Tone
     var title: String
     var detail: String?
-    /// «Collega»: opens «Connessione».
-    var connects = false
     var action: Action?
 
     /// What its button does.
@@ -34,13 +32,12 @@ struct CameraNotice: Equatable, Sendable {
         var space = SpaceBudget.Level.enough
         var message: CameraNotice?
         var battery: CameraNotice?
-        var connection = ConnectionStatus.checking
-        var waiting = 0
         var hasAudio = true
     }
 
     /// The most important one. The answer to an action comes before the
-    /// lasting ones: it goes away by itself in a few seconds.
+    /// lasting ones: it goes away by itself in a few seconds. How the regia is
+    /// doing is never here: the top bar says it, and nothing covers the picture.
     static func current(_ s: Inputs) -> CameraNotice? {
         // What keeps «Registra» off explains a failed start better.
         let isBlocked = s.isSessionInterrupted || s.isTooHotForRate || s.space == .stop
@@ -75,8 +72,6 @@ struct CameraNotice: Equatable, Sendable {
                 detail: "Poi la registrazione si ferma da sola e il video è salvo.")
         }
         if let battery = s.battery { return battery }
-        // While recording the dot is enough (O16a).
-        if !s.isRecording, let regia = regia(s.connection, waiting: s.waiting) { return regia }
         if !s.hasAudio {
             return CameraNotice(
                 tone: .warning, title: "Video senza audio",
@@ -84,28 +79,39 @@ struct CameraNotice: Equatable, Sendable {
         }
         return nil
     }
-
-    static func regia(_ connection: ConnectionStatus, waiting: Int) -> CameraNotice? {
-        let title: String
-        switch connection {
-        case .connected, .checking: return nil
-        case .noEvening: title = "Nessuna serata aperta in regia"
-        case .notInEvening: title = "Non sei nella serata"
-        default: title = "Regia non collegata"
-        }
-        let queue =
-            switch waiting {
-            case 0: "i video aspettano in coda."
-            case 1: "1 video aspetta in coda."
-            default: "\(waiting) video aspettano in coda."
-            }
-        return CameraNotice(tone: .bad, title: title, detail: "Registra pure: \(queue)", connects: true)
-    }
 }
 
 /// The camera's sentences that depend on what happened.
 enum CameraWords {
     static let photosMissing = "Manca il permesso Foto. I video partono lo stesso per la regia."
+
+    static let photosNeeded = "Manca il permesso Foto: dallo in Impostazioni › CutManAI › Foto."
+
+    /// Before recording, without the Photos permission.
+    static func noPhotos(usesRegia: Bool) -> CameraNotice {
+        usesRegia
+            ? CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: photosMissing)
+            : CameraNotice(tone: .bad, title: "I video restano solo nell'app", detail: photosNeeded)
+    }
+
+    /// The gallery copy of a recording failed: the video is still in the app.
+    static func copyFailed(usesRegia: Bool, hasPhotos: Bool) -> CameraNotice {
+        if usesRegia {
+            return CameraNotice(
+                tone: .warning, title: "Video salvato, ma non in galleria",
+                detail: hasPhotos
+                    ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app." : photosMissing)
+        }
+        return CameraNotice(
+            tone: .bad, title: "Video salvato solo nell'app",
+            detail: hasPhotos
+                ? "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app."
+                : photosNeeded + " Poi lo copio da solo.")
+    }
+
+    static func onlyInApp(_ count: Int) -> String {
+        count == 1 ? "1 video è solo nell'app, non in galleria." : "\(count) video sono solo nell'app, non in galleria."
+    }
 
     static func tooHot(fps: Int) -> String {
         fps > 60
@@ -157,6 +163,7 @@ enum CameraWords {
 
     static func regia(_ connection: ConnectionStatus) -> String {
         switch connection {
+        case .off: "Regia non in uso"
         case .connected: "Regia collegata"
         case .checking: "Cerco la regia…"
         case .noEvening: "Nessuna serata"
@@ -183,7 +190,16 @@ enum CameraWords {
             return CameraNotice(
                 tone: .bad, title: "Nessun video salvato",
                 detail: closed.problem == .damaged
-                    ? "Il file non si può leggere: non è stato inviato." : "La registrazione è durata troppo poco.")
+                    ? connection == .off ? "Il file non si può leggere." : "Il file non si può leggere: non è stato inviato."
+                    : "La registrazione è durata troppo poco.")
+        }
+        if connection == .off {
+            let place = copy ? "va in galleria" : "resta nell'app"
+            return closed.problem == nil
+                ? CameraNotice(tone: .good, title: "Video salvato", detail: "\(length(closed.seconds)) · \(place)")
+                : CameraNotice(
+                    tone: .warning, title: "Video salvato solo in parte",
+                    detail: "\(length(closed.seconds)): \(place). Il resto non si può leggere.")
         }
         let connected = if case .connected = connection { true } else { false }
         if closed.problem != nil {
@@ -212,12 +228,24 @@ enum CameraWords {
         }
     }
 
-    /// Only what is true of the files: a lost one is said to be lost.
-    static func cutText(_ closed: ClosedRecording, connection: ConnectionStatus, isHot: Bool = false) -> String {
+    /// Only what is true of the files: a lost one is said to be lost. The
+    /// regia is named only when it is in use.
+    static func cutText(
+        _ closed: ClosedRecording, connection: ConnectionStatus, isHot: Bool = false, copy: Bool = true
+    ) -> String {
         guard closed.files > 0 else {
             return closed.problem == .damaged
-                ? "Il video non si può leggere: non è stato inviato."
+                ? connection == .off ? "Il video non si può leggere." : "Il video non si può leggere: non è stato inviato."
                 : "Non c'è nessun video: si è fermata prima della prima immagine."
+        }
+        if connection == .off {
+            let one = closed.files == 1
+            let place = copy ? (one ? "va in galleria" : "vanno in galleria") : (one ? "resta nell'app" : "restano nell'app")
+            let safe =
+                one
+                ? "Il video di \(length(closed.seconds)) è salvo e \(place)."
+                : "I \(closed.files) video, \(length(closed.seconds)) in tutto, sono salvi e \(place)."
+            return closed.problem == nil ? safe : safe + " Un pezzo non si può leggere."
         }
         let going = destination(connection, isHot: isHot)
         let safe =

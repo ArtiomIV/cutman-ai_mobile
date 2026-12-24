@@ -24,7 +24,9 @@ struct CameraLooksTests {
     }
 
     static func opened(
-        messageSeconds: Double = 60, undoSeconds: Double = 60, spoil: (LUTLibrary, URL) throws -> Void = { _, _ in }
+        messageSeconds: Double = 60, undoSeconds: Double = 60, compareSeconds: Double = 2,
+        spoil: (LUTLibrary, URL) throws -> Void = { _, _ in },
+        freeSpace: @escaping @Sendable () -> Int64? = { 200_000_000_000 }
     ) async throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
@@ -37,9 +39,9 @@ struct CameraLooksTests {
             parts: CameraParts(
                 makeDriver: { camera }, makeLibrary: { library }, store: try RecordingStore(root: folder),
                 saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
-                memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
+                memory: InMemoryKeyValueStore(), freeSpace: freeSpace,
                 battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds,
-                undoSeconds: undoSeconds))
+                undoSeconds: undoSeconds, compareSeconds: compareSeconds))
         host.scene(isActive: true, isBackground: false)
         await host.settled()
         #expect(host.controller?.state == .ready)
@@ -77,11 +79,11 @@ struct CameraLooksTests {
         #expect(!rig.host.isComparing, "«Nessuno» has nothing to compare")
         #expect(rig.host.message?.detail == "Scegli un LUT per confrontarlo.")
         await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
-        #expect(rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutInUse == "Caldo")
         rig.host.toggleCompare()
         #expect(rig.host.isComparing && rig.camera.preview.split == .lut)
         await rig.host.choose(lut: nil)
-        #expect(!rig.host.isComparing && rig.host.lutTitle == "LUT")
+        #expect(!rig.host.isComparing && rig.host.lutInUse == nil)
         await rig.host.choose(lut: BuiltInLUT.cold.rawValue)
         rig.host.toggleCompare()
         rig.host.isFormatOpen = true
@@ -122,7 +124,7 @@ struct CameraLooksTests {
         draft.name = "Arena"
         await rig.host.saveImport()
         #expect(rig.host.card == nil && rig.camera.preview.split == .off)
-        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.message?.title == "LUT «Arena» in uso")
+        #expect(rig.host.lutInUse == "Arena" && rig.host.message?.title == "LUT «Arena» in uso")
     }
 
     @Test("import: every refusal has its reason, and the LUT in use stays")
@@ -142,7 +144,7 @@ struct CameraLooksTests {
         #expect(
             await reason(try file("curva.cube", Data("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n".utf8), in: rig)).contains("LUT 1D"))
         #expect(await reason(rig.folder.appendingPathComponent("sparito.cube")).contains("iOS non ha aperto"))
-        #expect(rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutInUse == "Caldo")
         rig.host.dismissCard()
         rig.host.picked(.failure(CocoaError(.fileReadUnknown)))
         #expect(rig.host.card != nil, "a picker that fails is said too")
@@ -258,16 +260,16 @@ struct CameraLooksTests {
         await rig.host.change { $0.lutID = id }
         await Self.until("said") { rig.host.notice?.title == "Il LUT «Arena» non si può leggere" }
         #expect(rig.host.notice?.detail?.hasPrefix("Si registra senza LUT.") == true)
-        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.lutWarning == "non si può leggere, si registra senza LUT")
+        #expect(rig.host.lutInUse == "Arena" && rig.host.lutWarning == "non si può leggere, si registra senza LUT")
         await Self.until("once") { rig.host.message == nil }
         await rig.host.change { $0.iso = .fixed(800) }
         try? await Task.sleep(for: .milliseconds(100))
         #expect(rig.host.message == nil, "not at every change")
         await rig.host.change { $0.lutID = "gone" }
         await Self.until("gone") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
-        #expect(rig.host.lutTitle == "LUT eliminato" && rig.host.lutWarning != nil)
+        #expect(rig.host.lutInUse == "LUT eliminato" && rig.host.lutWarning != nil)
         await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
-        #expect(rig.host.lutWarning == nil && rig.host.lutTitle == "LUT · Caldo")
+        #expect(rig.host.lutWarning == nil && rig.host.lutInUse == "Caldo")
         // Under the settings nobody reads it: it waits.
         await Self.until("clear") { rig.host.message == nil }
         rig.host.sheet = .settings
@@ -323,11 +325,33 @@ struct CameraLooksTests {
         window.layoutIfNeeded()
         await Self.until("a slider") { Self.slider(in: page.view) != nil }
         let width = try #require(Self.slider(in: page.view)).frame.width
-        #expect(width >= 140, "\(width)")
+        #expect(width >= 120, "\(width)")
         let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true))
         let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
         #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
         window.isHidden = true
+    }
+
+    /// 375 pt: an iPhone SE upright, with the largest text of the camera.
+    @Test("upright on a small phone: the pills and the values of the Kelvin are all inside")
+    func smallPhoneUpright() async throws {
+        let rig = try await Self.opened()
+        await rig.host.choose(lut: BuiltInLUT.blackAndWhite.rawValue)
+        let pills = UIHostingController(
+            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let width = pills.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        #expect(width <= 375 - 24, "\(width)")
+        await rig.host.change { $0.lutID = "gone" }
+        #expect(rig.host.lutWarning != nil)
+        let warned = UIHostingController(
+            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let wider = warned.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        #expect(wider > width && wider <= 375 - 24, "with the triangle: \(wider)")
+        rig.host.control = .whiteBalance
+        let panel = UIHostingController(
+            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: false)
+                .environment(\.dynamicTypeSize, .xLarge))
+        #expect(panel.sizeThatFits(in: CGSize(width: 375, height: 600)).width <= 375)
     }
 
     private static func slider(in view: UIView) -> UISlider? {
@@ -389,12 +413,83 @@ struct CameraLooksTests {
         #expect(rig.camera.preview.split == .off, "a panel that closes under the finger")
     }
 
+    @Test("a Kelvin with one tap: fixed at once, split for a moment, whole again; another tap starts the moment again")
+    func quickKelvin() async throws {
+        let rig = try await Self.opened(compareSeconds: 0.6)
+        #expect(rig.host.quickKelvins == [3200, 4000, 4500, 5600, 6500])
+        rig.host.panel = .pro
+        rig.host.control = .whiteBalance
+        rig.host.use(kelvin: 3200)
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200)))
+        #expect(rig.controller.comparison?.left == "Prima · 5000 K" && rig.controller.comparison?.right == "Adesso · 3200 K")
+        #expect(rig.camera.preview.split == .frozen)
+        try await Task.sleep(for: .milliseconds(400))
+        rig.host.use(kelvin: 5600)
+        await rig.host.slid()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(rig.controller.comparison?.left == "Prima · 5000 K", "the first one, and still split")
+        #expect(rig.controller.comparison?.right == "Adesso · 5600 K")
+        await Self.until("whole by itself") { rig.camera.preview.split == .off }
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 5600)))
+    }
+
+    @Test("the tint is kept; a finger on the slider ends the moment, and leaving it makes the picture whole")
+    func quickKelvinThenSlider() async throws {
+        let rig = try await Self.opened(compareSeconds: 0.3)
+        await rig.host.change { $0.whiteBalance = .fixed(WhiteBalance(kelvin: 6000, tint: 12)) }
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 4000)
+        rig.host.touch(.whiteBalance)
+        await rig.host.touching?.value
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(rig.camera.preview.split == .frozen, "the finger is still there")
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 4000, tint: 12)))
+        rig.host.letGo()
+        await rig.host.touching?.value
+        #expect(rig.camera.preview.split == .off)
+        rig.host.use(kelvin: 3200)
+        await rig.host.touching?.value
+        rig.host.panel = nil
+        #expect(rig.camera.preview.split == .off, "closed at once with the panel")
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200, tint: 12)))
+    }
+
+    @Test("«Registra» right after a Kelvin with one tap: the picture is whole at once")
+    func quickKelvinThenRecord() async throws {
+        let rig = try await Self.opened(compareSeconds: 60)
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 3200)
+        await rig.host.slid()
+        #expect(rig.camera.preview.split == .frozen)
+        await rig.host.record()
+        #expect(rig.host.isRecording)
+        #expect(rig.camera.preview.split == .off && rig.controller.comparison == nil)
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200)))
+        await rig.host.toggleRecording()
+    }
+
+    @Test("a Kelvin with one tap while recording: whole picture, same recording")
+    func quickKelvinWhileRecording() async throws {
+        let rig = try await Self.opened()
+        await rig.host.record()
+        rig.host.panel = .pro
+        rig.host.use(kelvin: 4500)
+        await rig.host.slid()
+        #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 4500)))
+        #expect(rig.camera.preview.split == .off && rig.controller.comparison == nil)
+        #expect(rig.host.isRecording)
+        await rig.host.toggleRecording()
+    }
+
     @Test("«Auto» and fixed, from the value of now; while recording too")
     func fixing() async throws {
         let rig = try await Self.opened()
-        #expect(!rig.host.isAnythingFixed)
+        #expect(!rig.host.isAnythingFixed && rig.host.fixedText == "Tutto automatico")
         await rig.host.setFixed(.shutter, true)
         #expect(rig.settings.shutter == .fixed(0.01) && rig.host.isAnythingFixed)
+        #expect(rig.host.fixedText == "Tempo 1/100")
         await rig.host.record()
         await rig.host.setFixed(.whiteBalance, true)
         #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 5000)))
@@ -478,7 +573,7 @@ struct CameraLooksTests {
         draft.name = "Sala"
         await rig.host.saveCreated()
         #expect(rig.host.card == nil && rig.controller.comparison == nil)
-        #expect(rig.host.lutTitle == "LUT · Sala" && rig.host.message?.title == "LUT «Sala» in uso")
+        #expect(rig.host.lutInUse == "Sala" && rig.host.message?.title == "LUT «Sala» in uso")
     }
 
     @Test("«Azzera» takes the sliders back; away and back, the card and its picture are there; recording, none")
@@ -509,7 +604,7 @@ struct CameraLooksTests {
     @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")
     func presets() async throws {
         let rig = try await Self.opened()
-        #expect(rig.host.presetTitle == "Preset")
+        #expect(rig.host.presetTitle == "Preset" && rig.host.presetSpoken == "Nessuno")
         rig.host.askNewPreset()
         guard case .newPreset = rig.host.card else { throw TestFailure() }
         #expect(await rig.host.createPreset(named: "  ") == "Scrivi un nome.")
@@ -518,6 +613,7 @@ struct CameraLooksTests {
         #expect(rig.host.message?.title == "Preset «Interno» salvato")
         #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
         await rig.host.change { $0.iso = .fixed(1600) }
+        #expect(rig.host.presetSpoken == "Interno, modificato")
         #expect(rig.host.presetTitle == "Interno *" && rig.host.presetState.hasPrefix("Modificato"))
         await rig.host.revertPreset()
         #expect(rig.settings.iso == .auto && rig.host.presetTitle == "Interno")

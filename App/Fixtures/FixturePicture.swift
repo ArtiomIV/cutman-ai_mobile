@@ -151,7 +151,9 @@
             let isTurned = rotation % 180 == 90
             let scene = draw(width: isTurned ? h : w, height: isTurned ? w : h)
             var made: CVPixelBuffer?
-            CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &made)
+            CVPixelBufferCreate(
+                nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &made)
             guard let made, CVPixelBufferLockBaseAddress(made, []) == kCVReturnSuccess else { return nil }
             defer { CVPixelBufferUnlockBaseAddress(made, []) }
             guard let luma = CVPixelBufferGetBaseAddressOfPlane(made, 0)?.assumingMemoryBound(to: UInt8.self),

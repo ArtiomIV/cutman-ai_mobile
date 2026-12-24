@@ -64,11 +64,9 @@ extension CameraHost {
     // MARK: - In use
 
     /// `LUT · Caldo`; alone when there is none.
-    var lutTitle: String {
-        guard let controller, let id = controller.book.current.lutID else { return "LUT" }
-        let name = controller.lutName(id)
-        // «LUT eliminato» says it alone.
-        return controller.luts.contains { $0.id == id } ? "LUT · \(name)" : name
+    var lutInUse: String? {
+        guard let controller, let id = controller.book.current.lutID else { return nil }
+        return controller.lutName(id)
     }
 
     /// The LUT chosen does not work, and the video goes without; `nil` = fine.

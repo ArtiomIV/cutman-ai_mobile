@@ -183,7 +183,7 @@ struct CameraCardView: View {
     let host: CameraHost
     let card: CameraHost.Card
     let layout: CameraLayout
-    @Binding var slot: CGRect?
+    @Binding var slot: PicturePlace
 
     var body: some View {
         switch card {
@@ -242,13 +242,13 @@ private struct ImportCard: View {
     let host: CameraHost
     @Bindable var draft: LUTImport
     let layout: CameraLayout
-    @Binding var slot: CGRect?
+    @Binding var slot: PicturePlace
 
     var body: some View {
         CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
             VStack(alignment: .leading, spacing: 14) {
                 CardTitle(text: "Importa LUT")
-                PictureSlot(slot: $slot).frame(height: layout.isLandscape ? 116 : 150)
+                PictureSlot(place: $slot, state: host.controller?.state).frame(height: layout.isLandscape ? 116 : 150)
                 VStack(alignment: .leading, spacing: 6) {
                     NameField(name: $draft.name, problem: draft.problem)
                     CardButtons(action: "Importa e usa", isBusy: draft.isSaving) {
@@ -262,16 +262,58 @@ private struct ImportCard: View {
     }
 }
 
-/// An empty place: the live picture is moved here (`CameraScreen`).
+/// The place of the live picture, which is moved here over the card
+/// (`CameraScreen`). Until it comes, or if it never does, this says so: never
+/// a black box.
+///
+/// While a card turns there are two of them: see `PicturePlace`.
 struct PictureSlot: View {
-    @Binding var slot: CGRect?
+    @Binding var place: PicturePlace
+    let state: RecordingState?
+    @State private var id = UUID()
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12)
             .fill(Color.black)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { slot = $0 }
-            .onDisappear { slot = nil }
+            .overlay {
+                if case .unavailable = state {
+                    Text("La fotocamera non si è accesa. Tocca «Annulla», poi «Riprova».")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.text)
+                        .multilineTextAlignment(.center)
+                        .padding(12)
+                } else {
+                    CameraOpening()
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { place.rects[id] = $0 }
+            .onAppear { place.owner = id }
+            .accessibilityElement()
+            .accessibilityIdentifier("camera.slot")
     }
 
     nonisolated static let space = "camera"
+}
+
+/// Where the card on screen wants the picture: the place of the last slot that
+/// appeared. The one it takes the place of (a turn, a change of tab) goes on
+/// speaking after it: it says a new place while it leaves, and that it is gone
+/// last of all. Listened to, it left the picture behind the card, black.
+///
+/// Nothing is forgotten when a slot goes: back from another screen it does not
+/// say its place again.
+struct PicturePlace: Equatable {
+    var owner: UUID?
+    var rects: [UUID: CGRect] = [:]
+
+    var rect: CGRect? {
+        guard let owner, let rect = rects[owner], !rect.isEmpty else { return nil }
+        return rect
+    }
+}
+
+struct CameraOpening: View {
+    var body: some View {
+        ProgressView("Accendo la fotocamera…").tint(Palette.yellow).foregroundStyle(Palette.muted)
+    }
 }

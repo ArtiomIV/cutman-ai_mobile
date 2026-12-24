@@ -5,6 +5,8 @@ import Foundation
 /// Read from `GET /me` (PROTOCOL.md § 7), which is also what makes the phone
 /// appear on the regia as «chiede di partecipare».
 public enum ConnectionStatus: Sendable, Hashable {
+    /// «Usa la regia» is off: nobody is asked.
+    case off
     /// No pairing on this phone.
     case notPaired
     /// Paired; the first `/me` has not answered yet.
@@ -60,6 +62,7 @@ public enum ConnectionStatus: Sendable, Hashable {
     /// The pill's text on «Connessione».
     public var pillText: String {
         switch self {
+        case .off: "Regia non in uso"
         case .notPaired: "Nessuna regia"
         case .checking: "Controllo la regia…"
         case .connected: "Collegato · Wi-Fi"
@@ -83,7 +86,7 @@ public enum ConnectionStatus: Sendable, Hashable {
     public var role: ColorRole {
         switch self {
         case .connected: .delivered
-        case .notPaired, .checking, .noEvening: .neutral
+        case .off, .notPaired, .checking, .noEvening: .neutral
         case .notInEvening, .unreachable, .regiaProblem, .pairingLost, .identityChanged: .stopped
         }
     }
@@ -91,7 +94,7 @@ public enum ConnectionStatus: Sendable, Hashable {
     /// What it means and what to do, for every state but «connected».
     public var explanation: String? {
         switch self {
-        case .notPaired, .connected, .checking: nil
+        case .off, .notPaired, .connected, .checking: nil
         case .notInEvening:
             "Non sei nella serata: in regia devono premere «Aggiungi» su questo telefono. I video restano in coda e partono da soli."
         case .noEvening:

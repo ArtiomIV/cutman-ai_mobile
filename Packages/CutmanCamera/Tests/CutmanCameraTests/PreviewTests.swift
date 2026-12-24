@@ -386,6 +386,25 @@ struct ComparisonTests {
         #expect(driver.previews.last?.split == .lut && camera.comparison?.kind == .lut && camera.compareOffText == nil)
     }
 
+    /// The clean screen: the file never knows, what was on comes back.
+    @Test func onlyThePicture() async throws {
+        let camera = try await opened()
+        await camera.change { $0.lutID = BuiltInLUT.warm.rawValue }
+        camera.compareLUT(true)
+        camera.setAids { $0.zebra = true }
+        await camera.record(rotation: 90)
+        let calls = driver.calls
+        camera.showOnlyPicture(true)
+        #expect(driver.previews.last?.split == .off && driver.previews.last?.zebra == false && camera.comparison == nil)
+        camera.setPreviewRotation(180)
+        #expect(driver.previews.last?.rotation == 180, "it still turns")
+        #expect(camera.aids.zebra && camera.isComparingLUT)
+        camera.showOnlyPicture(false)
+        #expect(driver.previews.last?.split == .lut && driver.previews.last?.zebra == true)
+        #expect(driver.calls == calls && camera.state == .recording)
+        await camera.stop()
+    }
+
     @Test func closingPutsEverythingAway() async throws {
         let camera = try await opened()
         camera.preview(BuiltInLUT.cold.table)

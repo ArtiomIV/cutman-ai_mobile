@@ -10,7 +10,7 @@ struct CameraScreen: View {
     let model: AppModel
 
     /// Where a card wants the live picture (`PictureSlot`).
-    @State private var slot: CGRect?
+    @State private var slot = PicturePlace()
 
     private var isLandscape: Bool { host.place.orientation.isLandscape }
 
@@ -32,8 +32,8 @@ struct CameraScreen: View {
         .ignoresSafeArea()
         .fileImporter(isPresented: $host.isPickingLUT, allowedContentTypes: UTType.cubeFiles) { host.picked($0) }
         .background(ScreenReader { host.screen($0) })
-        .toolbar(isLandscape || host.isRecording || isCovered ? .hidden : .visible, for: .tabBar)
-        .persistentSystemOverlays(host.isRecording ? .hidden : .automatic)
+        .toolbar(isLandscape || host.isRecording || isCovered || host.isClean ? .hidden : .visible, for: .tabBar)
+        .persistentSystemOverlays(host.isRecording || host.isClean ? .hidden : .automatic)
         .sheet(item: $host.sheet) { sheet in
             Group {
                 switch sheet {
@@ -55,26 +55,19 @@ struct CameraScreen: View {
     private func camera(_ layout: CameraLayout) -> some View {
         if let controller = host.controller, !controller.isUnavailable {
             // One picture, live: a card that shows it takes it (over the card).
-            let place = host.card == nil ? nil : slot
-            CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), room: place?.size)
-                .frame(width: (place ?? layout.video).width, height: (place ?? layout.video).height)
+            let place = host.card?.showsPicture == true ? slot.rect : nil
+            let video = host.isClean ? layout.cleanVideo : layout.video
+            CameraPicture(host: host, controller: controller, size: video.size.filling(place?.size), room: place?.size)
+                .frame(width: (place ?? video).width, height: (place ?? video).height)
                 .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
-                .position(x: (place ?? layout.video).midX, y: (place ?? layout.video).midY)
+                .position(x: (place ?? video).midX, y: (place ?? video).midY)
                 .zIndex(place == nil ? 0 : 2)
                 .allowsHitTesting(place == nil)
-            Group {
-                CameraTopBar(host: host, controller: controller, layout: layout)
-                    .place(layout.topBar)
-                CameraOverlay(host: host, controller: controller, layout: layout)
-                    .place(layout.overlay)
-                CameraControls(host: host, controller: controller, model: model, layout: layout)
-                    .place(layout.controls)
-                if layout.isLandscape {
-                    BackButton(model: model, layout: layout).disabled(host.isRecording)
-                }
+            if host.isClean {
+                CleanScreen(host: host, isRecording: controller.state == .recording, picture: video)
+            } else {
+                controls(controller, layout)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .accessibilityHidden(isCovered)
         } else {
             Group {
                 CameraStartPanel(host: host)
@@ -89,6 +82,22 @@ struct CameraScreen: View {
         if let cut = host.cut {
             CameraCutCard(host: host, cut: cut, layout: layout).zIndex(3)
         }
+    }
+
+    private func controls(_ controller: CameraController, _ layout: CameraLayout) -> some View {
+        Group {
+            CameraTopBar(host: host, controller: controller, layout: layout)
+                .place(layout.topBar)
+            CameraOverlay(host: host, controller: controller, layout: layout)
+                .place(layout.overlay)
+            CameraControls(host: host, controller: controller, model: model, layout: layout)
+                .place(layout.controls)
+            if layout.isLandscape {
+                BackButton(model: model, layout: layout).disabled(host.isRecording)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityHidden(isCovered)
     }
 }
 
@@ -115,15 +124,23 @@ private struct CameraPicture: View {
                 CameraPreview(engine: engine, rotation: host.rotation)
             }
             #if DEBUG
-                if let camera = host.driver as? FixtureCamera { FixturePicture(camera: camera) }
+                if let camera = host.driver as? FixtureCamera {
+                    if let layer = camera.layer {
+                        CameraPreview(engine: layer, rotation: host.rotation)
+                    } else {
+                        FixturePicture(camera: camera)
+                    }
+                }
             #endif
             if controller.state == .off {
-                ProgressView("Accendo la fotocamera…").tint(Palette.yellow).foregroundStyle(Palette.muted)
+                // On a card, not over the last picture of before.
+                if room != nil { Color.black }
+                CameraOpening()
             }
             PreviewTouches(
                 tapped: { focus($0, locked: false) }, held: { focus($0, locked: true) },
                 pinchBegan: { pinchStart = controller.zoom }, pinched: { host.zoom(to: pinchStart * $0) })
-            if let mark = host.focusMark, room == nil { focusSquare(mark) }
+            if let mark = host.focusMark, room == nil, !host.isClean { focusSquare(mark) }
             if let comparison = controller.comparison { split(comparison) }
         }
         .frame(width: size.width, height: size.height)
@@ -216,7 +233,7 @@ private struct CameraOverlay: View {
                         .padding(.top, 8)
                 }
                 if let notice = host.notice, host.cut == nil {
-                    CameraNoticeView(notice: notice, connect: { host.model.selectedTab = .connection }) {
+                    CameraNoticeView(notice: notice) {
                         Task { await host.undoPreset() }
                     }
                         .frame(maxWidth: 520)
@@ -314,26 +331,49 @@ extension CGSize {
     }
 }
 
-/// What is chosen, and the way to change it (O1, O6): yellow when it is not
-/// how the phone would do.
+/// The ways to the panels (O1, O6): yellow when it is not how the phone would
+/// do. Which one is in use is in the panel, never here: it took the room of
+/// the lenses. VoiceOver hears it.
 struct CameraPills: View {
     let host: CameraHost
     let controller: CameraController
 
     var body: some View {
         HStack(spacing: 8) {
-            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut", warning: host.lutWarning)
-            pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
-                .fixedSize()
-            pill(host.presetTitle, .presets, isOn: controller.book.active != nil, id: "camera.pill.preset")
+            pill(
+                "LUT", .lut, isOn: controller.book.current.lutID != nil, value: host.lutInUse ?? "Nessuno",
+                id: "camera.pill.lut", warning: host.lutWarning)
+            pill("PRO", .pro, isOn: host.isAnythingFixed, value: host.fixedText, id: "camera.pill.pro")
+            pill(
+                "Preset", .presets, isOn: controller.book.active != nil, value: host.presetSpoken,
+                id: "camera.pill.preset")
             pill("Aiuti", .aids, isOn: controller.aids != CameraAids(), id: "camera.pill.aids", icon: "eye")
-                .fixedSize()
+            clean
         }
+        .fixedSize()
+    }
+
+    private var clean: some View {
+        Button {
+            host.hideControls()
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.7), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(controller.state == .off)
+        .accessibilityLabel("Solo l'immagine")
+        .accessibilityHint("Nasconde tutti i comandi")
+        .accessibilityIdentifier("camera.clean")
     }
 
     private func pill(
-        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String, icon: String? = nil,
-        warning: String? = nil
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, value: String = "", id: String,
+        icon: String? = nil, warning: String? = nil
     ) -> some View {
         let isOpen = host.panel == panel
         return Button {
@@ -351,10 +391,13 @@ struct CameraPills: View {
                 .background(Color.black.opacity(0.7), in: Capsule())
                 .overlay(Capsule().strokeBorder(isOpen ? Palette.yellow : .clear))
                 .contentShape(Capsule())
+                // Said by the button: a word of its own would lie over it.
+                .accessibilityHidden(true)
         }
         .buttonStyle(.plain)
         .disabled(controller.state == .off)
-        .accessibilityLabel(warning.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(title)
+        .accessibilityValue(warning.map { "\(value), \($0)" } ?? value)
         .accessibilityHint(isOpen ? "Chiude i comandi" : "Apre i comandi")
         .accessibilityIdentifier(id)
     }
@@ -396,7 +439,6 @@ private struct LensRow: View {
 
 struct CameraNoticeView: View {
     let notice: CameraNotice
-    var connect: () -> Void = {}
     let undo: () -> Void
 
     private var color: Color {
@@ -427,11 +469,10 @@ struct CameraNoticeView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("camera.notice")
-            if notice.connects { button("Collega", connect) }
             if notice.action == .undo { button("Annulla", undo).accessibilityIdentifier("camera.undo") }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, notice.connects || notice.action != nil ? 6 : 10)
+        .padding(.vertical, notice.action != nil ? 6 : 10)
         .background(Palette.card.opacity(0.95), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color))
     }

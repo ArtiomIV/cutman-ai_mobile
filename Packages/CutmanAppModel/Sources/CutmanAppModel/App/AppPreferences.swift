@@ -66,6 +66,12 @@ public struct AppPreferences: Sendable {
         nonmutating set { write(newValue, "autoSend") }
     }
 
+    /// «Usa la regia»; `nil`: never chosen.
+    public var usesRegia: Bool? {
+        get { read("usesRegia", as: Bool.self) }
+        nonmutating set { write(newValue, "usesRegia") }
+    }
+
     /// What the older version kept: a date with no evening. Never on again.
     var oldAutoSendSince: Date? {
         get { read("autoSendSince", as: Date.self) }

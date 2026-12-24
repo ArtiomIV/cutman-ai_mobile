@@ -22,7 +22,7 @@ public struct Comparison: Sendable, Equatable {
 extension CameraController {
     /// What the halves of the picture are; `nil` = it is whole.
     public var comparison: Comparison? {
-        guard !isSplitOffForRate else { return nil }
+        guard !isSplitOffForRate, !isOnlyPicture else { return nil }
         if let adjusting {
             let name = adjusting.control == .iso ? "ISO " : ""
             return Comparison(
@@ -114,6 +114,17 @@ extension CameraController {
         adjustRequest += 1
     }
 
+    /// The picture as it is recorded, LUT included: no halves, no zebra, no
+    /// contours. What was on is not forgotten, and comes back with `false`.
+    /// The recording does not know.
+    public func showOnlyPicture(_ on: Bool) {
+        guard on != isOnlyPicture else { return }
+        // The still half would be of another moment.
+        if on { endAdjusting() }
+        isOnlyPicture = on
+        showPreview()
+    }
+
     /// The screen turned: clockwise degrees at which it shows the frame, as
     /// for `PreviewGeometry`.
     public func setPreviewRotation(_ degrees: Int) {
@@ -135,7 +146,7 @@ extension CameraController {
     func showPreview() {
         var setup = PreviewSetup()
         setup.rotation = previewRotation
-        if isSplitOffForRate {
+        if isSplitOffForRate || isOnlyPicture {
             setup.split = .off
         } else if adjusting != nil {
             setup.split = .frozen
@@ -144,7 +155,7 @@ extension CameraController {
         } else if isComparingLUT {
             setup.split = .lut
         }
-        if !areAidsOffForRate {
+        if !areAidsOffForRate, !isOnlyPicture {
             setup.peaking = aids.peaking
             setup.zebra = aids.zebra
         }

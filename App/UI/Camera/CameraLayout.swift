@@ -15,6 +15,9 @@ struct CameraLayout: Equatable {
     let isMirrored: Bool
     /// The picture, 16:9 or 9:16, whole.
     let video: CGRect
+    /// The picture alone on the screen: whole, as large as it fits, and where
+    /// it was when it cannot grow.
+    let cleanVideo: CGRect
     /// The record button, with the queue and the settings around it.
     let controls: CGRect
     /// The strip with the back arrow; landscape only.
@@ -45,6 +48,12 @@ struct CameraLayout: Equatable {
             backStrip = .zero
             topBar = CGRect(x: 0, y: top, width: size.width, height: 68)
         }
+        let ratio = isLandscape ? 16.0 / 9 : 9.0 / 16
+        let width = max(0, min(size.width, size.height * ratio))
+        let height = width / ratio
+        cleanVideo =
+            width - video.width < 1
+            ? video : CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
     }
 
     /// Of everything that lies over the picture.

@@ -33,15 +33,24 @@ struct CameraCopyTests {
         }
     }
 
-    private func made(_ gallery: Gallery) throws -> (CameraArchive, UUID) {
+    private func empty(_ gallery: Gallery) throws -> CameraArchive {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("copy-\(UUID().uuidString)")
         var archive = CameraArchive(store: try RecordingStore(root: root))
         archive.addToGallery = { _, _, _, willSave in try await gallery.add(willSave) }
         archive.isInGallery = { gallery.has($0) }
+        return archive
+    }
+
+    private func record(_ archive: CameraArchive) throws -> UUID {
         let item = try archive.store.begin(at: Date(), galleryCopy: true)
         try Data([1]).write(to: archive.store.movieURL(item.id))
         try archive.store.finish(item.id)
-        return (archive, item.id)
+        return item.id
+    }
+
+    private func made(_ gallery: Gallery) throws -> (CameraArchive, UUID) {
+        let archive = try empty(gallery)
+        return (archive, try record(archive))
     }
 
     @Test("asked by three at once: one copy, the same answer")
@@ -56,6 +65,37 @@ struct CameraCopyTests {
         #expect(answers == (true, true))
         #expect(gallery.saved.count == 1 && gallery.tries == 1)
         #expect(archive.store.recording(copiedAs: "G1")?.id == id)
+    }
+
+    /// `CameraArchive` as the queue's camera: the regia is not in use.
+    @Test("nobody will send it: the app's movie goes only once the gallery really has it")
+    @MainActor
+    func leftOut() async throws {
+        let gallery = Gallery()
+        let archive = try empty(gallery)
+        gallery.isAllowed = false
+        let model = Fixture.cameraReady.makeModel(camera: archive)
+        await model.setUsesRegia(false)
+        let id = try record(archive)
+        await model.queueCameraRecordings()
+        #expect(model.isLeftOut(recordingID: "cam1-\(id.uuidString)"))
+        #expect(await archive.saveCopy(id) == false)
+        await model.freeLeftOutRecordings()
+        #expect(archive.store.hasMovie(id), "the only one there is")
+
+        // Written down as copied, but the gallery does not show it.
+        try archive.store.setGallery(id, .saved(localIdentifier: "GONE"))
+        await model.freeLeftOutRecordings()
+        #expect(archive.store.hasMovie(id))
+
+        gallery.isAllowed = true
+        try archive.store.setGallery(id, .failed)
+        await archive.finishCopies()
+        await model.freeLeftOutRecordings()
+        #expect(gallery.saved.count == 1 && !archive.store.hasMovie(id))
+        #expect(archive.store.recording(copiedAs: gallery.saved[0])?.id == id, "picked by hand it is this one")
+        await model.setUsesRegia(true)
+        #expect(await model.queueCameraRecordings() == 0)
     }
 
     @Test("a copy that was there already is not made again, and its link is never lost")

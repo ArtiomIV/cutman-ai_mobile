@@ -193,10 +193,11 @@ struct SwitchRow: View {
 /// The message of the last action, above everything (sheets included).
 struct ToastOverlay: ViewModifier {
     let toast: ToastCenter
+    var isHidden = false
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if let current = toast.current {
+            if let current = toast.current, !isHidden {
                 HStack(alignment: .top, spacing: 10) {
                     if current.kind == .working {
                         ProgressView().tint(current.kind.role.color)
@@ -229,7 +230,7 @@ struct ToastOverlay: ViewModifier {
 }
 
 extension View {
-    func toasts(_ toast: ToastCenter) -> some View {
-        modifier(ToastOverlay(toast: toast))
+    func toasts(_ toast: ToastCenter, isHidden: Bool = false) -> some View {
+        modifier(ToastOverlay(toast: toast, isHidden: isHidden))
     }
 }

@@ -372,6 +372,7 @@ struct UnpairTests {
         await model.start(loop: false)
         #expect(unpairing.calls.map { $0.deviceID } == ["OLD1"])
         #expect(model.pendingUnpairings.isEmpty)
+        #expect(model.usesRegia && h.prefs.usesRegia == true, "it was paired")
     }
 
     @Test("§ 11.6: a QR of the regia this phone left untold: DELETE /me first, at the QR's addresses, then pairing")

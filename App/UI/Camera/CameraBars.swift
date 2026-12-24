@@ -43,7 +43,13 @@ struct CameraTopBar: View {
         .background(Color.black.opacity(0.6), in: Rectangle())
     }
 
+    /// Nothing of it when the regia is not in use.
+    @ViewBuilder
     private var regia: some View {
+        if host.model.usesRegia { regiaState }
+    }
+
+    private var regiaState: some View {
         HStack(spacing: 8) {
             Text(host.label ?? "—")
                 .font(.title3.weight(.heavy))
@@ -178,11 +184,15 @@ struct CameraControls: View {
             ZStack {
                 settings.frame(maxHeight: .infinity, alignment: .top).padding(.top, 18)
                 record
-                transfers.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 18)
+                if model.usesRegia {
+                    transfers.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 18)
+                }
             }
         } else {
             ZStack {
-                transfers.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 20)
+                if model.usesRegia {
+                    transfers.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 20)
+                }
                 record
                 settings.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 20)
             }

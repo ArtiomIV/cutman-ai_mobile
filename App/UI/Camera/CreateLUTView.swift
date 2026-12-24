@@ -8,7 +8,7 @@ struct CreateLUTView: View {
     let controller: CameraController
     @Bindable var draft: LUTDraft
     let layout: CameraLayout
-    @Binding var slot: CGRect?
+    @Binding var slot: PicturePlace
     @State private var field: CGRect?
     /// Of the sliders, with nothing cut.
     @State private var slidersHeight = 0.0
@@ -40,7 +40,7 @@ struct CreateLUTView: View {
         if layout.isLandscape {
             HStack(spacing: 18) {
                 VStack(spacing: 8) {
-                    PictureSlot(slot: $slot)
+                    PictureSlot(place: $slot, state: controller.state)
                         .aspectRatio(16 / 9, contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     foot
@@ -55,7 +55,7 @@ struct CreateLUTView: View {
         } else {
             let free = size.height - insets.top - insets.bottom - footHeight - slidersHeight - 44
             VStack(spacing: 12) {
-                PictureSlot(slot: $slot)
+                PictureSlot(place: $slot, state: controller.state)
                     .aspectRatio(9 / 16, contentMode: .fit)
                     .frame(height: min(max(free, 170), 440))
                 sliders(columns: 2)

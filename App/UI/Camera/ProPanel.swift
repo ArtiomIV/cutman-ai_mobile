@@ -1,14 +1,14 @@
 import CutmanCamera
 import SwiftUI
 
-/// ISO, shutter, focus, white (O3, O10). While a finger moves one, the left of
-/// the picture stays as it was.
+/// ISO, shutter, focus, Kelvin (O3, O10). While a finger moves one, the left
+/// of the picture stays as it was.
 struct ProPanel: View {
     let host: CameraHost
     let controller: CameraController
     let isLandscape: Bool
-    /// A small phone lying down: next to the two parts of the white the words
-    /// give way, not the slider.
+    /// A small phone lying down: next to the values of the Kelvin there is no
+    /// room to repeat the number, which is in its button above.
     var isNarrow = false
     @State private var part = ManualSlider.Part.kelvin
 
@@ -20,27 +20,68 @@ struct ProPanel: View {
                 ForEach(ManualControl.allCases, id: \.self, content: tab)
                 CloseButton(identifier: "camera.pro.close") { host.panel = nil }
             }
-            if isLandscape {
+            if control == .whiteBalance {
+                kelvin
+            } else if isLandscape {
                 HStack(spacing: 12) {
                     auto
-                    if control == .whiteBalance { parts }
-                    ManualSlider(host: host, controller: controller, control: control, part: part)
-                    line.frame(maxWidth: isNarrow && control == .whiteBalance ? 84 : 210)
+                    ManualSlider(host: host, controller: controller, control: control)
+                    line.frame(maxWidth: 210)
                 }
             } else {
                 HStack(spacing: 12) {
                     auto
-                    ManualSlider(host: host, controller: controller, control: control, part: part)
+                    ManualSlider(host: host, controller: controller, control: control)
                 }
-                HStack(spacing: 12) {
-                    line
-                    if control == .whiteBalance { parts }
-                }
+                line
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity)
         .background(Palette.background.opacity(0.88), in: Rectangle())
+    }
+
+    /// The values with one tap, then the slider; the tint takes its place. As
+    /// tall as the other controls: nothing moves.
+    @ViewBuilder
+    private var kelvin: some View {
+        let slider = ManualSlider(
+            host: host, controller: controller, control: .whiteBalance, part: part,
+            showsValue: !(isLandscape && isNarrow && part == .kelvin))
+        if isLandscape {
+            HStack(spacing: 8) {
+                auto
+                if !isNarrow || part == .kelvin { quick(isNarrow ? .narrow : .words) }
+                slider
+                tint
+            }
+        } else {
+            HStack(spacing: 8) {
+                auto
+                quick(.equal)
+            }
+            HStack(spacing: 8) {
+                slider
+                tint
+            }
+        }
+    }
+
+    private func quick(_ width: Segments<Double>.Width) -> some View {
+        Segments(
+            choices: host.quickKelvins.map { .init(value: $0, title: "\(Int($0))", spoken: "\(Int($0)) kelvin") },
+            selected: controller.settingsInUse?.whiteBalance.value?.kelvin, width: width
+        ) { host.use(kelvin: $0) }
+    }
+
+    private var tint: some View {
+        let isOn = part == .tint
+        return Button("Tinta") { part = isOn ? .kelvin : .tint }
+            .buttonStyle(PanelPillStyle(isOn: isOn))
+            .fixedSize()
+            .accessibilityValue(isOn ? "Aperta" : "Chiusa")
+            .accessibilityHint("Più verde o più magenta")
+            .accessibilityIdentifier("camera.pro.tint")
     }
 
     private func tab(_ control: ManualControl) -> some View {
@@ -95,19 +136,8 @@ struct ProPanel: View {
             .accessibilityIdentifier("camera.pro.auto")
     }
 
-    private var parts: some View {
-        Segments(
-            choices: [
-                .init(value: ManualSlider.Part.kelvin, title: "K", spoken: "Temperatura"),
-                .init(value: .tint, title: "Tinta", spoken: "Tinta"),
-            ], selected: part
-        ) { part = $0 }
-    }
-
     private var line: some View {
-        let line =
-            control == .whiteBalance && part == .tint
-            ? (text: "Meno = più verde, più = più magenta.", isWarning: false) : host.line(for: control)
+        let line = host.line(for: control)
         return Text(line.text)
             .font(.footnote)
             .foregroundStyle(line.isWarning ? Palette.yellow : Palette.text)
@@ -129,6 +159,8 @@ struct ManualSlider: View {
     let controller: CameraController
     let control: ManualControl
     var part = Part.kelvin
+    /// Its number, at the end.
+    var showsValue = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -137,13 +169,15 @@ struct ManualSlider: View {
             } else {
                 Spacer(minLength: 0)
             }
-            Text(text)
-                .font(.footnote.monospaced().weight(.semibold))
-                .foregroundStyle(controller.isFixed(control) ? Palette.yellow : Palette.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: 58, alignment: .trailing)
-                .accessibilityHidden(true)
+            if showsValue {
+                Text(text)
+                    .font(.footnote.monospaced().weight(.semibold))
+                    .foregroundStyle(controller.isFixed(control) ? Palette.yellow : Palette.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 58, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -209,7 +243,7 @@ struct ManualSlider: View {
     private func one(
         _ value: Double, range: ClosedRange<Double> = 0...1, step: Double = 0.05, moved: @escaping (Double) -> Void
     ) -> some View {
-        let name = control == .whiteBalance && part == .tint ? "Tinta del bianco" : CameraHost.name(control)
+        let name = control == .whiteBalance && part == .tint ? "Tinta" : CameraHost.name(control)
         return ValueSlider(
             name: name, value: value, range: range, step: step,
             text: controller.isFixed(control) ? text : "Automatico, adesso \(text)", touched: { host.touch(control) },

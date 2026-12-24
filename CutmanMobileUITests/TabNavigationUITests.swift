@@ -27,9 +27,9 @@ final class TabNavigationUITests: XCTestCase {
             label: "Impostazioni", screenIdentifier: "screen.settings", screenshotName: "tab-impostazioni"),
     ]
 
-    private func launch(_ fixture: String, landscape: Bool = false) -> XCUIApplication {
+    private func launch(_ fixture: String, landscape: Bool = false, _ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-cutmanFixture", fixture]
+        app.launchArguments = ["-cutmanFixture", fixture] + more
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         app.launch()
         return app
@@ -97,6 +97,34 @@ final class TabNavigationUITests: XCTestCase {
         }
     }
 
+    /// The switch itself, with videos in the queue: off says that they wait,
+    /// and on that they go on. The pairing stays.
+    func testTheRegiaOffAndOnAgain() throws {
+        continueAfterFailure = false
+        let app = launch("pairedQueue")
+        let toggle = app.switches["connection.useRegia"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 60), "«Usa la regia» missing")
+        XCTAssertEqual(toggle.value as? String, "1")
+        keepScreenshot(of: app, named: "regia-accesa")
+
+        // The words of the row are part of the switch: its knob is at the end.
+        let knob = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        knob.tap()
+        let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'in coda aspettano'")).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10), "It does not say that the videos wait")
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(element(app, "Stato: Regia non in uso").waitForExistence(timeout: 10))
+        keepScreenshot(of: app, named: "regia-spenta")
+
+        knob.tap()
+        let goingOn = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'in coda ripartono'")).firstMatch
+        XCTAssertTrue(goingOn.waitForExistence(timeout: 20), "It does not say that the videos go on")
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertFalse(app.staticTexts["Collega questo telefono alla regia"].exists, "The pairing is gone")
+        keepScreenshot(of: app, named: "regia-riaccesa")
+    }
+
     /// N4, first and second phone: the explanation, «Inquadra il QR», the
     /// scanner, «Annulla».
     func testNotPairedConnectionOpensTheScanner() throws {
@@ -109,7 +137,8 @@ final class TabNavigationUITests: XCTestCase {
             return
         }
         XCTAssertTrue(app.tabBars.buttons["Connessione"].isSelected, "Connessione is not the open tab")
-        XCTAssertTrue(element(app, "Stato: Nessuna regia").exists, "Pill «Nessuna regia» missing")
+        XCTAssertTrue(element(app, "Stato: Regia non in uso").exists, "Pill «Regia non in uso» missing")
+        XCTAssertEqual(app.switches["connection.useRegia"].value as? String, "0")
         XCTAssertTrue(app.staticTexts["Collega questo telefono alla regia"].exists)
 
         let scan = app.buttons["Inquadra il QR"]
@@ -249,7 +278,8 @@ final class TabNavigationUITests: XCTestCase {
         let cold = app.buttons["LUT Freddo"]
         XCTAssertTrue(cold.waitForExistence(timeout: 10))
         cold.tap()
-        waitFor("label == 'LUT · Freddo'", pill)
+        waitFor("value == 'Freddo'", pill)
+        XCTAssertEqual(pill.label, "LUT")
         XCTAssertTrue(cold.isSelected)
         app.buttons["camera.lut.compare"].tap()
         let labels = element(app, "camera.comparison")
@@ -261,9 +291,9 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("label == 'Ferma'", record)
         // While recording the look still changes; nothing new is made.
         app.buttons["LUT Caldo"].tap()
-        waitFor("label == 'LUT · Caldo'", pill)
+        waitFor("value == 'Caldo'", pill)
         app.buttons["Nessun LUT"].firstMatch.tap()
-        waitFor("label == 'LUT'", pill)
+        waitFor("value == 'Nessuno'", pill)
         app.buttons["LUT Caldo"].tap()
         keepScreenshot(of: app, named: "lut-registra")
         record.tap()
@@ -298,7 +328,7 @@ final class TabNavigationUITests: XCTestCase {
             name.tap()
             name.typeText(" 2\n")
             app.buttons["card.done"].tap()
-            waitFor("label == 'LUT · Caldo 2'", app.buttons["camera.pill.lut"])
+            waitFor("value == 'Caldo 2'", app.buttons["camera.pill.lut"])
             XCTAssertTrue(element(app, "camera.notice").label.contains("in uso"))
         }
     }
@@ -354,6 +384,80 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("value == 'Auto'", iso)
     }
 
+    /// The usual values with one tap, all the ways of the screen: everything
+    /// inside it, «Registra» free.
+    func testKelvinWithOneTap() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraPRO", landscape: landscape)
+            let kelvin = app.buttons["camera.pro.whiteBalance"]
+            XCTAssertTrue(kelvin.waitForExistence(timeout: 60))
+            XCTAssertEqual(kelvin.label, "Kelvin")
+            let screen = app.frame
+            for value in ["3200", "4000", "4500", "5600", "6500"] {
+                let button = app.buttons["\(value) kelvin"]
+                XCTAssertTrue(button.isHittable, value)
+                XCTAssertTrue(screen.contains(button.frame), value)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, value)
+                XCTAssertFalse(button.isSelected, value)
+            }
+            app.buttons["3200 kelvin"].tap()
+            waitFor("value == '3200 K'", kelvin)
+            XCTAssertTrue(app.buttons["3200 kelvin"].isSelected)
+            let record = app.buttons["camera.record"]
+            XCTAssertTrue(record.isHittable)
+            record.tap()
+            waitFor("label == 'Ferma'", record)
+            app.buttons["5600 kelvin"].tap()
+            waitFor("value == '5600 K'", kelvin)
+            app.buttons["camera.pro.tint"].tap()
+            waitFor("label == 'Tinta'", element(app, "camera.slider.whiteBalance"))
+            app.buttons["camera.pro.auto"].tap()
+            waitFor("value == 'Auto'", kelvin)
+            record.tap()
+            waitFor("label == 'Registra'", record)
+        }
+    }
+
+    /// Everything away but the picture and «REC», and back with a tap: the
+    /// comparison too. The recording goes on.
+    func testOnlyThePicture() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraReady", landscape: landscape)
+            let clean = app.buttons["camera.clean"]
+            XCTAssertTrue(clean.waitForExistence(timeout: 60))
+            waitFor("isEnabled == true", clean, 20)
+            if !landscape {
+                app.buttons["camera.pill.lut"].tap()
+                app.buttons["LUT Freddo"].tap()
+                app.buttons["camera.lut.compare"].tap()
+                XCTAssertTrue(element(app, "camera.comparison").waitForExistence(timeout: 5))
+            }
+            let record = app.buttons["camera.record"]
+            record.tap()
+            waitFor("label == 'Ferma'", record)
+            clean.tap()
+            let back = app.buttons["camera.showControls"]
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            XCTAssertEqual(back.label, "Mostra i comandi")
+            XCTAssertEqual(back.value as? String, "Sta registrando")
+            waitFor("exists == false", record)
+            XCTAssertFalse(app.tabBars.firstMatch.isHittable)
+            for gone in ["camera.pill.lut", "camera.clean", "camera.settings", "camera.back", "camera.format"] {
+                XCTAssertFalse(app.buttons[gone].exists, gone)
+            }
+            XCTAssertFalse(element(app, "camera.comparison").exists)
+            XCTAssertFalse(element(app, "camera.timer").exists)
+            back.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap()
+            XCTAssertTrue(record.waitForExistence(timeout: 5))
+            XCTAssertEqual(record.label, "Ferma", "still recording")
+            if !landscape { XCTAssertTrue(element(app, "camera.comparison").exists) }
+            record.tap()
+            waitFor("label == 'Registra'", record)
+        }
+    }
+
     /// O7, O8, O18a: a new preset, a change, the way back.
     func testNewPresetChangeAndBack() throws {
         continueAfterFailure = false
@@ -366,10 +470,11 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(app.textFields["card.name"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["card.name"].value as? String, "Preset 1")
         app.buttons["card.done"].tap()
-        waitFor("label == 'Preset 1'", pill)
+        waitFor("value == 'Preset 1'", pill)
+        XCTAssertEqual(pill.label, "Preset")
         app.buttons["camera.pill.pro"].tap()
         app.buttons["camera.pro.auto"].tap()
-        waitFor("label == 'Preset 1 *'", pill)
+        waitFor("value == 'Preset 1, modificato'", pill)
         pill.tap()
         XCTAssertEqual(app.staticTexts["camera.preset.state"].label, "Modificato: il preset resta com'era")
         keepScreenshot(of: app, named: "preset-modificato")
@@ -385,6 +490,31 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("label == 'Preset 1'", app.staticTexts["preset.now"])
         waitFor("isEnabled == false", back)
         keepScreenshot(of: app, named: "preset-tornato")
+    }
+
+    /// Without the regia the gallery is the only place of the videos: on,
+    /// not a choice, and it says why.
+    func testWithoutTheRegiaTheGalleryIsNotAChoice() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraNoPhotos", landscape: landscape, ["-cutmanRegiaOff", "YES"])
+            let gallery = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Copia in galleria'")).firstMatch
+            XCTAssertTrue(gallery.waitForExistence(timeout: 60))
+            let permission = app.buttons["Apri Impostazioni"]
+            // By the words: a swipe that begins on a slider is the slider's.
+            for _ in 0..<8 where !permission.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.85))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.3)))
+            }
+            XCTAssertTrue(permission.isHittable, "the way to give the permission")
+            XCTAssertEqual(gallery.value as? String, "1")
+            XCTAssertFalse(gallery.isEnabled)
+            XCTAssertTrue(gallery.label.contains("la regia non è in uso"), gallery.label)
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = landscape ? "galleria-senza-regia-land" : "galleria-senza-regia"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
     }
 
     /// O18b, from the page: «Annulla» brings the unsaved values back.
@@ -423,8 +553,123 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(name.isHittable)
         name.typeText("\n")
         app.buttons["card.done"].tap()
-        waitFor("label == 'LUT · Il mio 2 sala'", app.buttons["camera.pill.lut"])
+        waitFor("value == 'Il mio 2 sala'", app.buttons["camera.pill.lut"])
         keepScreenshot(of: app, named: "crea-in-uso")
+    }
+
+    /// The comparison shows the live picture, never a black box, from every
+    /// way in: the tab «Impostazioni» (the camera is closed: it opens under the
+    /// card, and the phone may have been turned meanwhile), the gear over the
+    /// camera, and after a turn with the card open.
+    func testTheComparisonIsNeverBlack() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady", ["-cutmanLayer", "YES", "-cutmanCameraDelay", "1.5"])
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 60))
+        waitFor("isEnabled == true", app.buttons["camera.record"], 20)
+
+        app.tabBars.buttons["Impostazioni"].tap()
+        openLUTsAndCreate(app)
+        assertPicture(in: app, named: "crea-da-impostazioni")
+        turn(app, .landscapeLeft)
+        assertPicture(in: app, named: "crea-girato-land")
+        turn(app, .portrait)
+        assertPicture(in: app, named: "crea-raddrizzato")
+        app.buttons["card.cancel"].tap()
+
+        // Turned while the camera was closed.
+        app.tabBars.buttons["Impostazioni"].tap()
+        turn(app, .landscapeLeft)
+        openLUTsAndCreate(app)
+        assertPicture(in: app, named: "crea-da-impostazioni-land")
+        app.buttons["card.cancel"].tap()
+        turn(app, .portrait)
+
+        let gear = app.buttons["camera.settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        waitFor("isEnabled == true", app.buttons["camera.record"], 20)
+        gear.tap()
+        openLUTsAndCreate(app, fromTab: false)
+        assertPicture(in: app, named: "crea-da-ingranaggio")
+    }
+
+    /// The card left the screen and came back: SwiftUI tells it by «disappear»,
+    /// and says the place of the picture only once.
+    func testTheComparisonComesBackAfterAnotherScreen() throws {
+        continueAfterFailure = false
+        let app = launch("cameraCreate", ["-cutmanLayer", "YES", "-cutmanCover", "YES"])
+        XCTAssertTrue(element(app, "camera.slot").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Tocca per uscire"].waitForExistence(timeout: 20))
+        waitFor("exists == false", app.buttons["Tocca per uscire"], 20)
+        assertPicture(in: app, named: "crea-dopo-un-altro-schermo")
+    }
+
+    /// The same for «Importa LUT».
+    func testTheImportShowsThePicture() throws {
+        continueAfterFailure = false
+        let app = launch("cameraImport", ["-cutmanLayer", "YES", "-cutmanCameraDelay", "1.5"])
+        assertPicture(in: app, named: "importa")
+        turn(app, .landscapeLeft)
+        assertPicture(in: app, named: "importa-land")
+        turn(app, .portrait)
+        assertPicture(in: app, named: "importa-raddrizzato")
+    }
+
+    private func openLUTsAndCreate(_ app: XCUIApplication, fromTab: Bool = true) {
+        let row = app.buttons["settings.camera"]
+        // The tab keeps the page it was on.
+        if fromTab, row.waitForExistence(timeout: 5) {
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            row.tap()
+        }
+        let link = app.buttons["settings.lut"]
+        if link.waitForExistence(timeout: 5) {
+            for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+        }
+        if link.exists { link.tap() }
+        let create = app.buttons["lut.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !create.isHittable { app.swipeUp() }
+        create.tap()
+    }
+
+    private func turn(_ app: XCUIApplication, _ to: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = to
+        let window = app.windows.firstMatch
+        for _ in 0..<50 where (window.frame.width > window.frame.height) != to.isLandscape {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The pixels inside the slot, not what the hierarchy says of it: the ring
+    /// of the false camera has light and dark ones.
+    private func assertPicture(in app: XCUIApplication, named name: String) {
+        let slot = element(app, "camera.slot")
+        XCTAssertTrue(slot.waitForExistence(timeout: 20), name)
+        var bright = 0.0
+        for _ in 0..<20 {
+            bright = brightShare(of: slot, in: app)
+            if bright > 0.15 { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
+        XCTAssertGreaterThan(bright, 0.15, "\(name): the slot is black")
+    }
+
+    /// How much of the middle of `element` is bright.
+    private func brightShare(of element: XCUIElement, in app: XCUIApplication) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let side = 40
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        guard
+            let context = CGContext(
+                data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return Double(pixels.filter { $0 > 120 }.count) / Double(pixels.count)
     }
 
     /// The video goes without the LUT chosen: the pill says it, to VoiceOver too.
@@ -433,7 +678,7 @@ final class TabNavigationUITests: XCTestCase {
         let app = launch("cameraLUTMissing")
         let pill = app.buttons["camera.pill.lut"]
         XCTAssertTrue(pill.waitForExistence(timeout: 60))
-        waitFor("label == 'LUT · palazzetto_vecchio, non si può leggere, si registra senza LUT'", pill, 20)
+        waitFor("value == 'palazzetto_vecchio, non si può leggere, si registra senza LUT'", pill, 20)
         waitFor("label CONTAINS 'non si può leggere'", element(app, "camera.notice"))
     }
 

@@ -40,7 +40,7 @@ struct ConnectionStatusTests {
     }
 
     static let all: [ConnectionStatus] = [
-        .notPaired, .checking, .connected(label: "CAM2", eventName: "Mestre 19/12"),
+        .off, .notPaired, .checking, .connected(label: "CAM2", eventName: "Mestre 19/12"),
         .notInEvening(eventName: "Mestre"), .noEvening, .unreachable, .regiaProblem, .pairingLost, .identityChanged,
     ]
 
@@ -53,6 +53,8 @@ struct ConnectionStatusTests {
             #expect(status.pillText == "Collegato · Wi-Fi")
             #expect(status.shortText == "CAM2 · Mestre 19/12 · collegato")
             #expect(status.label == "CAM2")
+        case .off:
+            #expect(status.pillText == "Regia non in uso" && status.role == .neutral && status.explanation == nil)
         case .notPaired:
             #expect(status.pillText == "Nessuna regia" && status.role == .neutral)
         case .checking, .noEvening:

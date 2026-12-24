@@ -31,7 +31,9 @@ struct RootView: View {
                 .tag(AppTab.settings)
         }
         .tint(Palette.yellow)
-        .toasts(model.toast)
+        // Only the picture: not even the clock.
+        .statusBarHidden(camera.isClean)
+        .toasts(model.toast, isHidden: camera.isClean)
         .fullScreenCover(isPresented: $model.isScannerOpen) {
             ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
                 .toasts(model.toast)
@@ -72,7 +74,7 @@ struct RootView: View {
                 if let last = recovered.last {
                     model.toast.show("Registrazione recuperata dopo un'interruzione: \(last.originalName)", .done)
                 }
-                await camera.finishCopies()
+                await self.camera.finishCopies()
                 return
             }
             await model.start(loop: isLive)

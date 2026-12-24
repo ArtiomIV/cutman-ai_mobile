@@ -1,13 +1,21 @@
 import CutmanCamera
 import Foundation
 
-/// ISO, shutter, focus and white by hand (T16.19): the same choice from the
+/// ISO, shutter, focus and Kelvin by hand (T16.19): the same choice from the
 /// PRO panel and from the settings. The rules are in CutmanCamera.
 extension CameraHost {
     /// The yellow of the pill: something is not left to iOS.
     var isAnythingFixed: Bool {
         guard let controller else { return false }
         return ManualControl.allCases.contains(where: controller.isFixed)
+    }
+
+    /// «ISO 640, Fuoco 45 %»: the pill, to VoiceOver.
+    var fixedText: String {
+        guard let controller else { return "" }
+        let fixed = ManualControl.allCases.filter(controller.isFixed)
+        guard !fixed.isEmpty else { return "Tutto automatico" }
+        return fixed.map { "\(Self.name($0)) \(controller.text($0))" }.joined(separator: ", ")
     }
 
     /// The sliders; with the camera closed, those of the format it will open.
@@ -52,6 +60,7 @@ extension CameraHost {
 
     /// Before the first change: the picture of now is kept, on the left.
     func touch(_ control: ManualControl) {
+        holding?.cancel()
         let previous = touching
         touching = Task {
             await previous?.value
@@ -67,6 +76,30 @@ extension CameraHost {
             await previous?.value
             await last?.value
             controller?.endAdjusting()
+        }
+    }
+
+    // MARK: - Kelvin with one tap
+
+    /// The usual lamps and the day, those this lens can do.
+    var quickKelvins: [Double] {
+        guard let range = limits?.kelvin.range else { return [] }
+        return [3200, 4000, 4500, 5600, 6500].filter(range.contains)
+    }
+
+    /// Fixed at once, with the tint it has. There is no finger to leave: the
+    /// picture stays split for a moment, then it is whole. A tap on another
+    /// value meanwhile starts the moment again and keeps the first «Prima».
+    func use(kelvin: Double) {
+        guard let controller, let limits else { return }
+        let tint = limits.tint.rounded(controller.live.readout?.white.tint ?? 0)
+        touch(.whiteBalance)
+        slide("white") {
+            $0.whiteBalance = .fixed(WhiteBalance(kelvin: kelvin, tint: $0.whiteBalance.value?.tint ?? tint))
+        }
+        holding = Task { [weak self, seconds = parts.compareSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.letGo() }
         }
     }
 
@@ -107,7 +140,7 @@ extension CameraHost {
         case .iso: "ISO"
         case .shutter: "Tempo"
         case .focus: "Fuoco"
-        case .whiteBalance: "Bianco"
+        case .whiteBalance: "Kelvin"
         }
     }
 }

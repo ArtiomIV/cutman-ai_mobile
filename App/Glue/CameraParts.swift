@@ -106,6 +106,8 @@ struct CameraParts {
     var makeLibrary: @Sendable () -> LUTLibrary? = { nil }
     var store: RecordingStore?
     var saveCopy: @Sendable (UUID) async -> Bool
+    /// Makes the copies still missing (`CameraArchive.finishCopies`).
+    var finishCopies: @Sendable () async -> Void = {}
     var permissions: CameraPermissions
     var memory: any KeyValueStore
     var freeSpace: @Sendable () -> Int64?
@@ -115,12 +117,15 @@ struct CameraParts {
     var messageSeconds = 5.0
     /// How long «Annulla» is offered.
     var undoSeconds = 8.0
+    /// How long the picture stays split after a value taken with one tap.
+    var compareSeconds = 2.0
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live
         return CameraParts(
             makeDriver: { try CaptureEngine.make() }, makeLibrary: { LUTLibrary.live() }, store: archive?.store,
-            saveCopy: { id in await archive?.saveCopy(id) ?? false }, permissions: .live, memory: UserDefaultsStore(),
+            saveCopy: { id in await archive?.saveCopy(id) ?? false }, finishCopies: { await archive?.finishCopies() },
+            permissions: .live, memory: UserDefaultsStore(),
             freeSpace: FreeSpace.live, battery: BatteryReading.live)
     }
 }

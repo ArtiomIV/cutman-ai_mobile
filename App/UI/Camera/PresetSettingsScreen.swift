@@ -25,7 +25,7 @@ struct PresetSettingsScreen: View {
                 }
             }
             Text(
-                "Un preset tiene risoluzione, FPS, stabilizzazione, antisfarfallio, ISO, tempo, fuoco, bianco e LUT. "
+                "Un preset tiene risoluzione, FPS, stabilizzazione, antisfarfallio, ISO, tempo, fuoco, Kelvin e LUT. "
                     + "Nel menu ···: rinomina, duplica, elimina."
             )
             .font(.footnote)

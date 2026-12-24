@@ -23,6 +23,8 @@
         case pairedNoEvent
         case pairedUnreachable
         case pairingLost
+        /// Paired, with videos in the queue: the switch «Usa la regia».
+        case pairedQueue
         case longLabel
         case videos
         case videosNotice
@@ -63,6 +65,11 @@
         case cameraImportBad
         case cameraPRO
         case cameraPROFrozen
+        /// 3200 K with one tap: the picture still split.
+        case cameraKelvin
+        /// Only the picture.
+        case cameraClean
+        case cameraCleanRecording
         case settingsLUT
         case settingsLUTDelete
         case cameraPresets
@@ -147,7 +154,7 @@
         // MARK: - Building it
 
         @MainActor
-        func makeModel() -> AppModel {
+        func makeModel(camera: (any CameraRecordings)? = nil) -> AppModel {
             let secrets = InMemorySecretStore()
             let store = TransferStore(modelContainer: try! TransferStore.makeContainer(url: nil))
             let staging = StagingArea(
@@ -173,7 +180,7 @@
                     pin: String(repeating: "A", count: 43))
             }
             let regia = self.regia
-            let dependencies = AppDependencies(
+            var dependencies = AppDependencies(
                 secrets: secrets, store: store, staging: staging, videos: FixtureVideos(), preferences: preferences,
                 makePairingService: { throw PairingFailure.keyUnavailable },
                 makeRuntime: { _ in
@@ -181,6 +188,9 @@
                     return PairedRuntime(
                         regia: FixtureRegia(result: result), engine: FixtureEngine(store: store, staging: staging))
                 })
+            if let camera { dependencies.camera = camera }
+            // `-cutmanRegiaOff YES`: any fixture, with «Usa la regia» off.
+            if UserDefaults.standard.bool(forKey: "cutmanRegiaOff") { preferences.usesRegia = false }
             let model = AppModel(dependencies: dependencies, tab: tab, pairingPhase: pairingPhase, cameraState: cameraState)
             switch self {
             case .scanner: model.openScanner()
@@ -241,7 +251,7 @@
                 _ = try await seeds.sending("IMG_0408.MOV", size: 1_800_000_000, fraction: 0.64)
                 _ = try await seeds.delivered("IMG_0409.MOV", size: 950_000_000)
                 _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
-            case .transfers:
+            case .transfers, .pairedQueue:
                 _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
                 _ = try await seeds.verifying("IMG_0411.MOV", size: 640_000_000)
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)

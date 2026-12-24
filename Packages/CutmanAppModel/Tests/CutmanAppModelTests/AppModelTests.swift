@@ -386,13 +386,13 @@ struct Harness {
 @MainActor
 @Suite("App model", .serialized)
 struct AppModelTests {
-    @Test("never paired: opens on Connessione, «Nessuna regia», nothing runs")
+    @Test("never paired: opens on Connessione, the regia not in use, nothing runs")
     func notPaired() async throws {
         let h = try Harness()
         let model = h.model()
         #expect(model.selectedTab == .connection)
         await model.start(loop: false)
-        #expect(model.connection == .notPaired)
+        #expect(model.connection == .off)
         #expect(await h.engine.calls.isEmpty)
     }
 
@@ -515,6 +515,7 @@ struct AppModelTests {
     @Test("picking: added, already there, unreadable; a refused format stops at once")
     func pick() async throws {
         let h = try Harness()
+        h.prefs.usesRegia = true
         h.videos.add("a", name: "IMG_1.MOV")
         h.videos.add("b", name: "IMG_2.MOV")
         h.videos.add("c", name: "foto.HEIC")
@@ -536,13 +537,14 @@ struct AppModelTests {
     @Test("limited access: a picked video outside the allowed ones says why, and how to fix it")
     func pickOutsideSelection() async throws {
         let h = try Harness(access: .limited)
+        h.prefs.usesRegia = true
         h.videos.add("a", name: "IMG_1.MOV")
         let model = h.model()
         await model.start(loop: false)
         #expect(await model.prepareToPick())
         await model.addPicked(["a", "not-allowed"])
         #expect(model.toast.current?.text
-            == "1 video in coda: partono dopo il collegamento · 1 non è tra i video consentiti all'app: vedi Video")
+            == "1 video in coda: parte dopo il collegamento · 1 non è tra i video consentiti all'app: vedi Video")
         #expect(model.libraryNotice == .outsideSelection)
         #expect(LibraryNotice.outsideSelection.message.contains("Accesso completo"))
         await model.addPicked(["x", "y"])
@@ -562,12 +564,14 @@ struct AppModelTests {
     @Test("Invio automatico: refused with limited access; on with full access, only new recordings, never a removed one")
     func autoSend() async throws {
         let limited = try Harness(access: .limited)
+        limited.prefs.usesRegia = true
         let refused = limited.model()
         await refused.setAutoSend(true)
         #expect(refused.autoSendSince == nil && refused.libraryNotice == .needsFullAccess)
         #expect(refused.toast.current?.kind == .refused)
 
         let h = try Harness(access: .full)
+        h.prefs.usesRegia = true
         let model = h.model()
         await model.start(loop: false)
         await model.setAutoSend(true)
@@ -596,6 +600,7 @@ struct AppModelTests {
     @Test("Riprova without a regia says to pair first")
     func retryUnpaired() async throws {
         let h = try Harness()
+        h.prefs.usesRegia = true
         let item = try await h.seeds.stopped(.regiaUnreachable)
         let model = h.model()
         await model.start(loop: false)

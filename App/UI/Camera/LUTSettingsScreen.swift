@@ -28,7 +28,7 @@ struct LUTSettingsScreen: View {
             Card {
                 SwitchRow(
                     title: "LUT nel video",
-                    detail: "Acceso: il video arriva in regia già con questi colori. Spento: il LUT si vede solo sullo schermo.",
+                    detail: "Acceso: il video ha già questi colori. Spento: il LUT si vede solo sullo schermo.",
                     isOn: Binding(
                         get: { controller.book.current.lutInVideo },
                         set: { on in Task { await host.change { $0.lutInVideo = on } } }))

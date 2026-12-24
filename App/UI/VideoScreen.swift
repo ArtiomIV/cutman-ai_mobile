@@ -27,6 +27,7 @@ struct VideoScreen: View {
                     isOn: Binding(
                         get: { model.autoSendSince != nil },
                         set: { on in Task { await model.setAutoSend(on) } }))
+                    .disabled(!model.usesRegia)
                 Text(AppModel.autoSendKeepOpenHint)
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)
@@ -72,7 +73,7 @@ struct VideoScreen: View {
             } else {
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(model.items) { item in
-                        let badge = TransferPresenter.badge(item)
+                        let badge = TransferPresenter.badge(item, isHeld: !model.usesRegia)
                         Button {
                             model.selectedTab = .transfers
                         } label: {
