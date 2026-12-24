@@ -132,6 +132,9 @@ enum CameraWords {
         return tenths % 10 == 0 ? "\(tenths / 10)x" : "\(tenths / 10),\(tenths % 10)x"
     }
 
+    /// «5600K»: over the picture there is little room.
+    static func tight(_ text: String) -> String { text.replacingOccurrences(of: " K", with: "K") }
+
     static func resolution(_ resolution: VideoResolution) -> String {
         resolution == .uhd4K ? "4K" : "1080p"
     }
@@ -149,34 +152,30 @@ enum CameraWords {
         switch mode {
         case .off: "Per il telefono sul treppiede."
         case .standard: "Toglie il tremolio della mano. Va bene quasi sempre."
-        case .cinematic: "Più morbida quando ti muovi. L'inquadratura si stringe un po'."
-        case .cinematicExtended: "La più morbida. L'inquadratura si stringe di più."
+        case .cinematic: "Più morbida quando ti muovi. Stringe un po'."
+        case .cinematicExtended: "La più morbida. Stringe di più."
         }
     }
 
-    /// `00:01:24`.
-    static func timer(_ seconds: Double) -> String {
-        let whole = max(0, Int(seconds))
-        return String(format: "%02d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
-    }
+    /// Of the recording in progress: the second is counted when it is over.
+    static func timer(_ seconds: Double) -> String { clock(Int(max(0, seconds))) }
 
     /// `01:23`, or `1:02:03`.
-    static func length(_ seconds: Double) -> String {
-        let whole = max(0, Int(seconds.rounded()))
-        return whole < 3600
+    static func length(_ seconds: Double) -> String { clock(Int(max(0, seconds).rounded())) }
+
+    private static func clock(_ whole: Int) -> String {
+        whole < 3600
             ? String(format: "%02d:%02d", whole / 60, whole % 60)
             : String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
     }
 
-    static func regia(_ connection: ConnectionStatus) -> String {
-        switch connection {
-        case .off: "Regia non in uso"
-        case .connected: "Regia collegata"
-        case .checking: "Cerco la regia…"
-        case .noEvening: "Nessuna serata"
-        case .notInEvening: "Non sei nella serata"
-        default: "Regia non collegata"
-        }
+    /// «42 min», «3 h 20»: how long it can still record.
+    static func minutes(_ left: Int) -> String {
+        left < 100 ? "\(left) min" : String(format: "%d h %02d", left / 60, left % 60)
+    }
+
+    static func minutesSpoken(_ left: Int) -> String {
+        left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
     }
 
     // MARK: - After a recording
@@ -274,7 +273,35 @@ enum CameraWords {
             : "La regia li ha già ricevuti, ma in galleria non ci sono: restano solo in regia."
     }
 
+    /// «4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K»: what a preset
+    /// is, with only what is fixed after the ISO.
+    static func values(_ settings: CameraSettings, lutName: (String?) -> String) -> String {
+        var parts = [
+            "\(resolution(settings.resolution)) \(settings.wantedFPS)",
+            settings.lutID == nil ? "Nessun LUT" : lutName(settings.lutID), stabilization(settings.stabilization),
+            settings.iso.value == nil ? "ISO auto" : "ISO \(CameraSettings.text(iso: settings.iso))",
+        ]
+        if settings.shutter.value != nil { parts.append(CameraSettings.text(shutter: settings.shutter)) }
+        if settings.focus.value != nil { parts.append("Fuoco \(CameraSettings.text(focus: settings.focus))") }
+        if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: - Lens and rate
+
+    /// Why some rates are struck out: «Con 5x in 4K non c'è 120.»
+    @MainActor
+    static func missingRates(_ controller: CameraController) -> String? {
+        let resolution = controller.book.current.resolution
+        let here = controller.frameRates
+        let missing = CameraCapabilities.offeredFrameRates.filter { fps in
+            !here.contains(fps) && controller.capabilities.lenses.contains { $0.supports(fps: fps, at: resolution) }
+        }
+        guard let last = missing.last, let lens = controller.capabilities.lens(controller.lensID) else { return nil }
+        let first = missing.dropLast().map(String.init).joined(separator: ", ")
+        let which = first.isEmpty ? "non c'è \(last)" : "non ci sono \(first) e \(last)"
+        return "Con \(self.lens(lens.zoom)) in \(self.resolution(resolution)) \(which)."
+    }
 
     /// «Il 5x arriva a 60 fps. Con 1x torna 120.»
     @MainActor

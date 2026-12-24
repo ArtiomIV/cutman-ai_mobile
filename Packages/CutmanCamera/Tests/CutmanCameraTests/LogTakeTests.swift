@@ -265,7 +265,7 @@ struct LogTakeTests {
             drives: [], mode: .standardAfter)
         let take = Take(
             plan: plan, store: store, drives: drives, settings: CameraSettings(),
-            rates: FormatRates(standard: 30_000_000, resolution: .hd1080, fps: 30), now: Date.init, secondStopped: { _ in })
+            rates: FormatRates(nominal: 30_000_000, resolution: .hd1080, fps: 30), now: Date.init, secondStopped: { _ in })
         let recorder = try TakeRecorder(take) { _ in .init(width: 640, height: 360, fps: 30, rotation: 0, audio: nil) }
         #expect(await recorder.opened())
         let original = try logFrame(log)

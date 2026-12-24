@@ -1,7 +1,7 @@
 import CutmanProtocol
 import Foundation
 
-/// The phone and the regia, as «Connessione» and the pill on «Video» tell it.
+/// The phone and the regia, as «Connessioni» tells it.
 /// Read from `GET /me` (PROTOCOL.md § 7), which is also what makes the phone
 /// appear on the regia as «chiede di partecipare».
 public enum ConnectionStatus: Sendable, Hashable {
@@ -59,27 +59,18 @@ public enum ConnectionStatus: Sendable, Hashable {
         }
     }
 
-    /// The pill's text on «Connessione».
-    public var pillText: String {
+    /// In large, under the drawing of «Connessioni».
+    public var headline: String {
         switch self {
-        case .off: "Regia non in uso"
+        case .off: "Solo camera"
         case .notPaired: "Nessuna regia"
-        case .checking: "Controllo la regia…"
-        case .connected: "Collegato · Wi-Fi"
+        case .checking, .unreachable: "Cerco la regia"
+        case .connected: "Collegata"
         case .notInEvening: "Non sei nella serata"
         case .noEvening: "Nessuna serata aperta"
-        case .unreachable: "Non raggiungibile"
         case .regiaProblem: "La regia ha un problema"
-        case .pairingLost: "Non più collegato"
+        case .pairingLost: "Telefono scollegato dalla regia"
         case .identityChanged: "Risponde un altro computer"
-        }
-    }
-
-    /// The pill on «Video»: `CAM2 · Mestre 19/12 · collegato` when all is well.
-    public var shortText: String {
-        switch self {
-        case .connected(let label, let eventName): "\(label) · \(eventName) · collegato"
-        default: pillText
         }
     }
 
@@ -91,30 +82,30 @@ public enum ConnectionStatus: Sendable, Hashable {
         }
     }
 
-    /// What it means and what to do, for every state but «connected».
-    public var explanation: String? {
+    /// What it means and what to do.
+    public var detail: String {
         switch self {
-        case .off, .notPaired, .connected, .checking: nil
-        case .notInEvening:
-            "Non sei nella serata: in regia devono premere «Aggiungi» su questo telefono. I video restano in coda e partono da soli."
-        case .noEvening:
-            "In regia non c'è una serata aperta. I video restano in coda e partono quando la aprono."
+        case .off: "I video restano nella galleria."
+        case .notPaired:
+            "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi."
+        case .checking: "Intanto puoi registrare."
+        case .connected(let label, let event): "Sei \(label) · \(event)"
+        case .notInEvening(let event):
+            "\(event): in regia devono premere «Aggiungi». I video aspettano in coda."
+        case .noEvening: "I video aspettano in coda e partono quando la aprono."
         case .unreachable:
-            "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa."
-        case .regiaProblem:
-            "La regia ha risposto con un errore. Riprovo da solo tra poco."
-        case .pairingLost:
-            "La regia non riconosce più questo telefono. Inquadra un QR nuovo della regia."
+            "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa."
+        case .regiaProblem: "Ha risposto con un errore. Riprovo da solo."
+        case .pairingLost: "Non lo riconosce più: inquadra un QR nuovo."
         case .identityChanged:
-            "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata (reinstallata, o un altro PC), inquadra il suo QR."
+            "All'indirizzo della regia c'è un altro PC: riprovo da solo. Se la regia è cambiata, inquadra il suo QR."
         }
     }
 
-    /// The paired phone must scan a QR again (the scan is the primary
-    /// action). Another computer at the address is not that: the phone
-    /// tries again by itself, the scan stays a secondary action.
-    public var needsNewQR: Bool {
-        self == .pairingLost
+    /// The scan is what to do now. Another computer at the address is not
+    /// that: the phone tries again by itself.
+    public var needsQR: Bool {
+        self == .notPaired || self == .pairingLost
     }
 
     public var label: String? {

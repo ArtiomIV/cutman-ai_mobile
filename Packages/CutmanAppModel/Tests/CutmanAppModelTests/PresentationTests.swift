@@ -63,17 +63,20 @@ struct TransferPresenterTests {
         let expected = Double(17 * Seeds.partSize) / 1_800_000_000
         #expect(sending.statusText == "In invio · " + ItalianFormat.percent(expected))
         #expect(sending.statusText == "In invio · 63 %")
-        #expect(sending.role == .sending && sending.progressRole == .sending)
-        #expect(sending.progress == expected)
+        #expect(sending.role == .sending && sending.percent == "63 %")
+        #expect(sending.line == "1,8 GB", "the ring and the percentage say the rest")
+        #expect(sending.progress == expected && sending.ring == expected)
 
         let verifying = TransferPresenter.row(try await seeds.verifying())
         #expect(verifying.statusText == "In verifica sulla regia…")
-        #expect(verifying.role == .verifying && verifying.progress == 1 && verifying.actions.isEmpty)
+        #expect(verifying.role == .verifying && verifying.ring == 1 && verifying.actions.isEmpty)
+        #expect(verifying.percent == nil && verifying.line.hasSuffix("In verifica sulla regia…"))
 
         let deliveredItem = try await seeds.delivered()
         let delivered = TransferPresenter.row(deliveredItem)
         #expect(delivered.statusText.hasPrefix("Consegnato alla regia alle "))
-        #expect(delivered.role == .delivered && delivered.progress == nil)
+        #expect(delivered.role == .delivered && delivered.progress == nil && delivered.ring == 1)
+        #expect(delivered.line.contains(" · consegnato alle "))
 
         let already = TransferPresenter.row(try await seeds.delivered(already: true))
         #expect(already.statusText.hasPrefix("Già in regia: consegnato"))
@@ -87,7 +90,7 @@ struct TransferPresenterTests {
     func verifyingPhase() async throws {
         let seeds = try Seeds()
         #expect(TransferPhase(try await seeds.verifying()) == .verifying)
-        #expect(TransferPresenter.badge(try await seeds.verifying()).role == .verifying)
+        #expect(TransferPresenter.row(try await seeds.verifying()).role == .verifying)
     }
 
     @Test("every stop reason: a «Fermo» headline, advice, red, and «Togli»", arguments: StopReason.allCases)
@@ -109,7 +112,7 @@ struct TransferPresenterTests {
         } else {
             #expect(row.role == .stopped && row.highlighted)
             #expect(row.statusText.hasPrefix("Fermo: "))
-            #expect(row.statusText == stop.headline)
+            #expect(row.statusText == stop.headline && row.line.hasSuffix(stop.headline) && row.ring == 0)
         }
         // Waits that clear by themselves say so; the others say what to do.
         if reason.clearsByItself && reason != .eventChanged {
@@ -121,7 +124,7 @@ struct TransferPresenterTests {
             .serverIdentityChanged,
         ]
         #expect(stop.actions.contains(.retry) == !noRetry.contains(reason))
-        #expect(TransferPresenter.badge(try await seeds.stopped(reason)).role == (reason == .eventChanged ? .neutral : .stopped))
+        #expect(TransferPresenter.row(try await seeds.stopped(reason)).role == (reason == .eventChanged ? .neutral : .stopped))
     }
 
     @Test("the mockup's stops say exactly what N5 says")
@@ -178,38 +181,6 @@ struct TransferPresenterTests {
         #expect(TransferAction.allCases.map(\.title) == ["Riprova", "Manda in questa serata", "Togli"])
     }
 
-    @Test("grid badges")
-    func badges() async throws {
-        let seeds = try Seeds()
-        #expect(TransferPresenter.badge(try await seeds.delivered()) == VideoBadge(text: "✓", role: .delivered, accessibilityText: "consegnato"))
-        #expect(TransferPresenter.badge(try await seeds.queued()).text == "in coda")
-        #expect(TransferPresenter.badge(try await seeds.sending(confirmed: 17)).text == "63 %")
-        #expect(TransferPresenter.badge(try await seeds.sending(confirmed: 17)).role == .sending)
-        #expect(TransferPresenter.badge(try await seeds.stopped(.notAssigned)).text == "fermo")
-    }
-
-    @Test("summary pill: counts, and the colour of the worst")
-    func summary() async throws {
-        let seeds = try Seeds()
-        #expect(pill(TransferPresenter.summary([])) == "Nessun video|neutral")
-        let a = try await seeds.sending(confirmed: 3)
-        let b = try await seeds.verifying()
-        let c = try await seeds.queued()
-        let d = try await seeds.delivered()
-        let e = try await seeds.delivered()
-        let f = try await seeds.delivered()
-        #expect(pill(TransferPresenter.summary([a, b, c, d, e, f])) == "2 in invio · 1 in coda · 3 consegnati|sending")
-        #expect(pill(TransferPresenter.summary([d])) == "1 consegnato|delivered")
-        let stop = try await seeds.stopped(.notAssigned)
-        let wait = try await seeds.stopped(.eventChanged, eventID: "old")
-        #expect(pill(TransferPresenter.summary([stop, wait])) == "1 fermo · 1 in attesa della serata|stopped")
-        #expect(pill(TransferPresenter.summary([wait, c])) == "1 in coda · 1 in attesa della serata|neutral")
-    }
-
-    private func pill(_ summary: (text: String, role: ColorRole)) -> String {
-        summary.text + "|" + summary.role.rawValue
-    }
-
     @Test("evening mode line")
     func eveningLine() async throws {
         let seeds = try Seeds()
@@ -221,7 +192,7 @@ struct TransferPresenterTests {
         #expect(line.text == "2 video in invio · " + ItalianFormat.percent(fraction))
         #expect(line.progress == fraction)
         #expect(TransferPresenter.eveningLine([try await seeds.stopped(.regiaUnreachable)]).text
-            == "1 video fermo: guarda Trasferimenti")
+            == "1 video fermo: guarda Invii")
         #expect(TransferPresenter.eveningLine([try await seeds.queued()]).text == "1 video in coda")
         #expect(TransferPresenter.eveningLine([try await seeds.delivered()]).text == "Tutto consegnato")
     }

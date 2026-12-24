@@ -43,7 +43,10 @@ public struct SpaceBudget: Sendable, Equatable {
     }
 
     public func level(recordedMinutes: Double = 0) -> Level {
-        let minutes = minutesLeft(recordedMinutes: recordedMinutes)
+        Self.level(minutes: minutesLeft(recordedMinutes: recordedMinutes))
+    }
+
+    static func level(minutes: Double) -> Level {
         if minutes <= Self.stopMinutes { return .stop }
         return minutes <= Self.warningMinutes ? .warning(minutes: Int(minutes)) : .enough
     }

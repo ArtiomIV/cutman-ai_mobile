@@ -85,43 +85,6 @@ public final class ToastCenter {
     }
 }
 
-/// The five tabs (ARCHITETTURA § 8), the camera first.
-public enum AppTab: String, CaseIterable, Identifiable, Sendable {
-    case camera
-    case videos
-    case transfers
-    case connection
-    case settings
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .camera: "Camera"
-        case .videos: "Video"
-        case .transfers: "Trasferimenti"
-        case .connection: "Connessione"
-        case .settings: "Impostazioni"
-        }
-    }
-
-    /// SF Symbol, close to the N4-N6 icons.
-    public var systemImage: String {
-        switch self {
-        case .camera: "camera"
-        case .videos: "video"
-        case .transfers: "arrow.up"
-        case .connection: "wifi"
-        case .settings: "gearshape"
-        }
-    }
-
-    /// Accessibility identifier of the screen (UI tests). On iOS 26 an
-    /// identifier inside `.tabItem` does not reach the tab button, so UI
-    /// tests find tabs by their label and screens by this.
-    public var screenIdentifier: String { "screen.\(rawValue)" }
-}
-
 /// The camera, as the scanner finds it.
 public enum CameraState: Sendable, Hashable {
     case checking

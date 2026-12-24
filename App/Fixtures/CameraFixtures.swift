@@ -438,8 +438,8 @@
                     host.firstDelete = mine?.name
                 }
                 if self == .settingsLUT { await host.choose(lut: BuiltInLUT.contrast.rawValue) }
-                host.firstPage = .lut
-                host.sheet = .settings
+                host.settingsPage = .lut
+                host.model.sheet = .settings
             case .cameraPresets, .cameraPresetNew, .cameraPresetUndo, .settingsPresets:
                 await Self.makePresets(host)
                 await host.change { $0.iso = .fixed(1600) }
@@ -447,15 +447,18 @@
                 if self == .cameraPresetNew { host.askNewPreset() }
                 if self == .cameraPresetUndo, let first = host.controller?.book.presets.first { await host.use(first) }
                 if self == .settingsPresets {
-                    host.firstPage = .presets
-                    host.sheet = .settings
+                    host.settingsPage = .preset
+                    host.model.sheet = .settings
                 }
             case .cameraSettings, .cameraNoPhotos:
                 if self == .cameraSettings {
                     await Self.makePresets(host)
                     await host.change { $0.iso = .fixed(1600) }
                 }
-                host.sheet = .settings
+                if self == .cameraNoPhotos { host.settingsPage = .file }
+                // `-cutmanPage light`: straight to a page.
+                if let page = UserDefaults.standard.string(forKey: "cutmanPage") { host.settingsPage = SettingsPage(rawValue: page) }
+                host.model.sheet = .settings
             default:
                 break
             }

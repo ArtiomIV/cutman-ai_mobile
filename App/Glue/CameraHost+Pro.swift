@@ -103,6 +103,18 @@ extension CameraHost {
         }
     }
 
+    /// Where a fixed value is, from 0 to 1, for its drawing; `nil` = «Auto».
+    func position(_ control: ManualControl) -> Double? {
+        guard let controller, let limits, controller.isFixed(control) else { return nil }
+        let used = controller.settingsInUse ?? controller.book.current
+        return switch control {
+        case .iso: used.iso.value.map(limits.iso.position)
+        case .shutter: used.shutter.value.map(limits.shutter.position)
+        case .focus: used.focus.value.map { limits.focus.position(of: Double($0)) }
+        case .whiteBalance: used.whiteBalance.value.map { limits.kelvin.position(of: $0.kelvin) }
+        }
+    }
+
     // MARK: - Words
 
     /// Under the slider: what is not as chosen, then what the lights will do,

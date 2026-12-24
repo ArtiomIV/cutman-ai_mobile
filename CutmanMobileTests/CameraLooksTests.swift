@@ -212,7 +212,7 @@ struct CameraLooksTests {
     func list() async throws {
         let rig = try await Self.opened()
         let item = try await rig.controller.saveLUT(LUTRecipe().table(), named: "Il mio 1", origin: .created)
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         #expect(await rig.host.rename(lut: item, to: "Freddo") == "C'è già un LUT «Freddo». Scegli un altro nome.")
         #expect(await rig.host.rename(lut: item, to: "Palazzetto") == nil)
         #expect(rig.model.toast.current?.text == "LUT rinominato")
@@ -272,11 +272,11 @@ struct CameraLooksTests {
         #expect(rig.host.lutWarning == nil && rig.host.lutInUse == "Caldo")
         // Under the settings nobody reads it: it waits.
         await Self.until("clear") { rig.host.message == nil }
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         await rig.host.change { $0.lutID = "gone" }
         try? await Task.sleep(for: .milliseconds(500))
         #expect(rig.host.message == nil)
-        rig.host.sheet = nil
+        rig.model.sheet = nil
         await Self.until("on the camera") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
     }
 
@@ -312,13 +312,16 @@ struct CameraLooksTests {
 
     // MARK: - PRO
 
-    /// 523 pt: the picture of an iPhone SE lying down.
+    /// What the tools leave to a panel on an iPhone SE lying down.
     @Test("the white on a small phone lying down: its slider has room for the finger")
     func whiteOnASmallPhone() async throws {
         let rig = try await Self.opened()
         rig.host.control = .whiteBalance
+        let layout = CameraLayout(
+            size: CGSize(width: 667, height: 375), insets: EdgeInsets(), orientation: .landscapeRight)
+        let room = layout.overlay.width - layout.toolsWidth - 30
         let page = UIHostingController(
-            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true).frame(width: 523, height: 140))
+            rootView: ProPanel(host: rig.host, controller: rig.controller).frame(width: room, height: 200))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 667, height: 375))
         window.rootViewController = page
         window.isHidden = false
@@ -326,30 +329,30 @@ struct CameraLooksTests {
         await Self.until("a slider") { Self.slider(in: page.view) != nil }
         let width = try #require(Self.slider(in: page.view)).frame.width
         #expect(width >= 120, "\(width)")
-        let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true))
-        let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
-        #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
+        let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller))
+        let whole = panel.sizeThatFits(in: CGSize(width: room, height: 300)).width
+        #expect(whole <= room, "it covers the buttons at its sides: \(whole)")
         window.isHidden = true
     }
 
     /// 375 pt: an iPhone SE upright, with the largest text of the camera.
-    @Test("upright on a small phone: the pills and the values of the Kelvin are all inside")
+    @Test("upright on a small phone: the tools and the values of the Kelvin are all inside")
     func smallPhoneUpright() async throws {
         let rig = try await Self.opened()
         await rig.host.choose(lut: BuiltInLUT.blackAndWhite.rawValue)
-        let pills = UIHostingController(
-            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
-        let width = pills.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
-        #expect(width <= 375 - 24, "\(width)")
+        let tools = UIHostingController(
+            rootView: ToolsBar(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let width = tools.sizeThatFits(in: CGSize(width: 355, height: 100)).width
+        #expect(width <= 355, "\(width)")
         await rig.host.change { $0.lutID = "gone" }
         #expect(rig.host.lutWarning != nil)
         let warned = UIHostingController(
-            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
-        let wider = warned.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
-        #expect(wider > width && wider <= 375 - 24, "with the triangle: \(wider)")
+            rootView: ToolsBar(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let wider = warned.sizeThatFits(in: CGSize(width: 355, height: 100)).width
+        #expect(wider <= 355, "with the triangle: \(wider)")
         rig.host.control = .whiteBalance
         let panel = UIHostingController(
-            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: false)
+            rootView: ProPanel(host: rig.host, controller: rig.controller)
                 .environment(\.dynamicTypeSize, .xLarge))
         #expect(panel.sizeThatFits(in: CGSize(width: 375, height: 600)).width <= 375)
     }
@@ -502,14 +505,14 @@ struct CameraLooksTests {
     @Test("the settings with the camera closed: the ISO can be fixed, and is the one of the panel")
     func isoFromTheSettings() async throws {
         let rig = try await Self.opened()
-        rig.model.selectedTab = .settings
+        rig.model.isEveningMode = true
         await Self.until("closed") { !rig.host.isOpen }
         #expect(rig.host.limits != nil)
         await rig.host.setFixed(.iso, true)
         #expect(rig.settings.iso.value.map { abs($0 - 640) < 40 } == true, "\(rig.settings.iso)")
         rig.host.slide("iso") { $0.iso = .fixed(1250) }
         await rig.host.slid()
-        rig.model.selectedTab = .camera
+        rig.model.isEveningMode = false
         await Self.until("open") { rig.controller.state == .ready }
         #expect(rig.controller.text(.iso) == "1250")
     }
@@ -522,7 +525,8 @@ struct CameraLooksTests {
         await rig.host.change { $0.wantedFPS = 60 }
         #expect(rig.controller.refusal != nil)
         await rig.host.toggleRecording()
-        rig.model.selectedTab = .settings
+        rig.model.isEveningMode = true
+        rig.model.sheet = .settings
         await Self.until("closed") { !rig.host.isOpen && rig.controller.state == .off }
         await rig.host.setFixed(.focus, true)
         #expect(rig.settings.focus == .auto)
@@ -558,9 +562,9 @@ struct CameraLooksTests {
     @Test("«Crea il tuo LUT»: the picture follows the sliders; a refused name stays; saved, it is in use")
     func create() async throws {
         let rig = try await Self.opened()
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         rig.host.createLUT()
-        #expect(rig.host.sheet == nil, "it is made on the camera")
+        #expect(rig.model.sheet == nil, "it is made on the camera")
         guard case .creating(let draft) = rig.host.card else { throw TestFailure() }
         #expect(draft.name == "Il mio 1")
         rig.host.adjust(draft, .contrast, to: 30)
@@ -604,7 +608,7 @@ struct CameraLooksTests {
     @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")
     func presets() async throws {
         let rig = try await Self.opened()
-        #expect(rig.host.presetTitle == "Preset" && rig.host.presetSpoken == "Nessuno")
+        #expect(rig.host.presetSpoken == "Nessuno")
         rig.host.askNewPreset()
         guard case .newPreset = rig.host.card else { throw TestFailure() }
         #expect(await rig.host.createPreset(named: "  ") == "Scrivi un nome.")
@@ -614,13 +618,12 @@ struct CameraLooksTests {
         #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
         await rig.host.change { $0.iso = .fixed(1600) }
         #expect(rig.host.presetSpoken == "Interno, modificato")
-        #expect(rig.host.presetTitle == "Interno *" && rig.host.presetState.hasPrefix("Modificato"))
         await rig.host.revertPreset()
-        #expect(rig.settings.iso == .auto && rig.host.presetTitle == "Interno")
+        #expect(rig.settings.iso == .auto && rig.host.presetSpoken == "Interno")
         #expect(rig.host.message?.title == "«Interno» come l'hai salvato")
         await rig.host.change { $0.iso = .fixed(800) }
         await rig.host.savePreset()
-        #expect(rig.host.presetTitle == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))
+        #expect(rig.host.presetSpoken == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))
         #expect(rig.host.message?.title == "Preset «Interno» aggiornato")
     }
 
@@ -637,7 +640,7 @@ struct CameraLooksTests {
         #expect(rig.host.notice?.action == .undo && rig.settings.iso == .auto)
         #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
         await rig.host.undoPreset()
-        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetSpoken == "Uno, modificato")
         #expect(rig.host.notice?.title == "Tornano i valori di prima")
     }
 
@@ -672,7 +675,7 @@ struct CameraLooksTests {
         #expect(rig.host.notice?.title == "«Tre» in uso" && rig.host.notice?.action == .undo)
         #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
         await rig.host.undoPreset()
-        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetSpoken == "Uno, modificato")
     }
 
     @Test("two things to say while «Annulla» is offered: both are said, in order")
@@ -731,7 +734,7 @@ struct CameraLooksTests {
         await rig.host.record()
         await rig.host.use(rig.controller.book.presets[0])
         #expect(rig.host.message?.tone == .bad && rig.host.message?.detail?.isEmpty == false)
-        #expect(rig.host.presetTitle == "Due" && rig.settings.wantedFPS == 60)
+        #expect(rig.host.presetSpoken == "Due" && rig.settings.wantedFPS == 60)
         rig.host.askNewPreset()
         #expect(rig.host.card == nil && rig.host.message?.title == "Non adesso")
         await rig.host.toggleRecording()
@@ -741,7 +744,7 @@ struct CameraLooksTests {
     func presetList() async throws {
         let rig = try await Self.opened()
         _ = await rig.host.createPreset(named: "Uno")
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         let one = rig.controller.book.presets[0]
         #expect(await rig.host.rename(preset: one, to: "") == "Scrivi un nome.")
         #expect(await rig.host.rename(preset: one, to: "Sala") == nil)
@@ -749,7 +752,7 @@ struct CameraLooksTests {
         await rig.host.duplicate(preset: rig.controller.book.presets[0])
         #expect(rig.controller.book.presets.map(\.name) == ["Sala", "Sala 2"])
         await rig.host.delete(preset: rig.controller.book.presets[0])
-        #expect(rig.model.toast.current?.text == "Preset «Sala» eliminato" && rig.host.presetTitle == "Preset")
+        #expect(rig.model.toast.current?.text == "Preset «Sala» eliminato" && rig.host.presetSpoken == "Nessuno")
         await rig.host.delete(preset: one)
         #expect(rig.model.toast.current?.text == "Non cambiato. Il preset non c'è più.")
     }

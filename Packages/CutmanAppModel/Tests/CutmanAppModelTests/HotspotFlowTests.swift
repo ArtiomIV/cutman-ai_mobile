@@ -487,10 +487,10 @@ struct HotspotModelTests {
             status: PairingStatusOut(status: .accepted, deviceID: "DEV1", label: "CAM2"))
         let model = model(h, service: service, hotspot: FakeHotspot(.joined), pasteboard: FakePasteboard())
         model.scanned(hotspotInviteURI())
-        model.selectedTab = .camera
+        model.sheet = nil
         model.isCameraRecording = true
         await model.pairing.settle()
-        #expect(!model.isScannerOpen && model.selectedTab == .camera)
+        #expect(!model.isScannerOpen && model.sheet == nil)
         #expect(model.toast.current?.text.contains("quando fermi la registrazione") == true)
         model.isCameraRecording = false
         #expect(model.isScannerOpen)

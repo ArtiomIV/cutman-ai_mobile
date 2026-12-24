@@ -1,0 +1,78 @@
+import CutmanAppModel
+import CutmanProtocol
+import SwiftUI
+
+/// Q17: the app, this phone and its regia.
+struct PhonePage: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        RowsCard {
+            InfoRow(title: "Regia", detail: regia, value: evening) { PlainIcon(.monitor) }
+            RowLine()
+            InfoRow(title: "Rete", value: "Solo Wi-Fi") { PlainIcon(.wifi) }
+            RowLine()
+            InfoRow(title: "Copie temporanee", value: ItalianFormat.bytes(model.stagingBytes)) { PlainIcon(.file) }
+            RowLine()
+            InfoRow(title: "Versione", detail: "Protocollo \(ProtocolVersion.current)", value: LiveComposition.appVersion) {
+                PlainIcon(.info)
+            }
+        }
+        Text("Le copie temporanee si cancellano da sole quando la regia conferma.")
+            .font(.footnote)
+            .foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        if model.record != nil || model.isUnpairing { unpair }
+    }
+
+    /// Name and address of the computer.
+    private var regia: String? {
+        model.record.map { [$0.regiaName, $0.hosts.first].compactMap { $0 }.joined(separator: " · ") }
+    }
+
+    private var evening: String {
+        guard model.record != nil else { return "Nessuna" }
+        return [model.connection.label, model.connection.eventName].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var unpair: some View {
+        Button {
+            model.isConfirmingUnpair = true
+        } label: {
+            HStack(spacing: 8) {
+                if model.isUnpairing {
+                    ProgressView().tint(Palette.danger)
+                    Text("Scollego il telefono…")
+                } else {
+                    PlainIcon(.close).frame(width: 21, height: 21)
+                    Text("Scollega questo telefono")
+                }
+            }
+            .foregroundStyle(Palette.danger)
+        }
+        .buttonStyle(.ghost)
+        .disabled(model.isUnpairing)
+        // On the button: iOS 26 shows the dialog as a popover from it.
+        .confirmationDialog(
+            "Scollegare questo telefono?", isPresented: $model.isConfirmingUnpair, titleVisibility: .visible
+        ) {
+            Button("Scollega", role: .destructive) { Task { await model.unpair() } }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text(unpairMessage)
+        }
+        .accessibilityIdentifier("settings.unpair")
+    }
+
+    private var unpairMessage: String {
+        let live = model.liveItemCount
+        let videos =
+            live == 0
+            ? ""
+            : live == 1
+                ? "1 video non ancora consegnato viene tolto dalla lista. "
+                : "\(live) video non ancora consegnati vengono tolti dalla lista. "
+        return videos
+            + "Il telefono dimentica la regia e le sue chiavi, e lo dice alla regia, che libera la sua etichetta; per ricollegarlo serve un QR nuovo. I video in galleria restano."
+    }
+}

@@ -25,7 +25,7 @@ extension CameraHost {
         }
         tellNext(
             CameraNotice(
-                tone: .good, title: "Video recuperato sulla chiavetta",
+                tone: .good, title: "Video recuperato sull'SSD",
                 detail: "Si era interrotto: \(last.fileName), su \(last.driveName)."))
     }
 
@@ -101,11 +101,11 @@ extension CameraHost {
         guard closed.files > 0, lastSecond?.isOnDrive == true, let storage = controller?.storage else { return notice }
         if isLastTakeOnlyOnDrive {
             notice = CameraNotice(
-                tone: .good, title: "Video salvato", detail: "\(CameraWords.length(closed.seconds)) · sulla chiavetta")
+                tone: .good, title: "Video salvato", detail: "\(CameraWords.length(closed.seconds)) · sull'SSD")
         }
         if storage.closingNotice != nil {
             notice.tone = .warning
-            notice.detail = "La chiavetta sta ancora scrivendo: non staccarla."
+            notice.detail = "L'SSD sta ancora scrivendo: non staccarlo."
         }
         return notice
     }
@@ -120,7 +120,7 @@ extension CameraHost {
         if case .secondStopped? = storage.takeNotice, let stop = storage.takeNotice {
             return CameraWords.storage(stop).spoken
         }
-        return "Il video di \(CameraWords.length(closed.seconds)) è salvo sulla chiavetta."
+        return "Il video di \(CameraWords.length(closed.seconds)) è salvo sull'SSD."
     }
 
     /// The copies of a recording were tried.
@@ -150,7 +150,7 @@ extension CameraWords {
     }
 
     static let driveIsFree = CameraNotice(
-        tone: .good, title: "File sulla chiavetta salvato", detail: "Ora la puoi staccare.")
+        tone: .good, title: "File sull'SSD salvato", detail: "Ora lo puoi staccare.")
 
     static func logNotCopied(hasPhotos: Bool) -> CameraNotice {
         CameraNotice(
@@ -172,7 +172,7 @@ extension CameraWords {
             parts.append(self.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia))
         }
         if let lost = lostOnDrive.compactMap(\.kind.drive).last {
-            parts.append("Interrotto sulla chiavetta \(lost.driveName): \(lost.fileName).")
+            parts.append("Interrotto sull'SSD \(lost.driveName): \(lost.fileName).")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }

@@ -144,7 +144,7 @@ struct ScopedFileTests {
         #expect(DriveSpeed(bytesPerSecond: 111e6).refusal(.uhd4K, fps: 30) == nil)
         #expect(
             DriveSpeed(bytesPerSecond: 40e6).refusal(.uhd4K, fps: 30)
-                == "Troppo lenta per il ProRes 4K 30: scrive 40 MB al secondo, ne servono 111. Usa il Log.")
+                == "Troppo lento per il ProRes 4K 30: scrive 40 MB al secondo, ne servono 111. Usa il Log.")
         #expect(DriveSpeed(bytesPerSecond: 40e6).refusal(.hd1080, fps: 30) == nil)
     }
 }
@@ -203,15 +203,15 @@ struct ScopedFileTests {
     @Test func theShorterSpaceCounts() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let drives = FakeDrives()
-        let rates = FormatRates(standard: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
         try drives.plug(free: ExternalDrive.reserve + 200_000_000 * 5)
         let storage = try storage(drives)
         try await until { storage.drive != nil }
         let alone = storage.plan(.log, storage.conditions(usesRegia: false, hasLog: true))
-        #expect(storage.space(alone, freeBytes: 500_000_000_000, rates: rates) == .warning(minutes: 5))
+        #expect(storage.minutesLeft(alone, freeBytes: 500_000_000_000, rates: rates) == 5)
         let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
-        #expect(storage.space(both, freeBytes: 500_000_000_000, rates: rates) == .enough, "the regia's goes on")
-        #expect(storage.space(both, freeBytes: 0, rates: rates) == .stop)
+        #expect(storage.minutesLeft(both, freeBytes: 500_000_000_000, rates: rates) > 2000, "the regia's goes on")
+        #expect(storage.minutesLeft(both, freeBytes: 0, rates: rates) == 0)
     }
 
     @Test func aStopIsToldUntilTheNextTake() async throws {
@@ -220,7 +220,7 @@ struct ScopedFileTests {
         try drives.plug()
         let storage = try storage(drives)
         let store = try RecordingStore(root: folder.appendingPathComponent("store"))
-        let rates = FormatRates(standard: 100, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
         try await until { storage.drive != nil }
         let now = storage.conditions(usesRegia: true, hasLog: true)
         let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
@@ -228,7 +228,7 @@ struct ScopedFileTests {
         storage.began()
         take.secondStopped(.init(cause: .disconnected, seconds: 80))
         try await until { storage.takeNotice != nil }
-        #expect(storage.takeNotice?.title == "Chiavetta scollegata")
+        #expect(storage.takeNotice?.title == "SSD scollegato")
         // The words of the sketch.
         #expect(storage.takeNotice?.detail == "La ripresa per la regia continua. Il file Log si ferma a 1:20.")
         _ = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
@@ -248,7 +248,7 @@ struct ScopedFileTests {
         try await until { storage.drive != nil }
         let store = try RecordingStore(root: folder.appendingPathComponent("store"))
         let now = storage.conditions(usesRegia: true, hasLog: true)
-        let rates = FormatRates(standard: 100, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
         let take = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
         storage.began()
         var outcome = TakeRecorder.Outcome()
@@ -281,16 +281,14 @@ struct ScopedFileTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let storage = try storage(FakeDrives())
         storage.target = .gallery
-        let rates = FormatRates(standard: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
         let both = storage.plan(.log, storage.conditions(usesRegia: true, hasLog: true))
         #expect(both.second?.place == .phone)
         // 10 minutes recorded: 1 GB of parts still to make, 2 GB of Log to copy.
         let free = SpaceBudget.reserve + 1_000_000_000 + 2_000_000_000 + 200_000_000 * 5
-        #expect(storage.space(both, freeBytes: free, rates: rates, recordedMinutes: 10) == .warning(minutes: 1))
+        #expect(Int(storage.minutesLeft(both, freeBytes: free, rates: rates, recordedMinutes: 10)) == 1)
         let stop = SecondFile.Stop(cause: .phoneTooSlow, seconds: 600)
-        #expect(
-            storage.space(both, freeBytes: free, rates: rates, recordedMinutes: 10, stopped: stop)
-                == .warning(minutes: 5))
+        #expect(storage.minutesLeft(both, freeBytes: free, rates: rates, recordedMinutes: 10, stopped: stop) == 5)
         #expect(both.phoneSpace(freeBytes: free, rates: rates, stopped: stop).writtenPerMinute == rates.standard)
     }
 

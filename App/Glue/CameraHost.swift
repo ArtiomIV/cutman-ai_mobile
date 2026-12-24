@@ -25,17 +25,6 @@ final class CameraHost {
         case noEngine
     }
 
-    enum Sheet: String, Identifiable {
-        case settings, transfers
-        var id: String { rawValue }
-    }
-
-    /// Under «Impostazioni › Camera».
-    enum CameraPage: String, Identifiable {
-        case lut, presets
-        var id: String { rawValue }
-    }
-
     /// Over the picture, one at a time.
     enum Panel: Equatable {
         case format, lut, pro, presets, aids
@@ -51,10 +40,12 @@ final class CameraHost {
         /// Why the file is not one to import.
         case refused(String)
 
-        /// It has a place for the live picture.
-        var showsPicture: Bool {
+        /// It shows the live picture in a place of its own. «Crea LUT» on a
+        /// phone held upright leaves it where it is.
+        func movesPicture(isLandscape: Bool) -> Bool {
             switch self {
-            case .importing, .creating: true
+            case .importing: true
+            case .creating: isLandscape
             case .reading, .newPreset, .refused: false
             }
         }
@@ -108,8 +99,8 @@ final class CameraHost {
     @ObservationIgnored var holding: Task<Void, Never>?
     /// See `CameraHost+LUT.swift`.
     var card: Card?
-    /// A page of the settings to open at once (fixtures).
-    @ObservationIgnored var firstPage: CameraPage?
+    /// The page of «Impostazioni» that is open.
+    var settingsPage: SettingsPage?
     /// The name of a LUT to ask about at once (fixtures).
     @ObservationIgnored var firstDelete: String?
     /// The file picker of iOS, over the camera.
@@ -119,13 +110,6 @@ final class CameraHost {
     var isClean = false
     /// What was already wrong when the controls went away.
     @ObservationIgnored var knownTroubles: Set<Trouble> = []
-    var sheet: Sheet? {
-        didSet {
-            showLater()
-            tellWaiting()
-        }
-    }
-
     @ObservationIgnored let parts: CameraParts
     /// Kept for the samples of the lists (`LUTSample`).
     @ObservationIgnored private(set) var library: LUTLibrary?
@@ -208,19 +192,6 @@ final class CameraHost {
     }
 
     var rotation: Int { ScreenOrientation.rotation(place.orientation) }
-
-    var notice: CameraNotice? {
-        CameraNotice.current(
-            .init(
-                startFailed: controller?.startFailed ?? false, notStarted: notStartedNotice, closing: closingNotice,
-                beforeTake: beforeTakeNotice,
-                isSessionInterrupted: controller?.isSessionInterrupted ?? false, isTooHotForRate: controller?.isTooHotForRate ?? false,
-                fps: controller?.active?.fps ?? 0, isPausedForHeat: model.isSendingPausedForHeat,
-                isRecording: isRecording, space: controller?.space ?? .enough,
-                // Under the settings: their page offers it.
-                message: openingNotice ?? message ?? (sheet == nil ? undoNotice : nil),
-                battery: batteryNotice, hasAudio: hasMicrophone))
-    }
 
     /// Why «Riprendi» does not work now; `nil` = it does.
     var resumeBlock: String? {
@@ -382,7 +353,7 @@ final class CameraHost {
 
     private func updateLife() {
         let wants =
-            model.selectedTab == .camera && sceneIsOn && !scannerIsShown && !model.isScannerOpen
+            sceneIsOn && !scannerIsShown && !model.isScannerOpen
             && !model.isEveningMode && access == .ready
         guard wants != wanted else { return }
         wanted = wants
@@ -505,7 +476,7 @@ final class CameraHost {
     }
 
     private var isInSight: Bool {
-        !isClean && cut == nil && sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
+        !isClean && cut == nil && model.sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
     }
 
     // MARK: - Gallery copy
@@ -608,10 +579,10 @@ final class CameraHost {
                 detail: controller?.refusal?.text ?? "La fotocamera non ha accettato questa scelta."))
     }
 
-    /// What an action did, where the operator is looking: the pages of the
-    /// settings hide the camera, and have messages of their own.
+    /// What an action did, where the operator is looking: a sheet covers the
+    /// notices of the camera, and the message of the app is over it.
     func answer(_ notice: CameraNotice) {
-        if sheet == .settings || model.selectedTab == .settings {
+        if model.sheet != nil {
             model.toast.show(notice.spoken, notice.tone == .good ? .done : .refused)
         } else {
             show(notice)
@@ -673,7 +644,7 @@ final class CameraHost {
     /// Runs `changed` whenever something it looks at is another.
     private func track() {
         withObservationTracking {
-            _ = (model.selectedTab, model.isScannerOpen, model.isEveningMode, model.connection)
+            _ = (model.sheet, model.isScannerOpen, model.isEveningMode, model.connection)
             _ = (model.isSendingPausedForHeat, model.record, model.usesRegia)
             guard let controller else { return }
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
@@ -721,7 +692,7 @@ final class CameraHost {
             withdrawUndo()
             message = nil
             panel = nil
-            sheet = nil
+            model.sheet = nil
         }
     }
 
@@ -856,7 +827,7 @@ final class CameraHost {
 
     /// What nobody asked for: it does not take «Annulla» away.
     func tell(_ notice: CameraNotice) {
-        if undoNotice != nil || isClean || !waitingNotices.isEmpty {
+        if undoNotice != nil || !isInSight || !waitingNotices.isEmpty {
             tellNext(notice)
         } else {
             show(notice)

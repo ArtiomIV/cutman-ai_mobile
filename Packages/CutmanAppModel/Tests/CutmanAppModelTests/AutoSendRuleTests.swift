@@ -287,7 +287,7 @@ struct AutoSendRuleTests {
         #expect(model.toast.current?.text == message)
         // On again: from zero, in the new evening.
         await model.setAutoSend(true)
-        #expect(model.autoSendDetail.hasPrefix("Solo i video registrati"))
+        #expect(model.autoSendDetail.contains("Non chiudere l'app"))
         #expect(await model.catchUpRecordings() == 0)
     }
 
@@ -542,7 +542,7 @@ struct AutoSendRuleTests {
         let fresh = try Phone(paired: false, at: start)
         let model = await fresh.launch()
         #expect(fresh.h.prefs.oldQueueCleanup == OldQueueCleanup(found: 0, isDone: true))
-        #expect(model.toast.current == nil && model.autoSendDetail.hasPrefix("Solo i video"))
+        #expect(model.toast.current == nil && model.autoSendDetail.hasPrefix("I video nuovi restano in galleria"))
 
         let unpaired = try Phone(paired: false, at: start)
         _ = try await unpaired.h.seeds.queued(automatic: true)

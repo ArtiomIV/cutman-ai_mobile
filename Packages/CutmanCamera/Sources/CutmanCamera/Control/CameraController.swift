@@ -131,6 +131,8 @@ public final class CameraController {
     public private(set) var frameRateLimit: FrameRateLimit?
     public private(set) var heat = HeatLevel.normal
     public private(set) var space = SpaceBudget.Level.enough
+    /// How long it can still record with the format in use; `nil` = not known.
+    public private(set) var minutesLeft: Int?
     public private(set) var recordingSince: Date?
     public private(set) var zoom = 1.0
     public private(set) var isFocusLocked = false
@@ -689,7 +691,7 @@ public final class CameraController {
                     closed.files += 1
                 }
                 saved.append(id)
-                measure(file, format, active)
+                measure(file, format, active, endedBy: closed.cause)
             case .failure(MovieWriterError.empty):
                 store.discardEmpty(id)
             case .failure:
@@ -699,7 +701,7 @@ public final class CameraController {
         // Begun, but with no writer (a second file that could not be opened).
         for id in take?.unsettledOnPhone(isSecondClosed: ended.late == nil) ?? [] { await judge(id, &closed, &saved) }
         for case .success(let file) in ended.drive.map(\.result) {
-            measure(file, take?.plan.second?.format ?? .standard, active)
+            measure(file, take?.plan.second?.format ?? .standard, active, endedBy: closed.cause)
             guard isAlone else { continue }
             closed.seconds += file.seconds
             closed.files += 1
@@ -742,9 +744,12 @@ public final class CameraController {
         }
     }
 
-    private func measure(_ file: RecordedFile, _ format: SaveFormat, _ active: ActiveCapture?) {
-        guard file.seconds >= 10, let active else { return }
-        memory.measured[Self.rateKey(active, format)] = Int64(Double(file.bytes) / file.seconds * 60)
+    /// - Parameter cause: what ended the take, if not the operator.
+    private func measure(
+        _ file: RecordedFile, _ format: SaveFormat, _ active: ActiveCapture?, endedBy cause: InterruptionCause?
+    ) {
+        guard cause != .failure, let active, let rate = MeasuredRate.bytesPerMinute(file, fps: active.fps) else { return }
+        memory.measured[Self.rateKey(active, format)] = rate
     }
 
     /// What is on disk may still play: treated as after a crash.
@@ -784,9 +789,10 @@ public final class CameraController {
     }
 
     private var rates: FormatRates {
-        let standard = active.flatMap { memory.measured[Self.rateKey($0)] } ?? active.map(Self.estimate) ?? 1
+        let nominal = active.map(Self.estimate) ?? 1
+        func measured(_ format: SaveFormat) -> Int64? { active.flatMap { memory.measured[Self.rateKey($0, format)] } }
         return FormatRates(
-            standard: standard, log: active.flatMap { memory.measured[Self.rateKey($0, .log)] },
+            nominal: nominal, standard: measured(.standard), log: measured(.log),
             resolution: active?.resolution ?? .uhd4K, fps: active?.fps ?? 30)
     }
 
@@ -855,6 +861,7 @@ public final class CameraController {
         showPreview()
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
         await readStabilization()
+        checkSpace()
         return true
     }
 
@@ -869,10 +876,13 @@ public final class CameraController {
     private func checkSpace() {
         guard let free = environment.freeBytes() else { return }
         // What this recording has written still needs its other copies.
-        let minutes = recordingSince.map { max(0, environment.now().timeIntervalSince($0)) / 60 } ?? 0
-        space = storage.space(
-            running?.plan ?? nextPlan, freeBytes: free, rates: rates, recordedMinutes: minutes,
+        let recorded = recordingSince.map { max(0, environment.now().timeIntervalSince($0)) / 60 } ?? 0
+        let left = storage.minutesLeft(
+            running?.plan ?? nextPlan, freeBytes: free, rates: rates, recordedMinutes: recorded,
             stopped: running == nil ? nil : storage.secondStop)
+        space = SpaceBudget.level(minutes: left)
+        let minutes = active == nil || left.isInfinite ? nil : Int(left)
+        if minutes != minutesLeft { minutesLeft = minutes }
     }
 
     static func rateKey(_ active: ActiveCapture, _ format: SaveFormat = .standard) -> String {

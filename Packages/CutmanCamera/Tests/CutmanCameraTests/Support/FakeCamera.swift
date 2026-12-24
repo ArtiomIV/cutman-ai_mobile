@@ -99,6 +99,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         get { lock.withLock { closingLog } }
         set { lock.withLock { closingLog = newValue } }
     }
+    private var written = RecordedFile(
+        url: URL(fileURLWithPath: "/"), seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
+    /// What a take that ends well leaves.
+    var whole: RecordedFile { get { lock.withLock { written } } set { lock.withLock { written = newValue } } }
     /// Off = a camera that knows only `configure`.
     var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
     var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
@@ -182,7 +186,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         lock.withLock { log.append("closing") }
         await closing?.wait()
         lock.withLock { log.append("closed") }
-        let done = RecordedFile(url: file, seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
+        var done = whole
+        done.url = file
         switch ends {
         case .closed: return .init(phone: [.init(url: file, result: .success(done))])
         case .empty: return .init(phone: [.init(url: file, result: .failure(MovieWriterError.empty))])

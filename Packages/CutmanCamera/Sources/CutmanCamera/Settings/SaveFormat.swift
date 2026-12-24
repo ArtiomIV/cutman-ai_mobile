@@ -22,7 +22,7 @@ public enum SaveFormat: String, Codable, Sendable, CaseIterable {
         switch self {
         case .standard: "Colori pronti, file leggero. Per pubblicare subito."
         case .log: "Immagine piatta, più margine sui colori. Per il montaggio."
-        case .logProRes: "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su chiavetta."
+        case .logProRes: "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD."
         }
     }
 }

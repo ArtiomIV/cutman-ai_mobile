@@ -19,12 +19,12 @@ struct CameraSendingTests {
         let clock: TestClock
         let camera = FakeCamera([])
 
-        init(at start: Date, access: LibraryAccess = .full) throws {
+        init(paired: Bool = true, at start: Date, access: LibraryAccess = .full) throws {
             h = try Harness(access: access)
             let clock = TestClock(start)
             self.clock = clock
             h.now = { clock.now }
-            try h.savePairing()
+            if paired { try h.savePairing() }
             h.prefs.usesRegia = true
         }
 
@@ -238,7 +238,7 @@ struct CameraSendingTests {
         #expect(model.autoSendSince != nil && model.toast.current?.kind == .done)
         #expect(
             model.toast.current?.text == "Invio automatico acceso: partono solo i video registrati con l'app da adesso.")
-        #expect(model.autoSendDetail.hasPrefix("Solo i video registrati con l'app da quando lo accendi"))
+        #expect(model.autoSendDetail.hasPrefix("Fino a fine serata, solo i video nuovi"))
         #expect(model.libraryNotice == .onlyTheApp)
         await phone.end(phone.begin("A", model), model)
         phone.film("A")
@@ -281,5 +281,24 @@ struct CameraSendingTests {
         #expect(!model.sendsCameraVideos, "the switch does not come back by itself")
         await model.catchUpRecordings()
         #expect(try await phone.queue().isEmpty)
+    }
+
+    @Test("«a mano»: only with a regia in use, a phone paired to it, and the switch off")
+    func byHand() async throws {
+        let phone = try Phone(at: start)
+        let model = await phone.launch()
+        defer { model.stop() }
+        #expect(model.sendsByHand)
+        await phone.turn(true, model)
+        #expect(!model.sendsByHand)
+        await phone.turn(false, model)
+        #expect(model.sendsByHand)
+        await model.setUsesRegia(false)
+        #expect(!model.sendsByHand, "nobody expects them there")
+
+        let alone = try Phone(paired: false, at: start)
+        let unpaired = await alone.launch()
+        defer { unpaired.stop() }
+        #expect(!unpaired.sendsByHand)
     }
 }

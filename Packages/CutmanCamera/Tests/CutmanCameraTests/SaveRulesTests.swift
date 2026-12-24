@@ -34,7 +34,7 @@ struct SaveRulesTests {
         let today = plan(.standard, SaveTarget(galleryCopy: gallery), all)
         #expect(today.main == .init(galleryCopy: gallery))
         #expect(today.second == nil && today.notice == nil && !today.makesStandardAfter)
-        let rates = FormatRates(standard: 200_000_000, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 200_000_000, resolution: .uhd4K, fps: 30)
         #expect(
             today.phoneSpace(freeBytes: 50_000_000_000, rates: rates)
                 == SpaceBudget(freeBytes: 50_000_000_000, bytesPerMinute: 200_000_000, galleryCopy: gallery))
@@ -72,7 +72,7 @@ struct SaveRulesTests {
             }
         }
         let notice = try #require(plan(.log, onDrive, all).notice)
-        #expect(notice.title == "Chiavetta non collegata")
+        #expect(notice.title == "SSD non collegato")
         #expect(notice.detail == "Se registri adesso, il video va solo in regia, in Standard.")
         // Without the regia the video would be nowhere: the gallery.
         let saved = plan(.logProRes, onDrive, alone)
@@ -117,7 +117,7 @@ struct SaveRulesTests {
     }
 
     @Test func theSpaceOfBothFiles() throws {
-        let rates = FormatRates(standard: 200, log: 300, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 200, log: 300, resolution: .uhd4K, fps: 30)
         func phone(_ plan: TakePlan) -> [Int64] {
             let budget = plan.phoneSpace(freeBytes: 0, rates: rates)
             return [budget.writtenPerMinute, budget.neededLaterPerMinute]

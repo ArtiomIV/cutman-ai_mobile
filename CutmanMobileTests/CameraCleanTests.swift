@@ -70,6 +70,7 @@ struct CameraCleanTests {
         await Looks.until("hot") { rig.controller.heat == .serious }
         await rig.host.beat()
         #expect(rig.host.isClean, "it records all the same")
+        #expect(rig.host.lastingNotice?.tone == .hot, "said over the picture alone too")
         rig.camera.happen(.pressure(.shutdown))
         await Looks.until("too hot") { !rig.host.isClean }
         rig.host.hideControls()
@@ -101,7 +102,7 @@ struct CameraCleanTests {
         #expect(rig.host.message?.title == "Una cosa")
     }
 
-    @Test("not over a card, not without the camera; another tab ends it")
+    @Test("not over a card, not under a sheet, not without the camera; closing it ends it")
     func when() async throws {
         let rig = try await Looks.opened()
         rig.host.createLUT()
@@ -110,7 +111,14 @@ struct CameraCleanTests {
         rig.host.dismissCard()
         rig.host.hideControls()
         #expect(rig.host.isClean)
-        rig.model.selectedTab = .videos
+        rig.host.showControls()
+        rig.model.sheet = .transfers
+        rig.host.hideControls()
+        #expect(!rig.host.isClean)
+        rig.model.sheet = nil
+        rig.host.hideControls()
+        #expect(rig.host.isClean)
+        rig.model.isEveningMode = true
         await Looks.until("closed") { !rig.host.isOpen && !rig.host.isClean }
         rig.host.hideControls()
         #expect(!rig.host.isClean && !rig.controller.isOnlyPicture)

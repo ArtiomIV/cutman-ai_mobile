@@ -93,7 +93,7 @@ public final class TakeStorage {
         }
     }
 
-    /// «Consenti la chiavetta». Once refused, only iOS's Settings change it.
+    /// «Consenti il disco esterno». Once refused, only iOS's Settings change it.
     public func allowDrives() async {
         _ = await provider.requestAccess()
         refresh()
@@ -119,19 +119,19 @@ public final class TakeStorage {
         return speeds[id]?.refusal(resolution, fps: fps).map(StorageNotice.tooSlowForProRes)
     }
 
-    /// The shorter of the phone and the drive.
+    /// Until the take must stop: the shorter of the phone and the drive.
     /// - Parameter stopped: how the second file of this take did.
-    public func space(
+    /// - Returns: infinity when nobody can tell.
+    public func minutesLeft(
         _ plan: TakePlan, freeBytes: Int64, rates: FormatRates, recordedMinutes: Double = 0,
         stopped: SecondFile.Stop? = nil
-    ) -> SpaceBudget.Level {
+    ) -> Double {
         let phone = plan.phoneSpace(freeBytes: freeBytes, rates: rates, stopped: stopped)
+            .minutesLeft(recordedMinutes: recordedMinutes)
         // A full drive ends its own file only: the take stops for it when it
         // has no other.
-        guard plan.main == nil, let drive = plan.driveSpace(of: drive, rates: rates),
-            drive.minutesLeft() < phone.minutesLeft(recordedMinutes: recordedMinutes)
-        else { return phone.level(recordedMinutes: recordedMinutes) }
-        return drive.level()
+        guard plan.main == nil, let drive = plan.driveSpace(of: drive, rates: rates) else { return phone }
+        return min(phone, drive.minutesLeft())
     }
 
     // MARK: - Speed

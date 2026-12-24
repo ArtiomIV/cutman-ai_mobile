@@ -112,12 +112,13 @@ public struct FormatRates: Sendable, Equatable {
     public var logProRes: Int64
 
     /// - Parameters:
-    ///   - standard: see `CameraController.estimate`.
-    ///   - log: measured; without a measure twice the Standard, on the safe
-    ///     side.
-    public init(standard: Int64, log: Int64? = nil, resolution: VideoResolution, fps: Int) {
-        self.standard = standard
-        self.log = log ?? standard * 2
+    ///   - nominal: of the Standard, see `CameraController.estimate`. A Log
+    ///     counts for twice that, on the safe side.
+    ///   - standard: measured, as far as a measure is believed.
+    ///   - log: the same.
+    public init(nominal: Int64, standard: Int64? = nil, log: Int64? = nil, resolution: VideoResolution, fps: Int) {
+        self.standard = MeasuredRate.bounded(standard, nominal: nominal)
+        self.log = MeasuredRate.bounded(log, nominal: nominal * 2)
         logProRes = Int64(DriveSpeed.proRes(resolution, fps: fps) * 60)
     }
 

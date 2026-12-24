@@ -1,18 +1,30 @@
 import CutmanAppModel
 import SwiftUI
 
-/// The colours of N4-N6 (the regia's A0 palette, dark).
+/// The colours of the sketches (Q1-Q23).
 enum Palette {
     static let background = Color(red: 0x0E / 255, green: 0x0F / 255, blue: 0x12 / 255)
-    static let card = Color(red: 0x17 / 255, green: 0x18 / 255, blue: 0x1D / 255)
+    /// Of a sheet over the camera.
+    static let sheet = Color(red: 0x12 / 255, green: 0x13 / 255, blue: 0x18 / 255)
+    static let card = Color(red: 0x1B / 255, green: 0x1C / 255, blue: 0x22 / 255)
+    /// Behind words over the picture: readable on white too.
+    static let glass = background.opacity(0.74)
     static let border = Color(red: 0x2A / 255, green: 0x2B / 255, blue: 0x33 / 255)
+    /// Of the list beside a page.
+    static let list = Color(red: 0x17 / 255, green: 0x18 / 255, blue: 0x1D / 255)
+    /// Words of what cannot be undone.
+    static let danger = Color(red: 0xFF / 255, green: 0x7A / 255, blue: 0x6E / 255)
+    /// What is left of a ring or of a slider.
+    static let track = Color(red: 0x33 / 255, green: 0x34 / 255, blue: 0x3D / 255)
     static let strongBorder = Color(red: 0x4A / 255, green: 0x4B / 255, blue: 0x55 / 255)
     static let text = Color(red: 0xEC / 255, green: 0xEA / 255, blue: 0xE4 / 255)
     static let muted = Color(red: 0xA3 / 255, green: 0xA1 / 255, blue: 0x99 / 255)
     static let dim = Color(red: 0x6B / 255, green: 0x6A / 255, blue: 0x65 / 255)
-    static let yellow = Color(red: 0xD4 / 255, green: 0xAA / 255, blue: 0x2C / 255)
+    static let yellow = Color(red: 0xF1 / 255, green: 0xCB / 255, blue: 0x55 / 255)
     static let blue = Color(red: 0x5B / 255, green: 0x8D / 255, blue: 0xEF / 255)
-    static let green = Color(red: 0x3F / 255, green: 0xA9 / 255, blue: 0x6B / 255)
+    static let green = Color(red: 0x5C / 255, green: 0xC9 / 255, blue: 0x8A / 255)
+    /// Of a switch that is on, under its white knob.
+    static let switchOn = Color(red: 0x3F / 255, green: 0xA9 / 255, blue: 0x6B / 255)
     /// The phone is hot (O15b).
     static let orange = Color(red: 0xE0 / 255, green: 0x82 / 255, blue: 0x3C / 255)
     static let red = Color(red: 0xE2 / 255, green: 0x48 / 255, blue: 0x3D / 255)
@@ -90,7 +102,7 @@ struct CutmanButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let label = configuration.label
-            .font(kind == .small ? .subheadline : .body.weight(kind == .ghost ? .regular : .semibold))
+            .font(kind == .small ? .subheadline : .body.weight(.semibold))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: kind == .small ? 44 : 50)
             .padding(.horizontal, 12)
@@ -139,54 +151,6 @@ struct CapsuleButtonStyle: ButtonStyle {
             .overlay(Capsule().strokeBorder(border))
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
-/// A screen of a tab: big title, dark background, scrolling content.
-struct Screen<Content: View>: View {
-    let tab: AppTab
-    /// As a sheet over the camera: «Chiudi».
-    var close: (() -> Void)?
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    content
-                }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .background(Palette.background)
-            .navigationTitle(tab.title)
-            .toolbar {
-                if let close {
-                    ToolbarItem(placement: .confirmationAction) { Button("Chiudi", action: close) }
-                }
-            }
-            .accessibilityIdentifier(tab.screenIdentifier)
-        }
-    }
-}
-
-/// A switch row inside a card (N5 «Invio automatico», N6 «Modalità serata»).
-struct SwitchRow: View {
-    let title: String
-    let detail: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundStyle(Palette.text)
-                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Palette.green)
     }
 }
 

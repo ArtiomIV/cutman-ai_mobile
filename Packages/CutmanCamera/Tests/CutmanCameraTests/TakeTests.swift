@@ -52,7 +52,7 @@ private struct Stage {
         let plan = TakePlan(
             format: format, target: target, now: SaveConditions(usesRegia: usesRegia, hasLog: true, hasDrives: true),
             drives: drives.drives, mode: mode)
-        let rates = FormatRates(standard: 30_000_000, resolution: .hd1080, fps: Self.fps)
+        let rates = FormatRates(nominal: 30_000_000, resolution: .hd1080, fps: Self.fps)
         let told = told
         let take = Take(
             plan: plan, store: store, drives: drives, settings: CameraSettings(), rates: rates, now: Date.init,

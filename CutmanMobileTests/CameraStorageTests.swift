@@ -113,9 +113,9 @@ struct CameraStorageTests {
         Row(true, .standard, .drive, ["regia: Standard", "drive: Standard"]),
         Row(true, .log, .drive, ["regia: Standard", "drive: Log"]),
         Row(true, .logProRes, .drive, ["regia: Standard", "drive: Log ProRes"]),
-        Row(true, .standard, .driveMissing, ["regia: Standard"], "Chiavetta non collegata"),
-        Row(true, .log, .driveMissing, ["regia: Standard"], "Chiavetta non collegata"),
-        Row(true, .logProRes, .driveMissing, ["regia: Standard"], "Chiavetta non collegata"),
+        Row(true, .standard, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        Row(true, .log, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        Row(true, .logProRes, .driveMissing, ["regia: Standard"], "SSD non collegato"),
         // Off: the operator's file only, and never nowhere.
         Row(false, .standard, .gallery, ["gallery: Standard"]),
         Row(false, .log, .gallery, ["gallery: Log"]),
@@ -126,9 +126,9 @@ struct CameraStorageTests {
         Row(false, .standard, .drive, ["drive: Standard"]),
         Row(false, .log, .drive, ["drive: Log"]),
         Row(false, .logProRes, .drive, ["drive: Log ProRes"]),
-        Row(false, .standard, .driveMissing, ["gallery: Standard"], "Chiavetta non collegata"),
-        Row(false, .log, .driveMissing, ["gallery: Log"], "Chiavetta non collegata"),
-        Row(false, .logProRes, .driveMissing, ["gallery: Log"], "Chiavetta non collegata"),
+        Row(false, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        Row(false, .log, .driveMissing, ["gallery: Log"], "SSD non collegato"),
+        Row(false, .logProRes, .driveMissing, ["gallery: Log"], "SSD non collegato"),
     ]
 
     private final class Gallery: @unchecked Sendable {
@@ -256,14 +256,14 @@ struct CameraStorageTests {
         let rig = try await opened(sending: false, .log, FolderDrive.target)
         rig.drive.hang(at: .opening)
         let tap = Task { await rig.host.record() }
-        try await until("said") { rig.host.notice?.title == "Sto aprendo la chiavetta" }
+        try await until("said") { rig.host.notice?.title == "Sto aprendo l'SSD" }
         #expect(!rig.host.isRecording)
         rig.drive.release()
         await tap.value
         #expect(rig.host.isRecording && rig.host.notice == nil)
         await rig.host.toggleRecording()
         try await until("said") { rig.host.message?.title == "Video salvato" }
-        #expect(rig.host.message?.detail?.hasSuffix("sulla chiavetta") == true)
+        #expect(rig.host.message?.detail?.hasSuffix("sull'SSD") == true)
     }
 
     @Test("the drive does not open: the reason, not «Il file non si è aperto»")
@@ -271,23 +271,23 @@ struct CameraStorageTests {
         let rig = try await opened(sending: false, .log, FolderDrive.target)
         rig.drive.isBroken = true
         await rig.host.record()
-        #expect(rig.host.notice?.title == "La chiavetta non si apre")
+        #expect(rig.host.notice?.title == "L'SSD non si apre")
         rig.drive.isBroken = false
         await rig.host.record()
         #expect(rig.host.isRecording && rig.host.notice == nil)
         await rig.host.toggleRecording()
     }
 
-    @Test("the drive still writes after the stop: «non staccarla» until it is over, then «la puoi staccare»")
+    @Test("the drive still writes after the stop: «non staccarlo» until it is over, then «lo puoi staccare»")
     func stillWriting() async throws {
         let rig = try await opened(sending: true, .log, FolderDrive.target)
         await rig.host.record()
         rig.drive.hang(at: .closing)
         await rig.host.toggleRecording()
         try await until("said") { rig.host.message?.title.hasPrefix("Video salvato, in") == true }
-        #expect(rig.host.message?.detail == "La chiavetta sta ancora scrivendo: non staccarla.")
+        #expect(rig.host.message?.detail == "L'SSD sta ancora scrivendo: non staccarlo.")
         try await until("it stays") { rig.host.message == nil }
-        #expect(rig.host.notice?.title == "La chiavetta sta ancora scrivendo")
+        #expect(rig.host.notice?.title == "L'SSD sta ancora scrivendo")
         #expect(rig.files().contains("regia: Standard"), "the regia does not wait for the drive")
         rig.drive.release()
         try await until("over") { rig.host.message == CameraWords.driveIsFree }
@@ -301,7 +301,7 @@ struct CameraStorageTests {
         rig.host.hideControls()
         #expect(rig.host.isClean)
         rig.drive.plug(false)
-        try await until("said") { rig.host.message?.title == "Chiavetta scollegata" }
+        try await until("said") { rig.host.message?.title == "SSD scollegato" }
         #expect(!rig.host.isClean && rig.host.isRecording)
         await rig.host.toggleRecording()
         #expect(rig.files().contains("regia: Standard"))
@@ -334,7 +334,7 @@ struct CameraStorageTests {
         #expect(CameraWords.afterCrash([], lostOnDrive: [], model) == nil)
         #expect(CameraWords.afterCrash([regia, log], lostOnDrive: [], model)?.contains(regia.originalName) == true)
         let text = try #require(CameraWords.afterCrash([log], lostOnDrive: [lost], model))
-        #expect(text.contains(log.originalName) && text.hasSuffix("Interrotto sulla chiavetta Samsung T7: IMG_0007.MOV."))
+        #expect(text.contains(log.originalName) && text.hasSuffix("Interrotto sull'SSD Samsung T7: IMG_0007.MOV."))
     }
 
     // MARK: - Never queued

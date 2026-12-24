@@ -20,6 +20,11 @@ struct AppConfigurationTests {
         #expect(value("CFBundleVersion") as? String == "1")
     }
 
+    @Test("always dark, from the first instant of the launch")
+    func dark() {
+        #expect(value("UIUserInterfaceStyle") as? String == "Dark")
+    }
+
     @Test("App Transport Security allows only the local network")
     func appTransportSecurity() throws {
         let ats = try #require(value("NSAppTransportSecurity") as? [String: Any])
@@ -108,21 +113,11 @@ struct AppConfigurationTests {
     }
 }
 
-@Suite("Tabs")
-struct AppTabTests {
-    @Test("five tabs in order, with Italian labels")
-    func labels() {
-        #expect(AppTab.allCases.map(\.title) == ["Camera", "Video", "Trasferimenti", "Connessione", "Impostazioni"])
-    }
-
-    @Test("screen identifiers are unique")
-    func identifiersAreUnique() {
-        let ids = AppTab.allCases.map(\.screenIdentifier)
-        #expect(Set(ids).count == ids.count)
-    }
-
-    @Test("every tab has an icon", arguments: AppTab.allCases)
-    func icons(tab: AppTab) {
-        #expect(!tab.systemImage.isEmpty)
+@Suite("Sheets")
+struct AppSheetTests {
+    @Test("three sheets over the camera, with Italian titles and a name each")
+    func sheets() {
+        #expect(AppSheet.allCases.map(\.title) == ["Connessioni", "Invii", "Impostazioni"])
+        #expect(Set(AppSheet.allCases.map(\.screenIdentifier)).count == 3)
     }
 }
