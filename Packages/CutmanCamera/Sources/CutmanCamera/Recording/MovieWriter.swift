@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import VideoToolbox
 
 public struct RecordedFile: Sendable, Equatable {
     public var url: URL
@@ -14,18 +15,33 @@ public struct RecordedFile: Sendable, Equatable {
 public enum MovieWriterError: Error, Sendable, Equatable {
     case cannotStart(String)
     case failed(String)
+    /// The volume is full, or the file as big as it can be there.
+    case noSpace
     /// Nothing was recorded: there is no file to keep.
     case empty
+
+    init(_ error: (any Error)?, _ fallback: String) {
+        let cause = (error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError
+        let isTooBig = cause?.domain == NSPOSIXErrorDomain && cause?.code == Int(EFBIG)
+        if (error as? AVError)?.code == .diskFull || isTooBig {
+            self = .noSpace
+        } else {
+            self = .failed(error?.localizedDescription ?? fallback)
+        }
+    }
 }
 
-/// One `.MOV`, HEVC Rec.709, written in fragments: what is on disk opens even
-/// if the app dies.
+/// One `.MOV` (HEVC Rec.709, or one of the Log formats), written in fragments:
+/// what is on disk opens even if the app dies.
 ///
 /// Confined to the frames' queue, `finish` included (its await does not touch
 /// the counters).
 public final class MovieWriter: @unchecked Sendable {
     // @unchecked: see above, one queue owns it.
     public struct Format {
+        public var content = SaveFormat.standard
+        /// Seconds between fragments: the most a crash can lose.
+        public var fragmentSeconds = MovieWriter.fragmentSeconds
         public var width: Int
         public var height: Int
         public var fps: Int
@@ -37,8 +53,11 @@ public final class MovieWriter: @unchecked Sendable {
         public var audio: [String: Any]?
 
         public init(
-            width: Int, height: Int, fps: Int, rotation: Int, video: [String: Any]? = nil, audio: [String: Any]? = nil
+            width: Int, height: Int, fps: Int, rotation: Int, video: [String: Any]? = nil, audio: [String: Any]? = nil,
+            content: SaveFormat = .standard, fragmentSeconds: Double = MovieWriter.fragmentSeconds
         ) {
+            self.content = content
+            self.fragmentSeconds = fragmentSeconds
             self.width = width
             self.height = height
             self.fps = fps
@@ -46,10 +65,47 @@ public final class MovieWriter: @unchecked Sendable {
             self.video = video
             self.audio = audio
         }
+
+        /// For `AVAssetWriterInput`. The advice of a session in Apple Log is
+        /// for 10 bit, also when the file is the Standard one.
+        var videoSettings: [String: Any] {
+            var settings = video ?? [:]
+            settings[AVVideoWidthKey] = width
+            settings[AVVideoHeightKey] = height
+            var compression = settings[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+            switch content {
+            case .standard:
+                settings[AVVideoCodecKey] = settings[AVVideoCodecKey] ?? AVVideoCodecType.hevc
+                settings[AVVideoColorPropertiesKey] = [
+                    AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+                ]
+                if compression[AVVideoProfileLevelKey] as? String == kVTProfileLevel_HEVC_Main10_AutoLevel as String {
+                    compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main_AutoLevel as String
+                }
+            case .log:
+                settings[AVVideoCodecKey] = AVVideoCodecType.hevc
+                // No colours here: they would be converted. Those of the
+                // frames are written as they are, «Apple Log» included.
+                settings[AVVideoColorPropertiesKey] = nil
+                compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
+            case .logProRes:
+                settings[AVVideoCodecKey] = AVVideoCodecType.proRes422HQ
+                settings[AVVideoColorPropertiesKey] = nil
+                // It has one quality: nothing to ask of the encoder.
+                compression = [:]
+            }
+            settings[AVVideoCompressionPropertiesKey] = compression.isEmpty ? nil : compression
+            return settings
+        }
     }
 
-    /// Seconds between fragments: the most a crash can lose.
+    /// On the phone's own storage.
     public static let fragmentSeconds = 2.0
+    /// On an external drive: Apple asks for 10 or more, for speed
+    /// (`movieFragmentInterval`).
+    public static let driveFragmentSeconds = 10.0
 
     public let url: URL
     private let writer: AVAssetWriter
@@ -71,15 +127,8 @@ public final class MovieWriter: @unchecked Sendable {
     public init(url: URL, format: Format) throws {
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        writer.movieFragmentInterval = CMTime(seconds: Self.fragmentSeconds, preferredTimescale: 600)
-        var settings = format.video ?? [AVVideoCodecKey: AVVideoCodecType.hevc]
-        settings[AVVideoWidthKey] = format.width
-        settings[AVVideoHeightKey] = format.height
-        settings[AVVideoColorPropertiesKey] = [
-            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-        ]
+        writer.movieFragmentInterval = CMTime(seconds: format.fragmentSeconds, preferredTimescale: 600)
+        let settings = format.videoSettings
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
             throw MovieWriterError.cannotStart("video settings")
         }
@@ -114,9 +163,13 @@ public final class MovieWriter: @unchecked Sendable {
         }
     }
 
+    /// Frames not given to the encoder yet: they hold memory.
+    var held: Int { waiting.count }
+
     /// Whether the next frame would be taken. The camera cannot wait for it;
     /// tests, which run faster than the encoder, do.
     var isReady: Bool { !paused && videoInput.isReadyForMoreMediaData }
+    var isReadyForAudio: Bool { audioInput?.isReadyForMoreMediaData ?? true }
 
     /// The first frame starts the movie.
     public func append(_ frame: CVPixelBuffer, at time: CMTime) throws {
@@ -131,6 +184,12 @@ public final class MovieWriter: @unchecked Sendable {
             waiting.removeFirst()
             dropped += 1
         }
+    }
+
+    /// Gives the encoder what it was not ready for.
+    func retry() throws {
+        try check()
+        try writeWaiting()
     }
 
     private func writeWaiting() throws {
@@ -181,7 +240,7 @@ public final class MovieWriter: @unchecked Sendable {
         writer.endSession(atSourceTime: end)
         await writer.finishWriting()
         guard writer.status == .completed else {
-            throw MovieWriterError.failed(writer.error?.localizedDescription ?? "finish")
+            throw MovieWriterError(writer.error, "finish")
         }
         return RecordedFile(
             url: url, seconds: (end - firstTime).seconds, bytes: bytes, frames: frames, dropped: dropped)
@@ -189,7 +248,7 @@ public final class MovieWriter: @unchecked Sendable {
 
     private func check() throws {
         if writer.status == .failed {
-            throw MovieWriterError.failed(writer.error?.localizedDescription ?? "unknown")
+            throw MovieWriterError(writer.error, "unknown")
         }
     }
 }

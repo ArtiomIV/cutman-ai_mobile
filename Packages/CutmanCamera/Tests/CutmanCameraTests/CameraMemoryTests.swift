@@ -49,8 +49,8 @@ struct CameraMemoryTests {
 
     /// Every key of the settings, missing or with a value of another version.
     @Test(arguments: [
-        "antiflicker", "focus", "iso", "lutID", "lutInVideo", "lutIntensity", "resolution", "shutter",
-        "stabilization", "wantedFPS", "whiteBalance",
+        "antiflicker", "focus", "iso", "lutID", "lutInVideo", "lutIntensity", "resolution", "saveFormat",
+        "shutter", "stabilization", "wantedFPS", "whiteBalance",
     ])
     func oneSettingNeverLosesTheRest(_ key: String) throws {
         for strange in [nil, ["later": 1]] as [Any?] {

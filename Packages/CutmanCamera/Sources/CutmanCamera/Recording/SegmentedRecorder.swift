@@ -14,7 +14,7 @@ public final class SegmentedRecorder: @unchecked Sendable {
         public let result: Result<RecordedFile, any Error>
     }
 
-    private let limit: Int64
+    var limit: Int64
     private let checkEvery: Int
     private let makeWriter: (_ index: Int) throws -> MovieWriter
     private var current: MovieWriter
@@ -65,9 +65,18 @@ public final class SegmentedRecorder: @unchecked Sendable {
     }
 
     var isReady: Bool { current.isReady }
+    var isReadyForAudio: Bool { current.isReadyForAudio && previous?.writer.isReadyForAudio != false }
 
     /// Frames the file being written could not take.
     var dropped: Int { current.dropped }
+
+    /// Frames kept in memory, the file before included.
+    var held: Int { current.held + (previous?.writer.held ?? 0) }
+
+    func retry() throws {
+        try previous?.writer.retry()
+        try current.retry()
+    }
 
     /// Bytes of the file being written.
     public var currentBytes: Int64 { current.bytes }

@@ -21,6 +21,7 @@ extension CameraSettings {
         } else {
             parts.append("Nessun LUT")
         }
+        if saveFormat != .standard { parts.append(saveFormat.name) }
         return parts.joined(separator: " · ")
     }
 
@@ -43,6 +44,7 @@ extension CameraSettings {
         compare(.lut, { lutName($0.lutID) }, lutID == preset.lutID)
         compare(.lutIntensity, { "\(Self.whole(Double($0.lutIntensity) * 100)) %" }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
+        compare(.saveFormat, { $0.saveFormat.name }, saveFormat == preset.saveFormat)
         return found
     }
 
@@ -111,7 +113,7 @@ extension StabilizationMode {
 public struct SettingDifference: Sendable, Equatable, Identifiable {
     public enum Setting: String, Sendable, CaseIterable {
         case resolution, frameRate, stabilization, iso, shutter, antiflicker, focus, whiteBalance, lut, lutIntensity
-        case lutInVideo
+        case lutInVideo, saveFormat
 
         public var name: String {
             switch self {
@@ -126,6 +128,7 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
             case .lut: "LUT"
             case .lutIntensity: "Intensità del LUT"
             case .lutInVideo: "LUT nel video"
+            case .saveFormat: "Salva"
             }
         }
     }
