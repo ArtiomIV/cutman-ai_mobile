@@ -1,0 +1,143 @@
+import Foundation
+
+/// The split picture: what its halves are, for the two labels. The line and
+/// the labels are the screen's; the picture is already split, down the middle
+/// of the video as it is seen.
+public struct Comparison: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// «Confronta» in the LUT panel.
+        case lut
+        /// «Importa LUT», «Crea il tuo LUT».
+        case candidate
+        /// The PRO panel: the left half is still.
+        case adjusting(ManualControl)
+    }
+
+    public var kind: Kind
+    public var left: String
+    public var right: String
+}
+
+/// Only on the screen: none of this ever reaches the file.
+extension CameraController {
+    /// What the halves of the picture are; `nil` = it is whole.
+    public var comparison: Comparison? {
+        guard !isSplitOffForRate else { return nil }
+        if let adjusting {
+            let name = adjusting.control == .iso ? "ISO " : ""
+            return Comparison(
+                kind: .adjusting(adjusting.control), left: "Prima · \(name)\(adjusting.before)",
+                right: "Adesso · \(name)\(text(adjusting.control))")
+        }
+        if candidate != nil { return Comparison(kind: .candidate, left: "Prima", right: "Dopo") }
+        if isComparingLUT { return Comparison(kind: .lut, left: "Senza LUT", right: "Con il LUT") }
+        return nil
+    }
+
+    /// Above 60 fps a recording needs the whole phone: the picture stays whole
+    /// until the stop, then it splits again.
+    public var isSplitOffForRate: Bool {
+        guard let active, active.fps > Self.topAidsFPS else { return false }
+        return state == .recording || state.isClosing
+    }
+
+    /// The reason to show next to «Confronta» when it cannot be used, or `nil`.
+    public var compareOffText: String? {
+        if isSplitOffForRate { return "Mentre registri a \(active?.fps ?? 0) fps il confronto è spento." }
+        return book.current.lutID == nil || isLUTMissing ? "Scegli un LUT per confrontarlo." : nil
+    }
+
+    /// With «Nessuno» there is nothing to compare.
+    public var canCompareLUT: Bool {
+        book.current.lutID != nil && !isLUTMissing && !isAway && !isSplitOffForRate
+    }
+
+    /// «Confronta». Also while recording: the file does not change.
+    /// - Returns: whether it is on.
+    @discardableResult
+    public func compareLUT(_ on: Bool) -> Bool {
+        isComparingLUT = on && canCompareLUT
+        showPreview()
+        return isComparingLUT
+    }
+
+    /// Shows a table that is not saved, on the right half; the file keeps the
+    /// LUT in use. `nil` = away with it.
+    public func preview(_ table: CubeLUT?) {
+        stopCooking()
+        show(candidate: table)
+    }
+
+    func show(candidate table: CubeLUT?) {
+        candidate = isAway ? nil : table
+        showPreview()
+    }
+
+    /// The finger touched ISO, shutter or white: the picture of now stays on
+    /// the left. Before the first change; more calls do nothing.
+    /// - Returns: false for the focus and while recording: the picture stays
+    ///   whole, the control works the same.
+    @discardableResult
+    public func beginAdjusting(_ control: ManualControl) async -> Bool {
+        guard control != .focus, state == .ready else { return false }
+        if adjusting?.control == control { return true }
+        // «Auto» says little: the value iOS was using.
+        let before = await driver.readout()?.text(control) ?? text(control)
+        guard state == .ready else { return false }
+        // Another control: a new picture of before.
+        if adjusting != nil {
+            adjusting = nil
+            showPreview()
+        }
+        adjusting = (control, before)
+        showPreview()
+        return true
+    }
+
+    /// The finger left the control, or the panel closed.
+    public func endAdjusting() {
+        guard adjusting != nil else { return }
+        adjusting = nil
+        showPreview()
+    }
+
+    /// The screen turned: clockwise degrees at which it shows the frame, as
+    /// for `PreviewGeometry`.
+    public func setPreviewRotation(_ degrees: Int) {
+        previewRotation = degrees
+        showPreview()
+    }
+
+    /// The picture is whole again.
+    func endComparisons() {
+        stopCooking()
+        adjusting = nil
+        candidate = nil
+        isComparingLUT = false
+        showPreview()
+    }
+
+    /// Tells the camera, only what is new.
+    func showPreview() {
+        var setup = PreviewSetup()
+        setup.rotation = previewRotation
+        if isSplitOffForRate {
+            setup.split = .off
+        } else if adjusting != nil {
+            setup.split = .frozen
+        } else if let candidate {
+            setup.split = .candidate(candidate, intensity: 1)
+        } else if isComparingLUT {
+            setup.split = .lut
+        }
+        if !areAidsOffForRate {
+            setup.peaking = aids.peaking
+            setup.zebra = aids.zebra
+        }
+        guard setup != shownPreview else { return }
+        shownPreview = setup
+        driver.setPreview(setup)
+    }
+
+    private var isAway: Bool { state == .off || state.isUnavailable }
+}

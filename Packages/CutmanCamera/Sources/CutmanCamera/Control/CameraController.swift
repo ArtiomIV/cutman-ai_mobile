@@ -9,6 +9,8 @@ public struct CameraEnvironment: Sendable {
     public var freeBytes: @Sendable () -> Int64?
     /// A LUT by id: built in or imported. `nil` = deleted.
     public var lut: @Sendable (String) -> CubeLUT?
+    /// The imported and created LUTs; when given, it answers instead of `lut`.
+    public var library: LUTLibrary?
     /// Closed recordings, in order: to the queue and to the gallery.
     public var recorded: @Sendable ([StoredRecording]) async -> Void
     /// Saved data that cannot be read, kept somewhere before it is written over.
@@ -19,7 +21,8 @@ public struct CameraEnvironment: Sendable {
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
-        keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init
+        keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
+        library: LUTLibrary? = nil
     ) {
         self.load = load
         self.save = save
@@ -28,7 +31,10 @@ public struct CameraEnvironment: Sendable {
         self.recorded = recorded
         self.keepAside = keepAside
         self.now = now
+        self.library = library
     }
+
+    func table(_ id: String) -> CubeLUT? { library.map { $0.table(id) } ?? lut(id) }
 }
 
 /// What the camera remembers between launches.
@@ -38,6 +44,7 @@ struct CameraMemory: Codable, Equatable {
     var galleryCopy = true
     /// Measured bytes per minute, by `CameraController.rateKey`.
     var measured: [String: Int64] = [:]
+    var aids = CameraAids()
 }
 
 extension CameraMemory {
@@ -49,6 +56,7 @@ extension CameraMemory {
         lensID = saved.tolerant(.lensID, nil)
         galleryCopy = saved.tolerant(.galleryCopy, true)
         measured = saved.readable(.measured)
+        aids = saved.tolerant(.aids, CameraAids())
     }
 
     /// - Returns: the memory, `nil` when it cannot be read; `isWhole` = no
@@ -90,7 +98,10 @@ public struct ClosedRecording: Sendable, Equatable {
 @MainActor
 @Observable
 public final class CameraController {
-    public private(set) var state = RecordingState.off
+    public private(set) var state = RecordingState.off {
+        // Some of what the screen adds waits while a file is being written.
+        didSet { if state != oldValue { showPreview() } }
+    }
     public private(set) var book = PresetBook()
     public private(set) var lensID = ""
     public private(set) var active: ActiveCapture?
@@ -103,7 +114,11 @@ public final class CameraController {
     public private(set) var isFocusLocked = false
     /// The LUT in use was deleted: recording goes on without it.
     public private(set) var isLUTMissing = false
+    /// The app's own, then the imported and created ones.
+    public private(set) var luts = LUTItem.builtIn
     public private(set) var galleryCopy = true
+    /// `setAids`.
+    public internal(set) var aids = CameraAids()
     /// What iOS really turned on; `nil` until known.
     public private(set) var activeStabilization: StabilizationMode?
     /// iOS holds the camera now: «Riprendi» cannot work yet.
@@ -113,13 +128,32 @@ public final class CameraController {
     /// `record()` could not open the file or the encoder; cleared by the next one.
     public private(set) var startFailed = false
 
+    /// Why the last `change` or `use` answered false; cleared by the next one.
+    public private(set) var refusal: ChangeRefusal?
+
     public let capabilities: CameraCapabilities
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).
     public var lutFrameRateLimit: Int?
 
-    @ObservationIgnored private let driver: any CaptureDriving
+    /// The split picture (`CameraController+Compare.swift`).
+    var isComparingLUT = false
+    var candidate: CubeLUT?
+    /// The control being moved, and what it was before.
+    var adjusting: (control: ManualControl, before: String)?
+    /// The recipe to show next, and the one being made (`+Recipe`).
+    @ObservationIgnored var wantedRecipe: (recipe: LUTRecipe, base: CubeLUT?)?
+    @ObservationIgnored var cooking: Task<Void, Never>?
+    @ObservationIgnored var previewRotation = 90
+    @ObservationIgnored var shownPreview = PreviewSetup()
+
+    /// What changes many times a second.
+    public let live = LiveValues()
+    /// The strip of the LUTs (`showThumbnails`).
+    public let thumbnails = LUTThumbnails()
+
+    @ObservationIgnored let driver: any CaptureDriving
     @ObservationIgnored private let store: RecordingStore
-    @ObservationIgnored private let environment: CameraEnvironment
+    @ObservationIgnored let environment: CameraEnvironment
     @ObservationIgnored private var memory = CameraMemory()
     @ObservationIgnored private var hasMicrophone = false
     /// The interruption on the screen cut a recording: only the operator
@@ -127,6 +161,15 @@ public final class CameraController {
     @ObservationIgnored private var wasRecordingCut = false
     /// The session died; `driver.start()` brings it back.
     @ObservationIgnored private var isSessionDown = false
+    /// `watchValues`.
+    @ObservationIgnored var watching: Task<Void, Never>?
+    /// The audio levels, while they are on the screen.
+    @ObservationIgnored var hearing: Task<Void, Never>?
+    /// `showThumbnails`.
+    @ObservationIgnored var drawingThumbnails: Task<Void, Never>?
+    /// What the session was last configured for: only a change of these needs
+    /// `configure` again.
+    @ObservationIgnored private var configured: Configured?
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// The file being opened (`false` = it could not be), then the files being
     /// closed, then their way to the queue and the gallery.
@@ -153,6 +196,8 @@ public final class CameraController {
         }
         book = memory.book
         galleryCopy = memory.galleryCopy
+        aids = memory.aids
+        readLUTs()
         lensID = Self.lens(memory.lensID, in: capabilities)
         let events = driver.events
         listening = Task { [weak self] in
@@ -163,7 +208,20 @@ public final class CameraController {
         }
     }
 
-    deinit { listening?.cancel() }
+    deinit {
+        listening?.cancel()
+        watching?.cancel()
+        hearing?.cancel()
+        drawingThumbnails?.cancel()
+    }
+
+    private struct Configured: Equatable {
+        var lensID: String
+        var resolution: VideoResolution
+        var fps: Int
+        var stabilization: StabilizationMode
+        var microphone: Bool
+    }
 
     /// The remembered lens if this phone has it, else the 1x.
     private static func lens(_ id: String?, in capabilities: CameraCapabilities) -> String {
@@ -181,6 +239,7 @@ public final class CameraController {
 
     private func openNow(camera: Bool, microphone: Bool) async {
         hasMicrophone = microphone
+        configured = nil
         guard camera else {
             apply(.failed(.cameraDenied))
             return
@@ -197,6 +256,7 @@ public final class CameraController {
         await startSession()
         checkSpace()
         apply(.opened)
+        followAudio()
         await readStabilization()
     }
 
@@ -206,7 +266,12 @@ public final class CameraController {
         await inOrder {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
+            self.watchValues(false)
+            self.endComparisons()
+            self.showThumbnails(false)
+            self.thumbnails.clear()
             await self.driver.stop()
+            self.followAudio()
             self.isSessionInterrupted = false
             self.activeStabilization = nil
         }
@@ -265,8 +330,6 @@ public final class CameraController {
             _ = await reconfigure()
             return false
         }
-        zoom = 1
-        isFocusLocked = false
         remember()
         return true
     }
@@ -286,23 +349,50 @@ public final class CameraController {
         let before = book
         var next = book
         try edit(&next)
-        if state == .recording || state.isClosing,
-            next.current.resolution != before.current.resolution || next.current.wantedFPS != before.current.wantedFPS
-                || next.current.stabilization != before.current.stabilization
-        {
-            return false
-        }
+        refusal = refusal(for: next.current)
+        guard refusal == nil else { return false }
         book = next
         if next.current != before.current, state != .off, !state.isUnavailable {
             guard await reconfigure() else {
                 book = before
                 _ = await reconfigure()
+                refusal = .cameraFailed
                 return false
             }
         }
         remember()
         return true
     }
+
+    /// Whether these settings can be put in use now; `nil` = yes. To say it
+    /// before the tap.
+    public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
+        guard state == .recording || state.isClosing else { return nil }
+        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization]
+        let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
+            .filter(fixed.contains)
+        return changed.isEmpty ? nil : .whileRecording(changed)
+    }
+
+    /// A tap on a preset: in use at once.
+    /// - Returns: whether it is (if not, `refusal` says why), and the way back
+    ///   when changes that were not saved were left (`undoPreset`).
+    @discardableResult
+    public func selectPreset(_ id: UUID) async throws(PresetError) -> (isApplied: Bool, undo: PresetBook.Undo?) {
+        guard book.presets.contains(where: { $0.id == id }) else { throw .notFound }
+        var undo: PresetBook.Undo?
+        let isApplied = (try? await use { undo = try $0.select(id) }) ?? false
+        return (isApplied, isApplied ? undo : nil)
+    }
+
+    /// «Annulla» after `selectPreset`.
+    @discardableResult
+    public func undoPreset(_ undo: PresetBook.Undo) async -> Bool {
+        await use { $0.undo(undo) }
+    }
+
+    /// After any change of the library.
+    func readLUTs() { luts = environment.library?.all ?? LUTItem.builtIn }
 
     public func setGalleryCopy(_ on: Bool) {
         galleryCopy = on
@@ -339,6 +429,7 @@ public final class CameraController {
         guard space != .stop, !isTooHotForRate else { return }
         let isResuming = state.isInterrupted
         apply(.record)
+        endAdjusting()
         wasRecordingCut = false
         lastClosed = nil
         startFailed = false
@@ -535,14 +626,32 @@ public final class CameraController {
         else { return false }
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
-        let table = settings.lutID.flatMap(environment.lut)
+        let table = settings.lutID.flatMap(environment.table)
         do {
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
-            active = try await driver.configure(lens: lensID, settings: settings, fps: fps, audio: hasMicrophone)
+            let wanted = Configured(
+                lensID: lensID, resolution: settings.resolution, fps: fps, stabilization: settings.stabilization,
+                microphone: hasMicrophone)
+            var isDone = false
+            if configured == wanted { isDone = await driver.apply(settings) }
+            if !isDone {
+                let isSameLens = configured?.lensID == wanted.lensID
+                configured = nil
+                active = try await driver.configure(
+                    lens: wanted.lensID, settings: settings, fps: fps, audio: hasMicrophone)
+                configured = wanted
+                // The camera starts again from its own zoom and from
+                // automatic: the screen must not say otherwise.
+                isFocusLocked = false
+                zoom = isSameLens && zoom != 1 ? await driver.setZoom(zoom) : 1
+            }
         } catch {
             return false
         }
         isLUTMissing = settings.lutID != nil && table == nil
+        if isComparingLUT, table == nil { compareLUT(false) }
+        // The rate decides about the aids.
+        showPreview()
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
         await readStabilization()
         return true
@@ -574,10 +683,11 @@ public final class CameraController {
         return Int64(200_000_000 * pixels / Double(3840 * 2160 * 30))
     }
 
-    private func remember() {
+    func remember() {
         memory.book = book
         memory.lensID = lensID
         memory.galleryCopy = galleryCopy
+        memory.aids = aids
         if let data = try? JSONEncoder().encode(memory) { environment.save(data) }
     }
 }

@@ -14,29 +14,15 @@ public enum LUTRendererError: Error, Sendable, Equatable {
 ///
 /// `render` is called from one queue (the frames'); `setLUT` from any.
 public final class LUTRenderer: @unchecked Sendable {
-    // @unchecked: `lut` is touched only under `lock`; `pool`, `poolSize` and
-    // the texture cache only inside `render`, on the frames' queue.
-    private struct Loaded {
-        let texture: MTLTexture
-        let parameters: Parameters
-    }
-
-    /// Same layout as in the shader.
-    private struct Parameters {
-        var domainMin: SIMD4<Float>
-        var domainScale: SIMD4<Float>
-        /// x = intensity, y = (N-1)/N, z = 0.5/N.
-        var values: SIMD4<Float>
-    }
-
+    // @unchecked: `lut` is touched only under `lock`; `pool` and `textures`
+    // only inside `render`, on the frames' queue.
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLComputePipelineState
-    private let cache: CVMetalTextureCache
+    private let textures: FrameTextures
     private let lock = NSLock()
-    private var lut: Loaded?
-    private var pool: CVPixelBufferPool?
-    private var poolSize = (width: 0, height: 0)
+    private var lut: LoadedLUT?
+    private var pool = FramePool()
 
     public init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
@@ -46,12 +32,9 @@ public final class LUTRenderer: @unchecked Sendable {
         guard let function = library.makeFunction(name: "applyLUT") else {
             throw LUTRendererError.failed("shader")
         }
-        var cache: CVMetalTextureCache?
-        CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
-        guard let cache else { throw LUTRendererError.failed("texture cache") }
         self.device = device
         self.queue = queue
-        self.cache = cache
+        textures = try FrameTextures(device: device)
         pipeline = try device.makeComputePipelineState(function: function)
     }
 
@@ -61,35 +44,12 @@ public final class LUTRenderer: @unchecked Sendable {
             lock.withLock { lut = nil }
             return
         }
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type3D
-        // Filterable on every iPhone, unlike 32-bit float; the entries are 0...1.
-        descriptor.pixelFormat = .rgba16Unorm
-        descriptor.width = table.size
-        descriptor.height = table.size
-        descriptor.depth = table.size
-        descriptor.usage = .shaderRead
-        guard let texture = device.makeTexture(descriptor: descriptor) else {
-            throw LUTRendererError.failed("LUT texture")
+        if let same = lock.withLock({ lut }), same.table == table {
+            lock.withLock { lut = same.with(intensity: intensity) }
+            return
         }
-        var texels: [UInt16] = []
-        texels.reserveCapacity(table.entries.count * 4)
-        for entry in table.entries {
-            let scaled = (entry * 65535).rounded(.toNearestOrEven)
-            texels += [UInt16(scaled.x), UInt16(scaled.y), UInt16(scaled.z), .max]
-        }
-        let row = table.size * 8
-        texels.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress else { return }
-            texture.replace(
-                region: MTLRegionMake3D(0, 0, 0, table.size, table.size, table.size), mipmapLevel: 0, slice: 0,
-                withBytes: base, bytesPerRow: row, bytesPerImage: row * table.size)
-        }
-        let side = Float(table.size)
-        let parameters = Parameters(
-            domainMin: SIMD4(table.domainMin, 0), domainScale: SIMD4(1 / (table.domainMax - table.domainMin), 0),
-            values: SIMD4(min(intensity, 1), (side - 1) / side, 0.5 / side, 0))
-        lock.withLock { lut = Loaded(texture: texture, parameters: parameters) }
+        let loaded = try LoadedLUT(table, intensity: intensity, device: device)
+        lock.withLock { lut = loaded }
     }
 
     /// The frame with the LUT on it, or the same buffer when there is none.
@@ -99,12 +59,11 @@ public final class LUTRenderer: @unchecked Sendable {
         guard format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else {
             throw LUTRendererError.unsupportedPixelFormat(format)
         }
-        let output = try makeOutput(width: CVPixelBufferGetWidth(source), height: CVPixelBufferGetHeight(source))
-        CVBufferPropagateAttachments(source, output)
-        let lumaIn = try texture(source, plane: 0, writable: false)
-        let chromaIn = try texture(source, plane: 1, writable: false)
-        let lumaOut = try texture(output, plane: 0, writable: true)
-        let chromaOut = try texture(output, plane: 1, writable: true)
+        let output = try pool.buffer(like: source)
+        let lumaIn = try textures.texture(source, plane: 0, writable: false)
+        let chromaIn = try textures.texture(source, plane: 1, writable: false)
+        let lumaOut = try textures.texture(output, plane: 0, writable: true)
+        let chromaOut = try textures.texture(output, plane: 1, writable: true)
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
             throw LUTRendererError.failed("command buffer")
         }
@@ -114,55 +73,14 @@ public final class LUTRenderer: @unchecked Sendable {
             encoder.setTexture(CVMetalTextureGetTexture(plane), index: index)
         }
         encoder.setTexture(lut.texture, index: 4)
-        encoder.setBytes(&parameters, length: MemoryLayout<Parameters>.stride, index: 0)
-        // One thread per chroma sample: a 2x2 block of pixels.
-        let width = pipeline.threadExecutionWidth
-        let group = MTLSize(width: width, height: pipeline.maxTotalThreadsPerThreadgroup / width, depth: 1)
-        let columns = CVPixelBufferGetWidthOfPlane(source, 1)
-        let rows = CVPixelBufferGetHeightOfPlane(source, 1)
-        encoder.dispatchThreadgroups(
-            MTLSize(
-                width: (columns + group.width - 1) / group.width,
-                height: (rows + group.height - 1) / group.height, depth: 1),
-            threadsPerThreadgroup: group)
+        encoder.setBytes(&parameters, length: MemoryLayout<LoadedLUT.Parameters>.stride, index: 0)
+        encoder.dispatch(pipeline, over: source)
         encoder.endEncoding()
         commands.commit()
         // The texture wrappers must live until the GPU is done.
         withExtendedLifetime((lumaIn, chromaIn, lumaOut, chromaOut)) { commands.waitUntilCompleted() }
         if let error = commands.error { throw LUTRendererError.failed(error.localizedDescription) }
         return output
-    }
-
-    private func makeOutput(width: Int, height: Int) throws -> CVPixelBuffer {
-        if pool == nil || poolSize != (width, height) {
-            let attributes: [CFString: Any] = [
-                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
-                kCVPixelBufferIOSurfacePropertiesKey: [String: Any](),
-                kCVPixelBufferMetalCompatibilityKey: true,
-            ]
-            var created: CVPixelBufferPool?
-            CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &created)
-            pool = created
-            poolSize = (width, height)
-        }
-        var buffer: CVPixelBuffer?
-        if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) }
-        guard let buffer else { throw LUTRendererError.failed("pixel buffer") }
-        return buffer
-    }
-
-    private func texture(_ buffer: CVPixelBuffer, plane: Int, writable: Bool) throws -> CVMetalTexture {
-        let usage: MTLTextureUsage = writable ? .shaderWrite : .shaderRead
-        let attributes = [kCVMetalTextureUsage: usage.rawValue] as CFDictionary
-        var texture: CVMetalTexture?
-        let status = CVMetalTextureCacheCreateTextureFromImage(
-            nil, cache, buffer, attributes, plane == 0 ? .r8Unorm : .rg8Unorm,
-            CVPixelBufferGetWidthOfPlane(buffer, plane), CVPixelBufferGetHeightOfPlane(buffer, plane), plane, &texture)
-        guard status == kCVReturnSuccess, let texture else {
-            throw LUTRendererError.failed("plane \(plane): \(status)")
-        }
-        return texture
     }
 
     private static let shader = """

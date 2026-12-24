@@ -60,6 +60,13 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var log: [String] = []
     private var url: URL?
     private var lutOn = false
+    private var canApply = true
+    private var values: CameraReadout?
+    private var setups: [PreviewSetup] = []
+    private var small: SmallFrame?
+    private var asked = 0
+    private var isMetering = false
+    private var sound: [AudioLevel] = []
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
     private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
@@ -77,6 +84,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         get { lock.withLock { state.stabilization } }
         set { lock.withLock { state.stabilization = newValue } }
     }
+    /// Off = a camera that knows only `configure`.
+    var applies: Bool { get { lock.withLock { canApply } } set { lock.withLock { canApply = newValue } } }
+    var now: CameraReadout? { get { lock.withLock { values } } set { lock.withLock { values = newValue } } }
     /// `configure`, `startRecording` and `stopRecording` wait for these.
     var configuring: Latch? {
         get { lock.withLock { latches.configuring } }
@@ -127,6 +137,29 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
     func focus(at point: SIMD2<Double>?, locked: Bool) async {}
+    func apply(_ settings: CameraSettings) async -> Bool {
+        lock.withLock {
+            if canApply { log.append("apply") }
+            return canApply
+        }
+    }
+    /// Every `setPreview`, in order.
+    var previews: [PreviewSetup] { lock.withLock { setups } }
+    func setPreview(_ setup: PreviewSetup) { lock.withLock { setups.append(setup) } }
+    /// What `smallFrame` gives, and how many times it was asked.
+    var picture: SmallFrame? { get { lock.withLock { small } } set { lock.withLock { small = newValue } } }
+    var picturesAsked: Int { lock.withLock { asked } }
+    func smallFrame(rotation: Int) async -> SmallFrame? {
+        lock.withLock {
+            asked += 1
+            return small
+        }
+    }
+    var metering: Bool { lock.withLock { isMetering } }
+    var levels: [AudioLevel] { get { lock.withLock { sound } } set { lock.withLock { sound = newValue } } }
+    func setAudioMeter(_ on: Bool) { lock.withLock { isMetering = on } }
+    func audioLevels() -> [AudioLevel] { metering ? levels : [] }
+    func readout() async -> CameraReadout? { now }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }
 }
@@ -149,13 +182,15 @@ final class Outside: @unchecked Sendable {
     private func add(_ items: [StoredRecording]) { lock.withLock { handed += items } }
     private func keep(_ data: Data) { lock.withLock { aside.append(data) } }
 
-    var environment: CameraEnvironment {
+    var environment: CameraEnvironment { environment(library: nil) }
+
+    func environment(library: LUTLibrary?) -> CameraEnvironment {
         CameraEnvironment(
             load: { self.saved }, save: { self.saved = $0 }, freeBytes: { self.freeBytes },
             lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: {
                 self.add($0)
                 await self.copy?.wait()
-            }, keepAside: { self.keep($0) })
+            }, keepAside: { self.keep($0) }, library: library)
     }
 }

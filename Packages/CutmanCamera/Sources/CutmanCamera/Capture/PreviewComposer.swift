@@ -1,0 +1,372 @@
+import CoreVideo
+import Foundation
+import Metal
+
+/// What the screen shows besides the frame of the file. Never in the file.
+public struct PreviewSetup: Sendable, Equatable {
+    public enum Split: Sendable, Equatable {
+        case off
+        /// Left without the LUT in use, right with it; both live.
+        case lut
+        /// Left as the sensor gives it, right with a table that is not saved.
+        case candidate(CubeLUT, intensity: Float)
+        /// Left the last frame before, still; right live. Never while recording.
+        case frozen
+    }
+
+    /// Clockwise degrees at which the screen shows the frame: it decides where
+    /// the left is.
+    public var rotation = 90
+    public var split = Split.off
+    /// Green on what is sharp.
+    public var peaking = false
+    /// Stripes where the sensor is at its limit.
+    public var zebra = false
+
+    public init() {}
+
+    /// The screen gets the very frame of the file: no work at all.
+    var isPlain: Bool { split == .off && !peaking && !zebra }
+}
+
+/// Where the left of the screen is on the sensor's frame.
+struct ScreenAxis: Equatable {
+    /// `x` on the screen (0...1) = dot(direction, point of the frame) + offset.
+    var direction: SIMD2<Float>
+    var offset: Float
+
+    /// The same turns as `PreviewGeometry.sensorPoint`, the other way.
+    init(rotation: Int) {
+        switch ((rotation % 360) + 360) % 360 {
+        case 90: (direction, offset) = (SIMD2(0, -1), 1)
+        case 180: (direction, offset) = (SIMD2(-1, 0), 1)
+        case 270: (direction, offset) = (SIMD2(0, 1), 0)
+        default: (direction, offset) = (SIMD2(1, 0), 0)
+        }
+    }
+
+    func isLeft(_ point: SIMD2<Float>) -> Bool { (point * direction).sum() + offset < 0.5 }
+}
+
+/// Draws comparisons and aids on a copy of the frame, for the screen only.
+///
+/// The frames' queue never waits for it: one pass at a time, and a frame that
+/// finds the pass before still running is not shown. `submit` is called from
+/// one queue (the frames'); `set` from any.
+final class PreviewComposer: @unchecked Sendable {
+    // @unchecked: `state` is touched only under `lock`; `textures`, `pool` and
+    // `frozenPool` only inside `submit`, on the frames' queue.
+    enum Outcome: Equatable {
+        /// Nothing to draw: show the frame itself.
+        case plain
+        /// It will be delivered.
+        case taken
+        /// The pass before is not over: this frame is not shown.
+        case skipped
+    }
+
+    private struct State {
+        var setup = PreviewSetup()
+        var candidate: LoadedLUT?
+        var frozen: CVPixelBuffer?
+        var isBusy = false
+        var passes = 0
+        var failures = 0
+    }
+
+    /// Same layout as in the shader.
+    private struct Parameters {
+        /// xy = direction, z = offset of `ScreenAxis`.
+        var axis: SIMD4<Float>
+        /// x = split (0 none, 1 live, 2 frozen), y = candidate, z = peaking, w = zebra.
+        var mode: SIMD4<UInt32>
+        /// x = peaking threshold, y = zebra threshold, z = stripe period in
+        /// chroma samples, w = reach of the peaking in pixels.
+        var tuning: SIMD4<Float>
+    }
+
+    /// Difference of brightness (0...1) between two near pixels: noise stays
+    /// under it, a sharp edge does not.
+    static let peakingThreshold: Float = 0.14
+    /// Brightness from which detail is lost, before the LUT.
+    static let zebraThreshold: Float = 0.97
+
+    private let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLComputePipelineState
+    private let textures: FrameTextures
+    /// Bound where the shader does not read: something must be.
+    private let identity: LoadedLUT
+    private let lock = NSLock()
+    private var state = State()
+    private var pool = FramePool()
+    private var frozenPool = FramePool()
+    /// Tests make the pass slow with this.
+    var delay = 0.0
+
+    init() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+            throw LUTRendererError.noMetal
+        }
+        let library = try device.makeLibrary(source: Self.shader, options: nil)
+        guard let function = library.makeFunction(name: "composePreview") else {
+            throw LUTRendererError.failed("shader")
+        }
+        self.device = device
+        self.queue = queue
+        pipeline = try device.makeComputePipelineState(function: function)
+        textures = try FrameTextures(device: device)
+        identity = try LoadedLUT(CubeLUT(size: 2) { $0 }, intensity: 1, device: device)
+    }
+
+    /// Passes done, for the tests and the statistics.
+    var passes: Int { lock.withLock { state.passes } }
+    /// Frames shown without what was asked.
+    var failures: Int { lock.withLock { state.failures } }
+    var isFrozen: Bool { lock.withLock { state.frozen != nil } }
+
+    /// From the next frame on. Asking for `.frozen` again after another split
+    /// takes a new frame.
+    func set(_ setup: PreviewSetup) throws {
+        var loaded: LoadedLUT?
+        if case .candidate(let table, let intensity) = setup.split {
+            let before = lock.withLock { state.candidate }
+            loaded =
+                before?.table == table
+                ? before?.with(intensity: intensity) : try LoadedLUT(table, intensity: intensity, device: device)
+        }
+        lock.withLock {
+            if setup.split != .frozen || state.setup.split != .frozen { state.frozen = nil }
+            state.candidate = loaded
+            state.setup = setup
+        }
+    }
+
+    /// - Parameters:
+    ///   - original: as the sensor gave it. Only read.
+    ///   - shown: the same with the LUT in use, or the same buffer. Only read:
+    ///     it may be on its way to the file.
+    ///   - deliver: the picture for the screen, on a queue of Metal's.
+    func submit(
+        original: CVPixelBuffer, shown: CVPixelBuffer, isRecording: Bool,
+        deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
+    ) -> Outcome {
+        let (now, isBusy) = lock.withLock { () -> (State, Bool) in
+            // A recording always shows what it records: the still half goes,
+            // and does not come back when it ends.
+            if isRecording, state.setup.split == .frozen {
+                state.setup.split = .off
+                state.frozen = nil
+            }
+            return (state, state.isBusy)
+        }
+        guard !now.setup.isPlain else {
+            pool.empty()
+            frozenPool.empty()
+            return .plain
+        }
+        guard !isBusy else { return .skipped }
+        do {
+            try pass(now, original, shown, deliver)
+            return .taken
+        } catch {
+            lock.withLock { state.failures += 1 }
+            return .plain
+        }
+    }
+
+    private func pass(
+        _ now: State, _ original: CVPixelBuffer, _ shown: CVPixelBuffer,
+        _ deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
+    ) throws {
+        for frame in [original, shown] {
+            let format = CVPixelBufferGetPixelFormatType(frame)
+            guard format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else {
+                throw LUTRendererError.unsupportedPixelFormat(format)
+            }
+        }
+        guard let commands = queue.makeCommandBuffer() else { throw LUTRendererError.failed("command buffer") }
+        let output = try pool.buffer(like: shown)
+        // Everything the GPU reads or writes, alive until it is done.
+        var used: [CVMetalTexture] = []
+        func planes(_ buffer: CVPixelBuffer, writable: Bool = false) throws -> [MTLTexture] {
+            try (0...1).map { plane in
+                let wrapped = try textures.texture(buffer, plane: plane, writable: writable)
+                used.append(wrapped)
+                guard let texture = CVMetalTextureGetTexture(wrapped) else {
+                    throw LUTRendererError.failed("plane \(plane)")
+                }
+                return texture
+            }
+        }
+        let shownPlanes = try planes(shown)
+        var frozen = now.frozen
+        var frozenPlanes = shownPlanes
+        if now.setup.split == .frozen {
+            if let frozen, CVPixelBufferGetWidth(frozen) == CVPixelBufferGetWidth(shown) {
+                frozenPlanes = try planes(frozen)
+            } else {
+                // The first one: copied, or the camera would miss a buffer.
+                let copy = try frozenPool.buffer(like: shown)
+                frozenPlanes = try planes(copy, writable: true)
+                guard let blit = commands.makeBlitCommandEncoder() else { throw LUTRendererError.failed("blit") }
+                for (from, to) in zip(shownPlanes, frozenPlanes) { blit.copy(from: from, to: to) }
+                blit.endEncoding()
+                frozenPlanes = try planes(copy)
+                frozen = copy
+            }
+        }
+        let bound = try planes(original) + shownPlanes + frozenPlanes + planes(output, writable: true)
+        guard let encoder = commands.makeComputeCommandEncoder() else { throw LUTRendererError.failed("encoder") }
+        let look = now.candidate ?? identity
+        encoder.setComputePipelineState(pipeline)
+        for (index, texture) in bound.enumerated() { encoder.setTexture(texture, index: index) }
+        encoder.setTexture(look.texture, index: bound.count)
+        var lookParameters = look.parameters
+        var parameters = Self.parameters(now, height: CVPixelBufferGetHeight(shown))
+        encoder.setBytes(&lookParameters, length: MemoryLayout<LoadedLUT.Parameters>.stride, index: 0)
+        encoder.setBytes(&parameters, length: MemoryLayout<Parameters>.stride, index: 1)
+        encoder.dispatch(pipeline, over: shown)
+        encoder.endEncoding()
+
+        lock.withLock {
+            state.isBusy = true
+            // Unless it was let go of in the meantime.
+            if state.setup.split == .frozen { state.frozen = frozen }
+        }
+        let held = Unchecked((used, original, shown, frozen))
+        let made = Unchecked(output)
+        let delay = delay
+        commands.addCompletedHandler { [self] commands in
+            let failed = commands.error != nil
+            let done: @Sendable () -> Void = {
+                withExtendedLifetime(held) {}
+                self.finished(failed: failed)
+                deliver(failed ? Unchecked(held.value.2) : made)
+            }
+            if delay > 0 {
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: done)
+            } else {
+                done()
+            }
+        }
+        commands.commit()
+    }
+
+    private func finished(failed: Bool) {
+        lock.withLock {
+            state.isBusy = false
+            state.passes += 1
+            if failed { state.failures += 1 }
+        }
+    }
+
+    private static func parameters(_ now: State, height: Int) -> Parameters {
+        let axis = ScreenAxis(rotation: now.setup.rotation)
+        let split: UInt32 =
+            switch now.setup.split {
+            case .off: 0
+            case .lut, .candidate: 1
+            case .frozen: 2
+            }
+        return Parameters(
+            axis: SIMD4(axis.direction.x, axis.direction.y, axis.offset, 0),
+            mode: SIMD4(split, now.candidate == nil ? 0 : 1, now.setup.peaking ? 1 : 0, now.setup.zebra ? 1 : 0),
+            // Lines as thick on the screen at 4K and at 1080p.
+            tuning: SIMD4(
+                peakingThreshold, zebraThreshold, max(4, Float(height / 90)), max(1, (Float(height) / 1080).rounded())))
+    }
+
+    /// The colour of the candidate is the same sum as in `LUTRenderer`: a test
+    /// compares the two.
+    private static let shader = """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        struct Look { float4 domainMin; float4 domainScale; float4 values; };
+        struct Parameters { float4 axis; uint4 mode; float4 tuning; };
+
+        kernel void composePreview(
+            texture2d<float, access::read> lumaOriginal [[texture(0)]],
+            texture2d<float, access::read> chromaOriginal [[texture(1)]],
+            texture2d<float, access::read> lumaShown [[texture(2)]],
+            texture2d<float, access::read> chromaShown [[texture(3)]],
+            texture2d<float, access::read> lumaFrozen [[texture(4)]],
+            texture2d<float, access::read> chromaFrozen [[texture(5)]],
+            texture2d<float, access::write> lumaOut [[texture(6)]],
+            texture2d<float, access::write> chromaOut [[texture(7)]],
+            texture3d<float, access::sample> lut [[texture(8)]],
+            constant Look &look [[buffer(0)]],
+            constant Parameters &p [[buffer(1)]],
+            uint2 at [[thread_position_in_grid]])
+        {
+            uint2 size = uint2(chromaOut.get_width(), chromaOut.get_height());
+            if (at.x >= size.x || at.y >= size.y) return;
+            int2 last = int2(lumaOut.get_width() - 1, lumaOut.get_height() - 1);
+            int2 pixels[4];
+            for (uint i = 0; i < 4; i++) pixels[i] = min(int2(at * 2 + uint2(i & 1, i >> 1)), last);
+
+            float2 uv = (float2(at) + 0.5) / float2(size);
+            bool left = p.mode.x != 0 && dot(uv, p.axis.xy) + p.axis.z < 0.5;
+            if (left && p.mode.x == 2) {
+                for (uint i = 0; i < 4; i++) lumaOut.write(lumaFrozen.read(uint2(pixels[i])), uint2(pixels[i]));
+                chromaOut.write(chromaFrozen.read(at), at);
+                return;
+            }
+
+            float4 luma;
+            float4 chroma;
+            if (!left && p.mode.y != 0) {
+                constexpr sampler linear(coord::normalized, address::clamp_to_edge, filter::linear);
+                float2 c = (chromaOriginal.read(at).rg * 255.0 - 128.0) / 224.0;
+                float3 offset = float3(1.5748 * c.y, -0.187324 * c.x - 0.468124 * c.y, 1.8556 * c.x);
+                float2 sum = float2(0.0);
+                for (uint i = 0; i < 4; i++) {
+                    float y = (lumaOriginal.read(uint2(pixels[i])).r * 255.0 - 16.0) / 219.0;
+                    float3 rgb = saturate(y + offset);
+                    float3 position = saturate((rgb - look.domainMin.xyz) * look.domainScale.xyz);
+                    float3 graded = lut.sample(linear, position * look.values.y + look.values.z).rgb;
+                    rgb = mix(rgb, graded, look.values.x);
+                    float outY = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+                    sum += float2((rgb.b - outY) / 1.8556, (rgb.r - outY) / 1.5748);
+                    luma[i] = (outY * 219.0 + 16.0) / 255.0;
+                }
+                chroma = float4((sum / 4.0 * 224.0 + 128.0) / 255.0, 0.0, 0.0);
+            } else if (left || p.mode.y != 0) {
+                for (uint i = 0; i < 4; i++) luma[i] = lumaOriginal.read(uint2(pixels[i])).r;
+                chroma = chromaOriginal.read(at);
+            } else {
+                for (uint i = 0; i < 4; i++) luma[i] = lumaShown.read(uint2(pixels[i])).r;
+                chroma = chromaShown.read(at);
+            }
+
+            bool sharp = false;
+            if (p.mode.z != 0) {
+                int reach = int(p.tuning.w);
+                for (uint i = 0; i < 4; i++) {
+                    int2 q = pixels[i];
+                    float across = lumaOriginal.read(uint2(min(q.x + reach, last.x), q.y)).r
+                        - lumaOriginal.read(uint2(max(q.x - reach, 0), q.y)).r;
+                    float down = lumaOriginal.read(uint2(q.x, min(q.y + reach, last.y))).r
+                        - lumaOriginal.read(uint2(q.x, max(q.y - reach, 0))).r;
+                    sharp = sharp || max(abs(across), abs(down)) * 255.0 / 219.0 > p.tuning.x;
+                }
+            }
+            if (sharp) {
+                // Green: 0.1, 1, 0.3.
+                luma = float4((0.758 * 219.0 + 16.0) / 255.0);
+                chroma = float4((float2(-0.247, -0.418) * 224.0 + 128.0) / 255.0, 0.0, 0.0);
+            } else if (p.mode.w != 0) {
+                float level = 0.0;
+                for (uint i = 0; i < 4; i++) level += lumaOriginal.read(uint2(pixels[i])).r / 4.0;
+                uint period = uint(p.tuning.z);
+                if ((level * 255.0 - 16.0) / 219.0 >= p.tuning.y && (at.x + at.y) % period < period / 2) {
+                    luma = float4((0.08 * 219.0 + 16.0) / 255.0);
+                    chroma = float4(128.0 / 255.0);
+                }
+            }
+            for (uint i = 0; i < 4; i++) lumaOut.write(float4(luma[i]), uint2(pixels[i]));
+            chromaOut.write(chroma, at);
+        }
+        """
+}

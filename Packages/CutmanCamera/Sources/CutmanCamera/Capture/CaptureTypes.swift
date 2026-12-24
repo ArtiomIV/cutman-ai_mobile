@@ -81,4 +81,30 @@ public protocol CaptureDriving: Sendable {
     /// Clockwise degrees (0, 90, 180, 270) that make a video level the way
     /// the phone is held now; `nil` = not known.
     func captureRotation() async -> Int?
+    /// New ISO, shutter, focus or white on the format in use, without touching
+    /// the session: at every step of a slider, also while recording.
+    /// - Returns: false when it must be done with `configure`.
+    func apply(_ settings: CameraSettings) async -> Bool
+    /// The values of the sensor now; `nil` = not known.
+    func readout() async -> CameraReadout?
+    /// What the screen shows besides the frame of the file; from the next
+    /// frame on.
+    func setPreview(_ setup: PreviewSetup)
+    /// The next frame, small and upright; `nil` when none comes.
+    /// - Parameter rotation: clockwise degrees that show the frame upright.
+    func smallFrame(rotation: Int) async -> SmallFrame?
+    /// Measures the sound that goes to the file; off, nothing is measured.
+    func setAudioMeter(_ on: Bool)
+    /// One per channel the microphone gives; empty without sound.
+    func audioLevels() -> [AudioLevel]
+}
+
+/// What a camera without a sensor does not have to write.
+extension CaptureDriving {
+    public func apply(_ settings: CameraSettings) async -> Bool { false }
+    public func readout() async -> CameraReadout? { nil }
+    public func setPreview(_ setup: PreviewSetup) {}
+    public func smallFrame(rotation: Int) async -> SmallFrame? { nil }
+    public func setAudioMeter(_ on: Bool) {}
+    public func audioLevels() -> [AudioLevel] { [] }
 }
