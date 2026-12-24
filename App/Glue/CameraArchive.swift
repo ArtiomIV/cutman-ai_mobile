@@ -9,7 +9,17 @@ import Foundation
 struct CameraArchive: CameraRecordings {
     let store: RecordingStore
     var library = VideoLibrary()
-    var gallery = GalleryWriter()
+    /// Adds the file to the gallery (`GalleryWriter.save`).
+    var addToGallery: @Sendable (URL, String, Date, @escaping @Sendable (String) -> Void) async throws -> String = {
+        try await GalleryWriter().save($0, name: $1, created: $2, willSave: $3)
+    }
+    /// Whether the gallery has it, as far as the app may look.
+    var isInGallery: @Sendable (String) -> Bool = { VideoLibrary().video(localIdentifier: $0) != nil }
+    private let copies = CopiesRunning()
+
+    init(store: RecordingStore) {
+        self.store = store
+    }
 
     /// `Application Support/Camera`; `nil` when it cannot be made (disk full).
     static let live: CameraArchive? = {
@@ -70,21 +80,41 @@ struct CameraArchive: CameraRecordings {
 
     // MARK: - Gallery
 
-    /// The safety copy. The link is on disk before the library knows the
-    /// video, so it is never sent a second time.
+    /// The safety copy, made once: whoever asks while it is being made waits
+    /// for that one.
     @discardableResult
     func saveCopy(_ id: UUID) async -> Bool {
-        guard let item = store.recording(id), store.hasMovie(id) else { return false }
+        await copies.once(id) { await makeCopy(id) }
+    }
+
+    /// The link is on disk before the library knows the video, so it is never
+    /// sent a second time.
+    private func makeCopy(_ id: UUID) async -> Bool {
+        guard let item = store.recording(id) else { return false }
+        var earlier: String?
+        switch item.gallery {
+        case .started(let identifier), .saved(let identifier):
+            if isInGallery(identifier) {
+                try? store.setGallery(id, .saved(localIdentifier: identifier))
+                store.freeIfSafe(id)
+                return true
+            }
+            earlier = identifier
+        case .off, .wanted, .failed: break
+        }
+        guard store.hasMovie(id) else { return false }
         let store = store
         do {
-            let identifier = try await gallery.save(
-                store.movieURL(id), name: item.originalName, created: item.startedAt
-            ) { try? store.setGallery(id, .started(localIdentifier: $0)) }
+            let identifier = try await addToGallery(store.movieURL(id), item.originalName, item.startedAt) {
+                try? store.setGallery(id, .started(localIdentifier: $0))
+            }
             try store.setGallery(id, .saved(localIdentifier: identifier))
             store.freeIfSafe(id)
             return true
         } catch {
-            try? store.setGallery(id, .failed)
+            // Without the Photos permission every video looks missing: the
+            // link to an earlier copy is kept, or it would be a stranger.
+            try? store.setGallery(id, earlier.map { .started(localIdentifier: $0) } ?? .failed)
             return false
         }
     }
@@ -94,29 +124,34 @@ struct CameraArchive: CameraRecordings {
     func finishCopies() async {
         for item in store.all where item.state == .finished {
             switch item.gallery {
-            case .started(let identifier):
-                if library.video(localIdentifier: identifier) != nil {
-                    try? store.setGallery(item.id, .saved(localIdentifier: identifier))
-                    store.freeIfSafe(item.id)
-                } else {
-                    await saveCopy(item.id)
-                }
-            case .wanted, .failed:
-                await saveCopy(item.id)
-            case .off, .saved:
-                break
+            case .started, .wanted, .failed: await saveCopy(item.id)
+            case .off, .saved: break
             }
         }
     }
 
     func copyInGallery(_ id: UUID) -> String? {
         guard case .saved(let identifier) = store.recording(id)?.gallery,
-            library.video(localIdentifier: identifier) != nil
+            isInGallery(identifier)
         else { return nil }
         return identifier
     }
 
     private func size(_ id: UUID) -> Int64? {
         (try? FileManager.default.attributesOfItem(atPath: store.movieURL(id).path))?[.size] as? Int64
+    }
+}
+
+/// The gallery copies being made now, one for each recording.
+private actor CopiesRunning {
+    private var running: [UUID: Task<Bool, Never>] = [:]
+
+    func once(_ id: UUID, _ work: @escaping @Sendable () async -> Bool) async -> Bool {
+        if let same = running[id] { return await same.value }
+        let task = Task { await work() }
+        running[id] = task
+        let done = await task.value
+        running[id] = nil
+        return done
     }
 }

@@ -7,6 +7,75 @@ import Testing
 
 @testable import CutmanMobile
 
+/// One copy for each recording, over a false gallery (no permission needed).
+@Suite("Camera recordings: one gallery copy")
+struct CameraCopyTests {
+    private final class Gallery: @unchecked Sendable {
+        // @unchecked: every member is touched only under `lock`.
+        private let lock = NSLock()
+        private var videos: [String] = []
+        private var allowed = true
+        private var tried = 0
+        var saved: [String] { lock.withLock { videos } }
+        var tries: Int { lock.withLock { tried } }
+        var isAllowed: Bool { get { lock.withLock { allowed } } set { lock.withLock { allowed = newValue } } }
+        func has(_ id: String) -> Bool { lock.withLock { allowed && videos.contains(id) } }
+        func add(_ willSave: @Sendable (String) -> Void) async throws -> String {
+            let id: String? = lock.withLock {
+                tried += 1
+                return allowed ? "G\(tried)" : nil
+            }
+            guard let id else { throw GalleryWriter.Failure.notAllowed }
+            willSave(id)
+            try await Task.sleep(for: .milliseconds(150))
+            lock.withLock { videos.append(id) }
+            return id
+        }
+    }
+
+    private func made(_ gallery: Gallery) throws -> (CameraArchive, UUID) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("copy-\(UUID().uuidString)")
+        var archive = CameraArchive(store: try RecordingStore(root: root))
+        archive.addToGallery = { _, _, _, willSave in try await gallery.add(willSave) }
+        archive.isInGallery = { gallery.has($0) }
+        let item = try archive.store.begin(at: Date(), galleryCopy: true)
+        try Data([1]).write(to: archive.store.movieURL(item.id))
+        try archive.store.finish(item.id)
+        return (archive, item.id)
+    }
+
+    @Test("asked by three at once: one copy, the same answer")
+    func once() async throws {
+        let gallery = Gallery()
+        let (archive, id) = try made(gallery)
+        async let first = archive.saveCopy(id)
+        async let second: Void = archive.finishCopies()
+        async let third = archive.secure(recordingID: "cam1-\(id.uuidString)")
+        let answers = await (first, third)
+        await second
+        #expect(answers == (true, true))
+        #expect(gallery.saved.count == 1 && gallery.tries == 1)
+        #expect(archive.store.recording(copiedAs: "G1")?.id == id)
+    }
+
+    @Test("a copy that was there already is not made again, and its link is never lost")
+    func alreadyThere() async throws {
+        let gallery = Gallery()
+        let (archive, id) = try made(gallery)
+        #expect(await archive.saveCopy(id))
+        // As a crash between the gallery and the last note leaves it.
+        try archive.store.setGallery(id, .started(localIdentifier: "G1"))
+        // The permission is taken away: the copy is there, but not seen.
+        gallery.isAllowed = false
+        #expect(await archive.saveCopy(id) == false)
+        #expect(archive.store.recording(copiedAs: "G1")?.id == id, "not a stranger")
+        gallery.isAllowed = true
+        #expect(await archive.saveCopy(id))
+        #expect(gallery.saved == ["G1"])
+        #expect(archive.store.recording(id)?.gallery == .saved(localIdentifier: "G1"))
+    }
+}
+
 /// The camera's gallery copy, with the simulator's real library (T16.18).
 @Suite(
     "Camera recordings and their gallery copy", .serialized,
