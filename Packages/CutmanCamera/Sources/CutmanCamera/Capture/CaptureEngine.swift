@@ -18,6 +18,7 @@
         private let frames = DispatchQueue(label: "cutman.camera.frames", qos: .userInteractive)
         private let catalog = LensCatalog()
         private let router: FrameRouter
+        private let meter = SharedAudioMeter()
         private let videoOutput = AVCaptureVideoDataOutput()
         private let audioOutput = AVCaptureAudioDataOutput()
 
@@ -393,6 +394,10 @@
 
         public func smallFrame(rotation: Int) async -> SmallFrame? { await router.smallFrame(rotation: rotation) }
 
+        public func setAudioMeter(_ on: Bool) { meter.set(on) }
+
+        public func audioLevels() -> [AudioLevel] { meter.levels }
+
         public func setPreview(_ setup: PreviewSetup) { router.setPreview(setup) }
 
         // MARK: - Recording
@@ -510,6 +515,7 @@
         ) {
             if output === audioOutput {
                 record { try $0.append(audio: sample) }
+                meter.hear(sample)
                 return
             }
             guard let original = CMSampleBufferGetImageBuffer(sample) else { return }

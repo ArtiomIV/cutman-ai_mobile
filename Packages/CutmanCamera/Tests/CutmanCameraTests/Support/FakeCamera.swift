@@ -65,6 +65,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var setups: [PreviewSetup] = []
     private var small: SmallFrame?
     private var asked = 0
+    private var isMetering = false
+    private var sound: [AudioLevel] = []
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
     private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
@@ -153,6 +155,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
             return small
         }
     }
+    var metering: Bool { lock.withLock { isMetering } }
+    var levels: [AudioLevel] { get { lock.withLock { sound } } set { lock.withLock { sound = newValue } } }
+    func setAudioMeter(_ on: Bool) { lock.withLock { isMetering = on } }
+    func audioLevels() -> [AudioLevel] { metering ? levels : [] }
     func readout() async -> CameraReadout? { now }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }

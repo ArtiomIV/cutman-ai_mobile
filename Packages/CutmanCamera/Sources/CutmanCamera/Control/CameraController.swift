@@ -44,6 +44,7 @@ struct CameraMemory: Codable, Equatable {
     var galleryCopy = true
     /// Measured bytes per minute, by `CameraController.rateKey`.
     var measured: [String: Int64] = [:]
+    var aids = CameraAids()
 }
 
 extension CameraMemory {
@@ -55,6 +56,7 @@ extension CameraMemory {
         lensID = saved.tolerant(.lensID, nil)
         galleryCopy = saved.tolerant(.galleryCopy, true)
         measured = saved.readable(.measured)
+        aids = saved.tolerant(.aids, CameraAids())
     }
 
     /// - Returns: the memory, `nil` when it cannot be read; `isWhole` = no
@@ -112,6 +114,8 @@ public final class CameraController {
     /// The app's own, then the imported and created ones.
     public private(set) var luts = LUTItem.builtIn
     public private(set) var galleryCopy = true
+    /// `setAids`.
+    public internal(set) var aids = CameraAids()
     /// What iOS really turned on; `nil` until known.
     public private(set) var activeStabilization: StabilizationMode?
     /// iOS holds the camera now: «Riprendi» cannot work yet.
@@ -156,6 +160,8 @@ public final class CameraController {
     @ObservationIgnored private var isSessionDown = false
     /// `watchValues`.
     @ObservationIgnored var watching: Task<Void, Never>?
+    /// The audio levels, while they are on the screen.
+    @ObservationIgnored var hearing: Task<Void, Never>?
     /// `showThumbnails`.
     @ObservationIgnored var drawingThumbnails: Task<Void, Never>?
     /// What the session was last configured for: only a change of these needs
@@ -187,6 +193,7 @@ public final class CameraController {
         }
         book = memory.book
         galleryCopy = memory.galleryCopy
+        aids = memory.aids
         readLUTs()
         lensID = Self.lens(memory.lensID, in: capabilities)
         let events = driver.events
@@ -201,6 +208,7 @@ public final class CameraController {
     deinit {
         listening?.cancel()
         watching?.cancel()
+        hearing?.cancel()
         drawingThumbnails?.cancel()
     }
 
@@ -245,6 +253,7 @@ public final class CameraController {
         await startSession()
         checkSpace()
         apply(.opened)
+        followAudio()
         await readStabilization()
     }
 
@@ -259,6 +268,7 @@ public final class CameraController {
             self.showThumbnails(false)
             self.thumbnails.clear()
             await self.driver.stop()
+            self.followAudio()
             self.isSessionInterrupted = false
             self.activeStabilization = nil
         }
@@ -637,6 +647,8 @@ public final class CameraController {
         }
         isLUTMissing = settings.lutID != nil && table == nil
         if isComparingLUT, table == nil { compareLUT(false) }
+        // The rate decides about the aids.
+        showPreview()
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
         await readStabilization()
         return true
@@ -668,10 +680,11 @@ public final class CameraController {
         return Int64(200_000_000 * pixels / Double(3840 * 2160 * 30))
     }
 
-    private func remember() {
+    func remember() {
         memory.book = book
         memory.lensID = lensID
         memory.galleryCopy = galleryCopy
+        memory.aids = aids
         if let data = try? JSONEncoder().encode(memory) { environment.save(data) }
     }
 }

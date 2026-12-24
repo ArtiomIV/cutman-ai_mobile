@@ -92,7 +92,7 @@ extension CameraController {
         showPreview()
     }
 
-    /// Everything of the screen goes back to the plain picture.
+    /// The picture is whole again.
     func endComparisons() {
         stopCooking()
         adjusting = nil
@@ -111,6 +111,10 @@ extension CameraController {
             setup.split = .candidate(candidate, intensity: 1)
         } else if isComparingLUT {
             setup.split = .lut
+        }
+        if !areAidsOffForRate {
+            setup.peaking = aids.peaking
+            setup.zebra = aids.zebra
         }
         guard setup != shownPreview else { return }
         shownPreview = setup

@@ -30,6 +30,9 @@ public enum ManualControl: String, Sendable, CaseIterable {
 public final class LiveValues {
     /// `nil` when not asked (`CameraController.watchValues`) or not known.
     public internal(set) var readout: CameraReadout?
+    /// One per channel: two only if the microphone gives stereo. Empty when
+    /// the aid is off or there is no sound.
+    public internal(set) var audio: [AudioLevel] = []
 
     /// The value to show for a control: «640», «1/100», «45 %», «5600 K».
     public func text(_ control: ManualControl) -> String {

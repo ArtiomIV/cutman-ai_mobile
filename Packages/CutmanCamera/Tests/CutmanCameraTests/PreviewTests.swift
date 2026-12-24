@@ -193,6 +193,53 @@ import Testing
         #expect(try await picture(router, source) === source, "nor after it")
     }
 
+    // MARK: - Aids
+
+    private func isGreen(_ color: SIMD3<Float>) -> Bool { color.y > 0.9 && color.x < 0.2 && color.z < 0.4 }
+
+    /// Two edges between the same greys, one sharp and one out of focus.
+    @Test(arguments: [1, 6]) func onlySharpEdgesAreGreen(scale: Int) async throws {
+        let (width, height) = (640 * scale, 360 * scale)
+        let source = try frame(SIMD3(repeating: 0.3), width: width, height: height)
+        CVPixelBufferLockBaseAddress(source, [])
+        let luma = try #require(CVPixelBufferGetBaseAddressOfPlane(source, 0)).assumingMemoryBound(to: UInt8.self)
+        for y in 0..<height {
+            for x in 0..<width {
+                let step: Float = x < width / 4 ? 0 : 1
+                // Back down slowly around 3/4.
+                let slope = ((Float(x) / Float(scale) - 460) / 40).clamped(to: 0...1)
+                luma[y * CVPixelBufferGetBytesPerRowOfPlane(source, 0) + x] =
+                    UInt8(((0.3 + 0.4 * (step - slope)) * 219 + 16).rounded())
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(source, [])
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.peaking = true })
+        let made = try await picture(router, source)
+        for y in [2, height / 2, height - 3] {
+            let green = try (0..<width).filter { isGreen(try color(of: made, x: $0, y: y)) }
+            #expect(!green.isEmpty && green.count <= 4 * max(1, scale), "\(green.count) wide")
+            #expect(green.allSatisfy { Swift.abs($0 - width / 4) <= 2 * max(1, scale) }, "the soft one stays")
+        }
+    }
+
+    /// Before the LUT: one that darkens does not hide a burnt sky, one that
+    /// brightens does not make one.
+    @Test func zebraIsAboutTheSensor() async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.zebra = true })
+        func dark(_ grey: Float, _ table: CubeLUT) async throws -> Double {
+            try router.lut.setLUT(table)
+            let made = try await picture(router, frame(SIMD3(repeating: grey)))
+            let row = try (0..<640).map { try color(of: made, x: $0, y: 100).y }
+            return Double(row.filter { $0 < 0.12 }.count) / 640
+        }
+        let darker = CubeLUT { $0 * 0.5 }
+        let brighter = CubeLUT { ($0 * 2).clamped(lowerBound: .zero, upperBound: .one) }
+        #expect(try await Swift.abs(dark(1, darker) - 0.5) < 0.05, "half stripe, half picture")
+        #expect(try await dark(0.9, brighter) == 0)
+    }
+
     private func chart() throws -> CVPixelBuffer {
         let source = try frame(.zero)
         let colours: [SIMD3<Float>] = (0..<24).map {

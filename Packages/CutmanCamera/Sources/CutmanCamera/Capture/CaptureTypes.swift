@@ -93,6 +93,10 @@ public protocol CaptureDriving: Sendable {
     /// The next frame, small and upright; `nil` when none comes.
     /// - Parameter rotation: clockwise degrees that show the frame upright.
     func smallFrame(rotation: Int) async -> SmallFrame?
+    /// Measures the sound that goes to the file; off, nothing is measured.
+    func setAudioMeter(_ on: Bool)
+    /// One per channel the microphone gives; empty without sound.
+    func audioLevels() -> [AudioLevel]
 }
 
 /// What a camera without a sensor does not have to write.
@@ -101,4 +105,6 @@ extension CaptureDriving {
     public func readout() async -> CameraReadout? { nil }
     public func setPreview(_ setup: PreviewSetup) {}
     public func smallFrame(rotation: Int) async -> SmallFrame? { nil }
+    public func setAudioMeter(_ on: Bool) {}
+    public func audioLevels() -> [AudioLevel] { [] }
 }
