@@ -47,6 +47,19 @@
             let client = MobileAPIClient(endpoint: endpoint, pin: "Xo_Y6mAp5Ariu-TLo_EuhuXU58zc5TX3yewPcoM-rnM")
             await #expect(throws: MobileAPIError.transport(.cannotConnectToHost)) { try await client.health() }
         }
+
+        @Test("a server that is already gone is stopped at once, and leaves nothing behind")
+        func stopAfterTheServerDied() async throws {
+            let server = try await OpenSSLServer.start()
+            server.crash()
+            // Time for the pipe to reach its end: the reader must let go of it by itself.
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!server.isReading)
+            let started = ContinuousClock.now
+            server.stop()
+            #expect(ContinuousClock.now - started < .seconds(10))
+            #expect(!FileManager.default.fileExists(atPath: server.directory.path))
+        }
     }
 
     /// `openssl s_server -WWW` serving `<dir>/www/m/v1/health` (health.json).
@@ -56,7 +69,7 @@
         let port: Int
         let pin: String
         private let process: Process
-        private let directory: URL
+        let directory: URL
 
         private init(port: Int, pin: String, process: Process, directory: URL) {
             self.port = port
@@ -68,20 +81,30 @@
         static func start() async throws -> OpenSSLServer {
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("cutman-tls-\(UUID().uuidString)")
+            do {
+                return try await start(in: directory)
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                throw error
+            }
+        }
+
+        private static func start(in directory: URL) async throws -> OpenSSLServer {
             let www = directory.appendingPathComponent("www")
             try FileManager.default.createDirectory(
                 at: www.appendingPathComponent("m/v1"), withIntermediateDirectories: true)
             try TestResources.fixture("health").write(to: www.appendingPathComponent("m/v1/health"))
 
             func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
-            try openssl(["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", path("key.pem")])
-            try openssl([
+            try await openssl(["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", path("key.pem")])
+            try await openssl([
                 "req", "-new", "-x509", "-key", path("key.pem"), "-subj", "/CN=cutman-tls-test", "-days", "1",
                 "-out", path("cert.pem"),
             ])
-            try openssl(["x509", "-in", path("cert.pem"), "-pubkey", "-noout"]).write(to: URL(fileURLWithPath: path("pub.pem")))
-            try openssl(["pkey", "-pubin", "-in", path("pub.pem"), "-outform", "der", "-out", path("pub.der")])
-            let digest = try openssl(["dgst", "-sha256", "-binary", path("pub.der")])
+            let publicKey = try await openssl(["x509", "-in", path("cert.pem"), "-pubkey", "-noout"])
+            try publicKey.write(to: URL(fileURLWithPath: path("pub.pem")))
+            try await openssl(["pkey", "-pubin", "-in", path("pub.pem"), "-outform", "der", "-out", path("pub.der")])
+            let digest = try await openssl(["dgst", "-sha256", "-binary", path("pub.der")])
             try #require(digest.count == 32)
             let pin = Base64URL.encode(digest)
 
@@ -95,48 +118,87 @@
                 process.currentDirectoryURL = www
                 let output = LockedText()
                 let pipe = Pipe()
-                pipe.fileHandleForReading.readabilityHandler = { handle in output.append(handle.availableData) }
+                pipe.fileHandleForReading.readabilityHandler = { handle in
+                    let data = handle.availableData
+                    // Empty is the end of the file: without this the handler is called for ever.
+                    if data.isEmpty { handle.readabilityHandler = nil } else { output.append(data) }
+                }
                 process.standardOutput = pipe
                 process.standardError = pipe
-                try process.run()
-                // Ready when it prints ACCEPT; gone means the port was taken.
-                for _ in 0..<100 where process.isRunning && !output.text.contains("ACCEPT") {
-                    try await Task.sleep(for: .milliseconds(50))
+                do {
+                    try process.run()
+                    // Ready when it prints ACCEPT; gone means the port was taken.
+                    for _ in 0..<100 where process.isRunning && !output.text.contains("ACCEPT") {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                } catch {
+                    end(process)
+                    throw error
                 }
                 if process.isRunning, output.text.contains("ACCEPT") {
                     return OpenSSLServer(port: port, pin: pin, process: process, directory: directory)
                 }
-                if process.isRunning { process.terminate() }
-                pipe.fileHandleForReading.readabilityHandler = nil
+                end(process)
             }
             throw OpenSSLError(message: "s_server did not start")
         }
 
         func stop() {
-            if process.isRunning {
-                process.terminate()
-                process.waitUntilExit()
-            }
-            (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+            Self.end(process)
             try? FileManager.default.removeItem(at: directory)
         }
 
+        /// The server dies by itself, for the test of `stop()`.
+        func crash() {
+            kill(process.processIdentifier, SIGKILL)
+        }
+
+        /// Whether somebody still listens to what the server prints.
+        var isReading: Bool {
+            (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler != nil
+        }
+
+        /// Ends a process in a bounded time. Never `waitUntilExit()`: it was seen
+        /// blocked for ever on an openssl that had already exited.
+        private static func end(_ process: Process) {
+            (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+            guard process.isRunning else { return }
+            process.terminate()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while process.isRunning, ContinuousClock.now < deadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+
         /// Runs `/usr/bin/openssl` with arguments (never a shell) and returns stdout.
+        /// The output goes through a file: reading a pipe to its end has no deadline.
         @discardableResult
-        private static func openssl(_ arguments: [String]) throws -> Data {
+        private static func openssl(_ arguments: [String]) async throws -> Data {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cutman-openssl-\(UUID().uuidString)")
+            try Data().write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let stdout = try FileHandle(forWritingTo: file)
+            defer { try? stdout.close() }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
             process.arguments = arguments
-            let stdout = Pipe()
             process.standardOutput = stdout
             process.standardError = FileHandle.nullDevice
             try process.run()
-            let data = stdout.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+            defer { end(process) }
+            let deadline = ContinuousClock.now + .seconds(20)
+            while process.isRunning, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard !process.isRunning else {
+                throw OpenSSLError(message: "openssl \(arguments.first ?? "") did not end")
+            }
             guard process.terminationStatus == 0 else {
                 throw OpenSSLError(message: "openssl \(arguments.first ?? "") failed")
             }
-            return data
+            return try Data(contentsOf: file)
         }
     }
 
