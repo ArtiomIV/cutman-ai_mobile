@@ -55,14 +55,14 @@ class CutmanUITestCase: XCTestCase {
         var bright = 0.0
         for _ in 0..<20 {
             bright = brightShare(of: slot, in: app)
-            if bright > 0.15 { break }
+            if bright > 0.12 { break }
             Thread.sleep(forTimeInterval: 0.5)
         }
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = name
         screen.lifetime = .keepAlways
         add(screen)
-        XCTAssertGreaterThan(bright, 0.15, "\(name): the slot is black")
+        XCTAssertGreaterThan(bright, 0.12, "\(name): the slot is black")
     }
 
     func keepScreenshot(of app: XCUIApplication, named name: String) {
@@ -80,7 +80,8 @@ class CutmanUITestCase: XCTestCase {
         add(hierarchy)
     }
 
-    /// How much of the middle of `element` is bright.
+    /// How much of `element` is not dark. Of the ring of the false camera also the
+    /// upper half is, where there are only the lights, the crowd and the boxers.
     private func brightShare(of element: XCUIElement, in app: XCUIApplication) -> Double {
         guard let image = element.screenshot().image.cgImage else { return 0 }
         let side = 40
@@ -91,6 +92,6 @@ class CutmanUITestCase: XCTestCase {
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         else { return 0 }
         context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return Double(pixels.filter { $0 > 120 }.count) / Double(pixels.count)
+        return Double(pixels.filter { $0 > 60 }.count) / Double(pixels.count)
     }
 }

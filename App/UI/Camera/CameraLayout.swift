@@ -9,6 +9,7 @@ struct CameraLayout: Equatable {
     /// The room of the buttons, under the picture or at its side.
     static let band = 94.0
     private static let bar = 44.0
+    static let toolsHeight = 58.0
 
     let size: CGSize
     let isLandscape: Bool
@@ -60,6 +61,10 @@ struct CameraLayout: Equatable {
         let bottom = isLandscape ? video.maxY : min(video.maxY, controls.minY)
         return CGRect(x: topBar.minX, y: topBar.maxY, width: topBar.width, height: bottom - topBar.maxY)
     }
+
+    /// Of the tools of a phone lying down: a small one needs the room for what
+    /// they open.
+    var toolsWidth: Double { overlay.width < 620 ? 228 : 264 }
 
     /// The buttons lie over the picture.
     var isBandOverPicture: Bool { controls.intersection(video).height > 8 && !isLandscape }

@@ -26,7 +26,7 @@ final class LUTCardsUITests: CutmanUITestCase {
             name.tap()
             name.typeText(" 2\n")
             app.buttons["card.done"].tap()
-            waitFor("value == 'Caldo 2'", app.buttons["camera.pill.lut"])
+            waitFor("value == 'Caldo 2'", app.buttons["camera.tool.lut"])
             XCTAssertTrue(element(app, "camera.notice").label.contains("in uso"))
         }
     }
@@ -52,7 +52,7 @@ final class LUTCardsUITests: CutmanUITestCase {
         XCTAssertTrue(name.isHittable)
         name.typeText("\n")
         app.buttons["card.done"].tap()
-        waitFor("value == 'Il mio 2 sala'", app.buttons["camera.pill.lut"])
+        waitFor("value == 'Il mio 2 sala'", app.buttons["camera.tool.lut"])
         keepScreenshot(of: app, named: "crea-in-uso")
     }
 

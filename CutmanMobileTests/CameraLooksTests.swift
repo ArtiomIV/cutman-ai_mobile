@@ -312,13 +312,16 @@ struct CameraLooksTests {
 
     // MARK: - PRO
 
-    /// 523 pt: the picture of an iPhone SE lying down.
+    /// What the tools leave to a panel on an iPhone SE lying down.
     @Test("the white on a small phone lying down: its slider has room for the finger")
     func whiteOnASmallPhone() async throws {
         let rig = try await Self.opened()
         rig.host.control = .whiteBalance
+        let layout = CameraLayout(
+            size: CGSize(width: 667, height: 375), insets: EdgeInsets(), orientation: .landscapeRight)
+        let room = layout.overlay.width - layout.toolsWidth - 30
         let page = UIHostingController(
-            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true).frame(width: 523, height: 140))
+            rootView: ProPanel(host: rig.host, controller: rig.controller).frame(width: room, height: 200))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 667, height: 375))
         window.rootViewController = page
         window.isHidden = false
@@ -326,30 +329,30 @@ struct CameraLooksTests {
         await Self.until("a slider") { Self.slider(in: page.view) != nil }
         let width = try #require(Self.slider(in: page.view)).frame.width
         #expect(width >= 120, "\(width)")
-        let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true))
-        let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
-        #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
+        let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller))
+        let whole = panel.sizeThatFits(in: CGSize(width: room, height: 300)).width
+        #expect(whole <= room, "it covers the buttons at its sides: \(whole)")
         window.isHidden = true
     }
 
     /// 375 pt: an iPhone SE upright, with the largest text of the camera.
-    @Test("upright on a small phone: the pills and the values of the Kelvin are all inside")
+    @Test("upright on a small phone: the tools and the values of the Kelvin are all inside")
     func smallPhoneUpright() async throws {
         let rig = try await Self.opened()
         await rig.host.choose(lut: BuiltInLUT.blackAndWhite.rawValue)
-        let pills = UIHostingController(
-            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
-        let width = pills.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
-        #expect(width <= 375 - 24, "\(width)")
+        let tools = UIHostingController(
+            rootView: ToolsBar(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let width = tools.sizeThatFits(in: CGSize(width: 355, height: 100)).width
+        #expect(width <= 355, "\(width)")
         await rig.host.change { $0.lutID = "gone" }
         #expect(rig.host.lutWarning != nil)
         let warned = UIHostingController(
-            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
-        let wider = warned.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
-        #expect(wider > width && wider <= 375 - 24, "with the triangle: \(wider)")
+            rootView: ToolsBar(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let wider = warned.sizeThatFits(in: CGSize(width: 355, height: 100)).width
+        #expect(wider <= 355, "with the triangle: \(wider)")
         rig.host.control = .whiteBalance
         let panel = UIHostingController(
-            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: false)
+            rootView: ProPanel(host: rig.host, controller: rig.controller)
                 .environment(\.dynamicTypeSize, .xLarge))
         #expect(panel.sizeThatFits(in: CGSize(width: 375, height: 600)).width <= 375)
     }

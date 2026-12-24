@@ -125,6 +125,9 @@ enum CameraWords {
         return tenths % 10 == 0 ? "\(tenths / 10)x" : "\(tenths / 10),\(tenths % 10)x"
     }
 
+    /// «5600K»: over the picture there is little room.
+    static func tight(_ text: String) -> String { text.replacingOccurrences(of: " K", with: "K") }
+
     static func resolution(_ resolution: VideoResolution) -> String {
         resolution == .uhd4K ? "4K" : "1080p"
     }

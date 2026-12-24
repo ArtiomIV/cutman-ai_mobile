@@ -9,6 +9,7 @@ struct ValueSlider: View {
     var range: ClosedRange<Double> = 0...1
     /// Of VoiceOver; the finger is free.
     var step = 0.05
+    var track = SliderTrack.level
     /// The value as it is read.
     let text: String
     var touched: () -> Void = {}
@@ -18,7 +19,7 @@ struct ValueSlider: View {
     @State private var held: Double?
 
     var body: some View {
-        TouchSlider(value: min(max(held ?? value, range.lowerBound), range.upperBound), range: range) {
+        TouchSlider(value: min(max(held ?? value, range.lowerBound), range.upperBound), range: range, track: track) {
             touched()
         } moved: { new in
             held = new
@@ -27,6 +28,7 @@ struct ValueSlider: View {
             held = nil
             left()
         }
+        .background { if track == .light { LightTrack() } }
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
@@ -43,6 +45,7 @@ struct ValueSlider: View {
 private struct TouchSlider: UIViewRepresentable {
     let value: Double
     let range: ClosedRange<Double>
+    let track: SliderTrack
     let touched: () -> Void
     let moved: (Double) -> Void
     let left: () -> Void
@@ -51,7 +54,7 @@ private struct TouchSlider: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UISlider {
         let slider = UISlider()
-        slider.minimumTrackTintColor = UIColor(Palette.yellow)
+        track.dress(slider)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let target = context.coordinator
@@ -106,44 +109,5 @@ private struct TouchSlider: UIViewRepresentable {
             let left = slider.left
             Task { left() }
         }
-    }
-}
-
-/// ✕ of a panel.
-struct CloseButton: View {
-    let identifier: String
-    let close: () -> Void
-
-    var body: some View {
-        Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.text)
-                .frame(width: 44, height: 44)
-                .background(Palette.background, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Chiudi")
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// «Confronta», «Auto»: a round-ended button of a panel, full when it is on.
-struct PanelPillStyle: ButtonStyle {
-    var isOn = false
-    /// It answers why it does nothing: it only looks off.
-    var isDimmed = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.bold))
-            .lineLimit(1)
-            .foregroundStyle(isOn ? Palette.background : Palette.yellow)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .background(isOn ? Palette.yellow : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(isOn ? Palette.yellow : Palette.muted))
-            .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.7 : isDimmed ? 0.45 : 1)
     }
 }

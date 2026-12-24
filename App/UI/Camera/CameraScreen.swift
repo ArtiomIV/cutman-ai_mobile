@@ -54,7 +54,7 @@ struct CameraScreen: View {
             // One picture, live: a card that shows it takes it (over the card).
             let place = host.card?.showsPicture == true ? slot.rect : nil
             let video = host.isClean ? layout.cleanVideo : layout.video
-            CameraPicture(host: host, controller: controller, size: video.size.filling(place?.size), room: place?.size)
+            CameraPicture(host: host, controller: controller, size: video.size.filling(place?.size), room: place?.size, lineTop: layout.topBar.height)
                 .frame(width: (place ?? video).width, height: (place ?? video).height)
                 .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
                 .position(x: (place ?? video).midX, y: (place ?? video).midY)

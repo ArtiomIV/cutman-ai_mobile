@@ -8,6 +8,8 @@ struct CameraPicture: View {
     let size: CGSize
     /// What a card shows of it; `nil` = all, over the screen.
     let room: CGSize?
+    /// Where the bar over the picture ends.
+    let lineTop: Double
     @State private var pinchStart = 1.0
 
     var body: some View {
@@ -39,21 +41,14 @@ struct CameraPicture: View {
         .clipped()
     }
 
-    /// The picture is already split by the camera, in the middle.
+    /// The picture is already split by the camera, in the middle: the line,
+    /// from under the top bar, and in a card its labels.
     private func split(_ comparison: Comparison) -> some View {
-        ZStack {
-            Rectangle().fill(Palette.text).frame(width: 2)
+        ZStack(alignment: .top) {
+            Rectangle().fill(Palette.text).frame(width: 2).padding(.top, room == nil ? lineTop : 0)
             if let room {
-                HStack {
-                    Text(comparison.left)
-                    Spacer()
-                    Text(comparison.right)
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.text)
-                .shadow(color: .black, radius: 2)
-                .padding(10)
-                .frame(width: room.width, height: room.height, alignment: .top)
+                ComparisonLabels(comparison: comparison)
+                    .frame(width: room.width, height: room.height, alignment: .top)
             }
         }
         .allowsHitTesting(false)
