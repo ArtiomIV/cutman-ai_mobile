@@ -31,7 +31,9 @@ struct RootView: View {
                 .tag(AppTab.settings)
         }
         .tint(Palette.yellow)
-        .toasts(model.toast)
+        // Only the picture: not even the clock.
+        .statusBarHidden(camera.isClean)
+        .toasts(model.toast, isHidden: camera.isClean)
         .fullScreenCover(isPresented: $model.isScannerOpen) {
             ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
                 .toasts(model.toast)

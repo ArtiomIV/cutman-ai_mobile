@@ -669,6 +669,18 @@ struct CameraWordsTests {
         #expect(abs(portrait.video.width / portrait.video.height - 9.0 / 16) < 0.001)
         #expect(screen.contains(portrait.video) && screen.contains(portrait.controls))
         #expect(portrait.video.minY >= insets.top)
+        // Alone on the screen: whole, touching two sides, never smaller; the
+        // same place when it cannot grow.
+        func clean(_ layout: CameraLayout, _ screen: CGRect) {
+            let video = layout.cleanVideo
+            let ratio = layout.isLandscape ? 16.0 / 9 : 9.0 / 16
+            #expect(abs(video.width / video.height - ratio) < 0.001)
+            #expect(screen.contains(video.insetBy(dx: 0.01, dy: 0.01)))
+            #expect(abs(video.width - screen.width) < 1 || abs(video.height - screen.height) < 1)
+            #expect(video.width > layout.video.width - 0.01)
+            if insets.top > 20 { #expect(video == layout.video) }
+        }
+        clean(portrait, screen)
         #expect(portrait.controls.maxY <= size.height - insets.bottom - 48, "above the tab bar")
 
         let side = insets.top > 20 ? insets.top : 0
@@ -680,6 +692,7 @@ struct CameraWordsTests {
             #expect(abs(layout.video.width / layout.video.height - 16.0 / 9) < 0.001)
             #expect(CGRect(origin: .zero, size: wide).contains(layout.video.insetBy(dx: 0.01, dy: 0.01)))
             #expect(layout.controls.width >= CameraLayout.recordSide + 8)
+            clean(layout, CGRect(origin: .zero, size: wide))
             #expect(!layout.controls.insetBy(dx: 0.01, dy: 0).intersects(layout.video))
         }
         // The island is on the left in landscapeRight: the button opposite.

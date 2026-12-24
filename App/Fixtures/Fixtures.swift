@@ -67,6 +67,9 @@
         case cameraPROFrozen
         /// 3200 K with one tap: the picture still split.
         case cameraKelvin
+        /// Only the picture.
+        case cameraClean
+        case cameraCleanRecording
         case settingsLUT
         case settingsLUTDelete
         case cameraPresets

@@ -391,6 +391,45 @@ final class TabNavigationUITests: XCTestCase {
         }
     }
 
+    /// Everything away but the picture and «REC», and back with a tap: the
+    /// comparison too. The recording goes on.
+    func testOnlyThePicture() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraReady", landscape: landscape)
+            let clean = app.buttons["camera.clean"]
+            XCTAssertTrue(clean.waitForExistence(timeout: 60))
+            waitFor("isEnabled == true", clean, 20)
+            if !landscape {
+                app.buttons["camera.pill.lut"].tap()
+                app.buttons["LUT Freddo"].tap()
+                app.buttons["camera.lut.compare"].tap()
+                XCTAssertTrue(element(app, "camera.comparison").waitForExistence(timeout: 5))
+            }
+            let record = app.buttons["camera.record"]
+            record.tap()
+            waitFor("label == 'Ferma'", record)
+            clean.tap()
+            let back = app.buttons["camera.showControls"]
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            XCTAssertEqual(back.label, "Mostra i comandi")
+            XCTAssertEqual(back.value as? String, "Sta registrando")
+            waitFor("exists == false", record)
+            XCTAssertFalse(app.tabBars.firstMatch.isHittable)
+            for gone in ["camera.pill.lut", "camera.clean", "camera.settings", "camera.back", "camera.format"] {
+                XCTAssertFalse(app.buttons[gone].exists, gone)
+            }
+            XCTAssertFalse(element(app, "camera.comparison").exists)
+            XCTAssertFalse(element(app, "camera.timer").exists)
+            back.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap()
+            XCTAssertTrue(record.waitForExistence(timeout: 5))
+            XCTAssertEqual(record.label, "Ferma", "still recording")
+            if !landscape { XCTAssertTrue(element(app, "camera.comparison").exists) }
+            record.tap()
+            waitFor("label == 'Registra'", record)
+        }
+    }
+
     /// O7, O8, O18a: a new preset, a change, the way back.
     func testNewPresetChangeAndBack() throws {
         continueAfterFailure = false

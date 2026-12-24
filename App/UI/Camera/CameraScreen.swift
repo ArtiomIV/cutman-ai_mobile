@@ -32,8 +32,8 @@ struct CameraScreen: View {
         .ignoresSafeArea()
         .fileImporter(isPresented: $host.isPickingLUT, allowedContentTypes: UTType.cubeFiles) { host.picked($0) }
         .background(ScreenReader { host.screen($0) })
-        .toolbar(isLandscape || host.isRecording || isCovered ? .hidden : .visible, for: .tabBar)
-        .persistentSystemOverlays(host.isRecording ? .hidden : .automatic)
+        .toolbar(isLandscape || host.isRecording || isCovered || host.isClean ? .hidden : .visible, for: .tabBar)
+        .persistentSystemOverlays(host.isRecording || host.isClean ? .hidden : .automatic)
         .sheet(item: $host.sheet) { sheet in
             Group {
                 switch sheet {
@@ -56,25 +56,19 @@ struct CameraScreen: View {
         if let controller = host.controller, !controller.isUnavailable {
             // One picture, live: a card that shows it takes it (over the card).
             let place = host.card?.showsPicture == true ? slot.rect : nil
-            CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), room: place?.size)
-                .frame(width: (place ?? layout.video).width, height: (place ?? layout.video).height)
+            let video = host.isClean ? layout.cleanVideo : layout.video
+            CameraPicture(host: host, controller: controller, size: video.size.filling(place?.size), room: place?.size)
+                .frame(width: (place ?? video).width, height: (place ?? video).height)
                 .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
-                .position(x: (place ?? layout.video).midX, y: (place ?? layout.video).midY)
+                .position(x: (place ?? video).midX, y: (place ?? video).midY)
                 .zIndex(place == nil ? 0 : 2)
                 .allowsHitTesting(place == nil)
-            Group {
-                CameraTopBar(host: host, controller: controller, layout: layout)
-                    .place(layout.topBar)
-                CameraOverlay(host: host, controller: controller, layout: layout)
-                    .place(layout.overlay)
-                CameraControls(host: host, controller: controller, model: model, layout: layout)
-                    .place(layout.controls)
-                if layout.isLandscape {
-                    BackButton(model: model, layout: layout).disabled(host.isRecording)
-                }
+                .accessibilityHidden(host.isClean)
+            if host.isClean {
+                CleanScreen(host: host, isRecording: controller.state == .recording, picture: video)
+            } else {
+                controls(controller, layout)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .accessibilityHidden(isCovered)
         } else {
             Group {
                 CameraStartPanel(host: host)
@@ -89,6 +83,22 @@ struct CameraScreen: View {
         if let cut = host.cut {
             CameraCutCard(host: host, cut: cut, layout: layout).zIndex(3)
         }
+    }
+
+    private func controls(_ controller: CameraController, _ layout: CameraLayout) -> some View {
+        Group {
+            CameraTopBar(host: host, controller: controller, layout: layout)
+                .place(layout.topBar)
+            CameraOverlay(host: host, controller: controller, layout: layout)
+                .place(layout.overlay)
+            CameraControls(host: host, controller: controller, model: model, layout: layout)
+                .place(layout.controls)
+            if layout.isLandscape {
+                BackButton(model: model, layout: layout).disabled(host.isRecording)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityHidden(isCovered)
     }
 }
 
@@ -131,7 +141,7 @@ private struct CameraPicture: View {
             PreviewTouches(
                 tapped: { focus($0, locked: false) }, held: { focus($0, locked: true) },
                 pinchBegan: { pinchStart = controller.zoom }, pinched: { host.zoom(to: pinchStart * $0) })
-            if let mark = host.focusMark, room == nil { focusSquare(mark) }
+            if let mark = host.focusMark, room == nil, !host.isClean { focusSquare(mark) }
             if let comparison = controller.comparison { split(comparison) }
         }
         .frame(width: size.width, height: size.height)
@@ -339,8 +349,27 @@ struct CameraPills: View {
                 "Preset", .presets, isOn: controller.book.active != nil, value: host.presetSpoken,
                 id: "camera.pill.preset")
             pill("Aiuti", .aids, isOn: controller.aids != CameraAids(), id: "camera.pill.aids", icon: "eye")
+            clean
         }
         .fixedSize()
+    }
+
+    private var clean: some View {
+        Button {
+            host.hideControls()
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.7), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(controller.state == .off)
+        .accessibilityLabel("Solo l'immagine")
+        .accessibilityHint("Nasconde tutti i comandi")
+        .accessibilityIdentifier("camera.clean")
     }
 
     private func pill(

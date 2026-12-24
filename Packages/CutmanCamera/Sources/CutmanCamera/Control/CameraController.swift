@@ -165,6 +165,8 @@ public final class CameraController {
     @ObservationIgnored var wantedRecipe: (recipe: LUTRecipe, lutID: String?)?
     @ObservationIgnored var cooking: Task<Void, Never>?
     @ObservationIgnored var previewRotation = 90
+    /// Nothing over the picture: see `showOnlyPicture`.
+    public internal(set) var isOnlyPicture = false
     @ObservationIgnored var shownPreview = PreviewSetup()
 
     /// What changes many times a second.

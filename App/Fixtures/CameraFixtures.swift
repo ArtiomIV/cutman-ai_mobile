@@ -383,6 +383,10 @@
                 } else {
                     host.control = .whiteBalance
                 }
+            case .cameraClean, .cameraCleanRecording:
+                await host.choose(lut: BuiltInLUT.warm.rawValue)
+                if self == .cameraCleanRecording { await host.record() }
+                host.hideControls()
             case .cameraKelvin:
                 host.panel = .pro
                 host.control = .whiteBalance

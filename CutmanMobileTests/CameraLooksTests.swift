@@ -25,7 +25,8 @@ struct CameraLooksTests {
 
     static func opened(
         messageSeconds: Double = 60, undoSeconds: Double = 60, compareSeconds: Double = 2,
-        spoil: (LUTLibrary, URL) throws -> Void = { _, _ in }
+        spoil: (LUTLibrary, URL) throws -> Void = { _, _ in },
+        freeSpace: @escaping @Sendable () -> Int64? = { 200_000_000_000 }
     ) async throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
@@ -38,7 +39,7 @@ struct CameraLooksTests {
             parts: CameraParts(
                 makeDriver: { camera }, makeLibrary: { library }, store: try RecordingStore(root: folder),
                 saveCopy: { _ in true }, permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
-                memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 },
+                memory: InMemoryKeyValueStore(), freeSpace: freeSpace,
                 battery: { BatteryReading(percent: 80, isCharging: false) }, messageSeconds: messageSeconds,
                 undoSeconds: undoSeconds, compareSeconds: compareSeconds))
         host.scene(isActive: true, isBackground: false)
@@ -329,6 +330,22 @@ struct CameraLooksTests {
         let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
         #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
         window.isHidden = true
+    }
+
+    /// 375 pt: an iPhone SE upright, with the largest text of the camera.
+    @Test("upright on a small phone: the pills and the values of the Kelvin are all inside")
+    func smallPhoneUpright() async throws {
+        let rig = try await Self.opened()
+        await rig.host.choose(lut: BuiltInLUT.blackAndWhite.rawValue)
+        let pills = UIHostingController(
+            rootView: CameraPills(host: rig.host, controller: rig.controller).environment(\.dynamicTypeSize, .xLarge))
+        let width = pills.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        #expect(width <= 375 - 24, "\(width)")
+        rig.host.control = .whiteBalance
+        let panel = UIHostingController(
+            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: false)
+                .environment(\.dynamicTypeSize, .xLarge))
+        #expect(panel.sizeThatFits(in: CGSize(width: 375, height: 600)).width <= 375)
     }
 
     private static func slider(in view: UIView) -> UISlider? {

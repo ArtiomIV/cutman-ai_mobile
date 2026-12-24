@@ -114,6 +114,11 @@ final class CameraHost {
     @ObservationIgnored var firstDelete: String?
     /// The file picker of iOS, over the camera.
     var isPickingLUT = false
+    /// Only the picture on the screen (`CameraHost+Clean`). Never kept for
+    /// the next launch.
+    var isClean = false
+    /// What was already wrong when the controls went away.
+    @ObservationIgnored var knownTroubles: Set<Trouble> = []
     var sheet: Sheet? {
         didSet {
             showLater()
@@ -403,6 +408,7 @@ final class CameraHost {
         focusMark = nil
         await controller?.close()
         isOpen = false
+        showControls()
         await syncHeat()
     }
 
@@ -475,14 +481,14 @@ final class CameraHost {
 
     /// Not under the card, a sheet or another screen: its seconds would pass
     /// with nobody reading it.
-    private func showLater() {
+    func showLater() {
         guard isInSight, let notice = later else { return }
         later = nil
         if isLaterAnAnswer { show(notice) } else { tell(notice) }
     }
 
     private var isInSight: Bool {
-        cut == nil && sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
+        !isClean && cut == nil && sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
     }
 
     // MARK: - Gallery copy
@@ -674,6 +680,7 @@ final class CameraHost {
         // Locked by `record`, to the way the screen was then.
         if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
         followClosed()
+        followTroubles()
         followRate()
         followFocus()
         followLUT()
@@ -693,6 +700,7 @@ final class CameraHost {
             showLater()
         } else {
             cut = closed
+            showControls()
             withdrawUndo()
             message = nil
             panel = nil
@@ -781,6 +789,7 @@ final class CameraHost {
     func beat() async {
         if freeBytes != space.bytes { freeBytes = space.bytes }
         await controller?.tick()
+        followTroubles()
         await syncHeat()
         let now = parts.battery()
         if now != battery { battery = now }
@@ -789,7 +798,8 @@ final class CameraHost {
 
     /// At 20 % and at 10 %, once each.
     private func warnBattery() {
-        guard let battery else { return }
+        // Said when it can be read.
+        guard let battery, !isClean else { return }
         if battery.isCharging || battery.percent > 20 { warnedBattery = [] }
         guard !battery.isCharging, let level = [10, 20].first(where: { battery.percent <= $0 }),
             warnedBattery.insert(level).inserted
@@ -829,7 +839,7 @@ final class CameraHost {
 
     /// What nobody asked for: it does not take «Annulla» away.
     func tell(_ notice: CameraNotice) {
-        if undoNotice != nil || !waitingNotices.isEmpty {
+        if undoNotice != nil || isClean || !waitingNotices.isEmpty {
             // The same news again: only the last.
             waitingNotices.removeAll { $0.title == notice.title }
             waitingNotices.append(notice)
@@ -840,7 +850,7 @@ final class CameraHost {
     }
 
     /// Its turn: no offer and no answer is on the screen.
-    private func tellWaiting() {
+    func tellWaiting() {
         guard undoNotice == nil, message == nil, isInSight, !waitingNotices.isEmpty else { return }
         show(waitingNotices.removeFirst())
     }
