@@ -1,0 +1,73 @@
+import Foundation
+
+/// From Apple Log to the Rec.709 of the screen and of the Standard file.
+///
+/// The curve is the one of the «Apple Log Profile White Paper» (Apple,
+/// September 2023); its primaries are BT.2020. Then the matrix of ITU-R
+/// BT.2087 and the curve of ITU-R BT.709. What is brighter than Rec.709 can
+/// show is bent under white, from `knee` up: that part is our choice, no
+/// document gives it.
+public enum AppleLog {
+    private static let r0 = -0.05641088
+    private static let rt = 0.01
+    private static let c = 47.28711236
+    private static let beta = 0.00964052
+    private static let gamma = 0.08550479
+    private static let delta = 0.69336945
+
+    /// Up to here the conversion is exact.
+    static let knee = 0.8
+
+    /// The light of the scene (0.18 = mid grey, 1 = white paper, up to 12)
+    /// from a value of the file (0...1).
+    public static func light(_ value: Double) -> Double {
+        if value >= c * (rt - r0) * (rt - r0) { return exp2((value - delta) / gamma) - beta }
+        return value >= 0 ? (value / c).squareRoot() + r0 : r0
+    }
+
+    /// The opposite of `light`.
+    public static func value(_ light: Double) -> Double {
+        if light >= rt { return gamma * log2(light + beta) + delta }
+        return light >= r0 ? c * (light - r0) * (light - r0) : 0
+    }
+
+    /// One pixel, without a LUT.
+    public static func rec709(_ log: SIMD3<Float>) -> SIMD3<Float> {
+        let wide = SIMD3(light(Double(log.x)), light(Double(log.y)), light(Double(log.z)))
+        let narrow = SIMD3(
+            1.6605 * wide.x - 0.5876 * wide.y - 0.0728 * wide.z,
+            -0.1246 * wide.x + 1.1329 * wide.y - 0.0083 * wide.z,
+            -0.0182 * wide.x - 0.1006 * wide.y + 1.1187 * wide.z)
+        return SIMD3(Float(shown(narrow.x)), Float(shown(narrow.y)), Float(shown(narrow.z)))
+    }
+
+    private static let brightest = curve709(light(1))
+
+    private static func curve709(_ light: Double) -> Double {
+        light < 0.018 ? 4.5 * max(0, light) : 1.099 * pow(light, 0.45) - 0.099
+    }
+
+    private static func shown(_ light: Double) -> Double {
+        let value = curve709(light)
+        guard value > knee else { return value }
+        // Slope 1 at the knee, 1 at the brightest light of the format.
+        let over = (value - knee) / (1 - knee)
+        let top = (brightest - knee) / (1 - knee)
+        return min(1, knee + (1 - knee) * over * (1 + over / (top * top)) / (1 + over))
+    }
+
+    /// Conversion and LUT in one table: one pass on the GPU, as without Log.
+    /// The intensity is inside it: the renderer must be given 1.
+    public static func table(lut: CubeLUT? = nil, intensity: Float = 1) -> CubeLUT {
+        let amount = intensity.clamped(to: 0...1)
+        guard let lut, amount > 0 else { return plain }
+        return CubeLUT(
+            size: size, domainMin: .zero, domainMax: .one,
+            entries: plain.entries.map { $0 + (lut.color(for: $0) - $0) * amount })
+    }
+
+    /// The most a `CubeLUT` holds: the curve is steep near black, and at the
+    /// edge of Rec.709.
+    private static let size = CubeLUT.sizes.upperBound
+    private static let plain = CubeLUT(size: size, rec709)
+}
