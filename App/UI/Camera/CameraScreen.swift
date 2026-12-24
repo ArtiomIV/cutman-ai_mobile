@@ -236,7 +236,9 @@ private struct CameraOverlay: View {
                 case .lut:
                     LUTPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 case .pro:
-                    ProPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
+                    ProPanel(
+                        host: host, controller: controller, isLandscape: layout.isLandscape,
+                        isNarrow: layout.overlay.width < 600)
                 case .presets:
                     PresetPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 case .aids:

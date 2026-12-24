@@ -7,6 +7,9 @@ struct ProPanel: View {
     let host: CameraHost
     let controller: CameraController
     let isLandscape: Bool
+    /// A small phone lying down: next to the two parts of the white the words
+    /// give way, not the slider.
+    var isNarrow = false
     @State private var part = ManualSlider.Part.kelvin
 
     private var control: ManualControl { host.control }
@@ -22,9 +25,7 @@ struct ProPanel: View {
                     auto
                     if control == .whiteBalance { parts }
                     ManualSlider(host: host, controller: controller, control: control, part: part)
-                        // On a small phone the words give way, not the finger.
-                        .frame(minWidth: 220)
-                    line.frame(maxWidth: 210)
+                    line.frame(maxWidth: isNarrow && control == .whiteBalance ? 84 : 210)
                 }
             } else {
                 HStack(spacing: 12) {

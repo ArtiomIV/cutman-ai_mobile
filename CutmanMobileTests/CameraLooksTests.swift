@@ -316,7 +316,7 @@ struct CameraLooksTests {
         let rig = try await Self.opened()
         rig.host.control = .whiteBalance
         let page = UIHostingController(
-            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true).frame(width: 523, height: 140))
+            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true).frame(width: 523, height: 140))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 667, height: 375))
         window.rootViewController = page
         window.isHidden = false
@@ -324,6 +324,9 @@ struct CameraLooksTests {
         await Self.until("a slider") { Self.slider(in: page.view) != nil }
         let width = try #require(Self.slider(in: page.view)).frame.width
         #expect(width >= 140, "\(width)")
+        let panel = UIHostingController(rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true, isNarrow: true))
+        let whole = panel.sizeThatFits(in: CGSize(width: 523, height: 200)).width
+        #expect(whole <= 523, "it covers the buttons at its sides: \(whole)")
         window.isHidden = true
     }
 
