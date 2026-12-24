@@ -80,10 +80,16 @@ extension CameraController {
     @discardableResult
     public func beginAdjusting(_ control: ManualControl) async -> Bool {
         guard control != .focus, state == .ready else { return false }
+        if adjustAsked != control { forgetAdjusting() }
+        adjustAsked = control
         if adjusting?.control == control { return true }
+        let mine = adjustRequest
         // «Auto» says little: the value iOS was using.
-        let before = await driver.readout()?.text(control) ?? text(control)
-        guard state == .ready else { return false }
+        let chosen = text(control)
+        let before = await driver.readout()?.text(control) ?? chosen
+        // Meanwhile the finger may have gone, or a recording begun.
+        guard mine == adjustRequest, state == .ready else { return false }
+        if adjusting?.control == control { return true }
         // Another control: a new picture of before.
         if adjusting != nil {
             adjusting = nil
@@ -96,9 +102,16 @@ extension CameraController {
 
     /// The finger left the control, or the panel closed.
     public func endAdjusting() {
+        forgetAdjusting()
         guard adjusting != nil else { return }
         adjusting = nil
         showPreview()
+    }
+
+    /// An answer still on its way counts no more.
+    private func forgetAdjusting() {
+        adjustAsked = nil
+        adjustRequest += 1
     }
 
     /// The screen turned: clockwise degrees at which it shows the frame, as
@@ -111,6 +124,7 @@ extension CameraController {
     /// The picture is whole again.
     func endComparisons() {
         stopCooking()
+        forgetAdjusting()
         adjusting = nil
         candidate = nil
         isComparingLUT = false

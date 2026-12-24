@@ -297,6 +297,47 @@ struct ComparisonTests {
         #expect(driver.previews.last?.split == .off)
     }
 
+    /// Let go of while the camera was still telling the value of before.
+    @Test(arguments: ["finger", "all", "record", "close"]) func lettingGoEarly(how: String) async throws {
+        let camera = try await opened()
+        let latch = Latch()
+        driver.reading = latch
+        let asked = Task { await camera.beginAdjusting(.iso) }
+        while driver.readoutsAsked == 0 { await Task.yield() }
+        switch how {
+        case "finger": camera.endAdjusting()
+        case "all": camera.endComparisons()
+        // Also when the camera is ready again before the answer comes.
+        case "record":
+            await camera.record(rotation: 90)
+            await camera.stop()
+        default:
+            await camera.close()
+            await camera.open(camera: true, microphone: true)
+        }
+        #expect(camera.state == .ready)
+        latch.open()
+        #expect(await asked.value == false)
+        #expect(camera.comparison == nil && !driver.previews.contains { $0.split == .frozen })
+        driver.reading = nil
+        #expect(await camera.beginAdjusting(.iso), "the next touch works")
+    }
+
+    /// A slider sends many: the first answer counts, not the last.
+    @Test func manyTouchesOnePicture() async throws {
+        let camera = try await opened()
+        let latch = Latch()
+        driver.reading = latch
+        let first = Task { await camera.beginAdjusting(.iso) }
+        while driver.readoutsAsked == 0 { await Task.yield() }
+        let second = Task { await camera.beginAdjusting(.iso) }
+        while driver.readoutsAsked == 1 { await Task.yield() }
+        latch.open()
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(driver.previews.filter { $0.split == .frozen }.count == 1)
+    }
+
     @Test func neverWhileRecording() async throws {
         let camera = try await opened()
         #expect(await camera.beginAdjusting(.iso))

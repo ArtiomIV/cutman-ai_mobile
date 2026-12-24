@@ -68,7 +68,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var isMetering = false
     private var sound: [AudioLevel] = []
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
-    private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
+    private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?, reading: Latch?) = (nil, nil, nil, nil)
+    private var read = 0
 
     init(_ capabilities: CameraCapabilities) {
         self.capabilities = capabilities
@@ -94,6 +95,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     var opening: Latch? { get { lock.withLock { latches.opening } } set { lock.withLock { latches.opening = newValue } } }
     var closing: Latch? { get { lock.withLock { latches.closing } } set { lock.withLock { latches.closing = newValue } } }
+
+    /// `readout` waits for this one.
+    var reading: Latch? { get { lock.withLock { latches.reading } } set { lock.withLock { latches.reading = newValue } } }
+    var readoutsAsked: Int { lock.withLock { read } }
 
     func emit(_ event: CaptureEvent) { send.yield(event) }
 
@@ -159,7 +164,11 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     var levels: [AudioLevel] { get { lock.withLock { sound } } set { lock.withLock { sound = newValue } } }
     func setAudioMeter(_ on: Bool) { lock.withLock { isMetering = on } }
     func audioLevels() -> [AudioLevel] { metering ? levels : [] }
-    func readout() async -> CameraReadout? { now }
+    func readout() async -> CameraReadout? {
+        lock.withLock { read += 1 }
+        await reading?.wait()
+        return now
+    }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }
 }
