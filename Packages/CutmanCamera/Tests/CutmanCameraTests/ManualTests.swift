@@ -85,6 +85,33 @@ struct ManualLimitsTests {
     }
 }
 
+/// What `CaptureEngine.focus` does to the device; the device itself is only on
+/// the iPhone.
+struct TapPlanTests {
+    @Test(arguments: [true, false], [true, false]) func aFixedFocusIsNeverTouched(hasServo: Bool, locked: Bool) {
+        #expect(TapPlan(isFocusFixed: true, hasServo: hasServo, locked: locked).focus == .stays)
+        #expect(TapPlan(isFocusFixed: false, hasServo: hasServo, locked: locked).focus == (locked ? .once : .follows))
+    }
+
+    @Test(arguments: [true, false], [true, false]) func aFixedExposureIsNeverUndone(isFocusFixed: Bool, locked: Bool) {
+        #expect(TapPlan(isFocusFixed: isFocusFixed, hasServo: true, locked: locked).exposure == .servo(holds: locked))
+        #expect(
+            TapPlan(isFocusFixed: isFocusFixed, hasServo: false, locked: locked).exposure == (locked ? .once : .follows))
+    }
+
+    /// Whatever is fixed there is a servo: the one that `hasServo` is about.
+    @Test func fixedValuesHaveAServo() {
+        let format = CameraCapabilities.twoLenses.lenses[0].formats[0]
+        for (iso, shutter) in [(true, false), (false, true), (true, true)] {
+            var settings = CameraSettings()
+            settings.antiflicker = false
+            if iso { settings.iso = .fixed(400) }
+            if shutter { settings.shutter = .fixed(0.01) }
+            #expect(ExposureServo(settings: settings, format: format, fps: 30) != nil)
+        }
+    }
+}
+
 @MainActor
 struct ManualControllerTests {
     private let outside = Outside()

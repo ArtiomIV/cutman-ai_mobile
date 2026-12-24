@@ -430,7 +430,8 @@ public final class CameraController {
         zoom = await driver.setZoom(factor)
     }
 
-    /// A tap (`locked` false) or a long press.
+    /// A tap (`locked` false) or a long press. What is fixed in the PRO panel
+    /// stays: with the focus fixed only the exposure moves to the point.
     public func focus(at point: SIMD2<Double>?, locked: Bool) async {
         if let point, !point.x.isFinite || !point.y.isFinite { return }
         isFocusLocked = locked
