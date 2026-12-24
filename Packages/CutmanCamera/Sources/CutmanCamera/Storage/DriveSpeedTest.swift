@@ -42,9 +42,20 @@ public struct DriveSpeedTest: Sendable {
         notes = folder.appendingPathComponent("drive-speed-test.json")
     }
 
+    /// One file made by a test. It may be on somebody's own drive: only what
+    /// is still that file is ever deleted.
     private struct Note: Codable, Equatable {
         var name: String
-        var bookmark: Data
+        var created: Double
+        var bookmark: Data?
+    }
+
+    private enum Removal {
+        case gone
+        /// Another file, a folder, or not sure: it stays.
+        case notOurs
+        /// Its drive is away.
+        case unreachable
     }
 
     /// Throws `CancellationError` when cancelled; the file is gone either way.
@@ -69,12 +80,13 @@ public struct DriveSpeedTest: Sendable {
         let file = try drives.newFile(on: id, extension: Self.fileExtension)
         // Never over a file that is already there.
         try Data().write(to: file.url, options: .withoutOverwriting)
-        let note = file.bookmark().map { Note(name: file.url.lastPathComponent, bookmark: $0) }
-        if let note { save(saved + [note]) }
+        defer { file.close() }
+        guard let made = Self.look(at: file.url) else { throw DriveError.missing }
+        let note = Note(name: file.url.lastPathComponent, created: Self.created(made), bookmark: file.bookmark())
+        if note.bookmark != nil { save(saved + [note]) }
         defer {
             // Pulled out meanwhile: the note stays, for when it comes back.
-            if (try? FileManager.default.removeItem(at: file.url)) != nil { save(saved.filter { $0 != note }) }
-            file.close()
+            if remove(file.url, note) != .unreachable { save(saved.filter { $0 != note }) }
         }
         let handle = try FileHandle(forWritingTo: file.url)
         defer { try? handle.close() }
@@ -97,14 +109,33 @@ public struct DriveSpeedTest: Sendable {
 
     /// What killed tests left on the drives that are here.
     func cleanUp() {
-        save(saved.filter { !isGone($0) })
+        save(
+            saved.filter { note in
+                guard let file = note.bookmark.flatMap(ScopedFile.resolve) else { return true }
+                return remove(file.url, note) == .unreachable
+            })
     }
 
-    private func isGone(_ note: Note) -> Bool {
-        guard let file = ScopedFile.resolve(note.bookmark) else { return false }
-        // Nothing but our own test, whatever the bookmark leads to now.
-        guard file.url.lastPathComponent == note.name, file.url.pathExtension == Self.fileExtension else { return true }
-        return (try? FileManager.default.removeItem(at: file.url)) != nil
+    /// Name, kind, size and time of creation must all be those of the test.
+    private func remove(_ url: URL, _ note: Note) -> Removal {
+        guard let now = Self.look(at: url) else { return .unreachable }
+        guard url.lastPathComponent == note.name, url.pathExtension == Self.fileExtension,
+            now.st_mode & S_IFMT == S_IFREG, now.st_size <= maxBytes + Int64(Self.chunkBytes),
+            // Some file systems keep it to 2 seconds.
+            abs(Self.created(now) - note.created) <= 2
+        else { return .notOurs }
+        // Not `removeItem`, which empties folders: this one takes a file only.
+        return unlink(url.path) == 0 ? .gone : .unreachable
+    }
+
+    /// The thing itself, not where a link leads.
+    private static func look(at url: URL) -> stat? {
+        var info = stat()
+        return lstat(url.path, &info) == 0 ? info : nil
+    }
+
+    private static func created(_ info: stat) -> Double {
+        Double(info.st_birthtimespec.tv_sec) + Double(info.st_birthtimespec.tv_nsec) / 1e9
     }
 
     private var saved: [Note] {

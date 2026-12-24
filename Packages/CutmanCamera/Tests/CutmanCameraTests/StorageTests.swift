@@ -78,6 +78,11 @@ struct ScopedFileTests {
         await #expect(throws: DriveError.full) { try await test(drives, folder).run(on: "T7") }
     }
 
+    private func createdInNote(_ notes: Data) throws -> Double {
+        let list = try #require(try JSONSerialization.jsonObject(with: notes) as? [[String: Any]])
+        return try #require(list.first?["created"] as? Double)
+    }
+
     /// Cancelled, then killed: the state of the disk half-way is put back.
     @Test func cancelledOrKilledItLeavesOnlyWhatIsNotOurs() async throws {
         let (drives, folder) = (FakeDrives(), temporary("speed"))
@@ -95,10 +100,38 @@ struct ScopedFileTests {
         await #expect(throws: CancellationError.self) { try await running.value }
         #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
 
-        try notes.write(to: long.notes)
-        try Data([1]).write(to: drives.folder("T7").appendingPathComponent(ours))
+        // Killed: the file is still there, as old as the note says.
+        let left = drives.folder("T7").appendingPathComponent(ours)
+        let created = Date(timeIntervalSince1970: try createdInNote(notes))
+        func leave(_ bytes: Data = Data([1]), created: Date) throws {
+            try notes.write(to: long.notes)
+            try bytes.write(to: left)
+            try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: left.path)
+        }
+        try leave(created: created)
         long.cleanUp()
         #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
+
+        // Something else with that name: it stays, and is not looked at again.
+        func stays(after test: DriveSpeedTest) throws {
+            test.cleanUp()
+            #expect(files(drives.folder("T7")) == [ours, "IMG_9999.MOV"].sorted() && files(folder).isEmpty)
+            try FileManager.default.removeItem(at: left)
+        }
+        try leave(created: created.addingTimeInterval(-3600))
+        try stays(after: long)
+        var small = long
+        small.maxBytes = 0
+        try leave(Data(count: DriveSpeedTest.chunkBytes + 1), created: created)
+        try stays(after: small)
+        try notes.write(to: long.notes)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: false)
+        try Data([1]).write(to: left.appendingPathComponent("his.txt"))
+        try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: left.path)
+        // The bookmark of a file may not lead to a folder: then the note waits.
+        long.cleanUp()
+        #expect(files(left) == ["his.txt"])
+        try FileManager.default.removeItem(at: left)
 
         // The drive is not here: remembered for when it is.
         try notes.write(to: long.notes)
