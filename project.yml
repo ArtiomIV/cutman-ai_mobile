@@ -63,6 +63,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        # Always dark, like the app: else at launch the clock is black on our ground.
+        UIUserInterfaceStyle: Dark
         # The logo in the middle, both from App/Assets.xcassets.
         UILaunchScreen:
           UIColorName: LaunchBackground

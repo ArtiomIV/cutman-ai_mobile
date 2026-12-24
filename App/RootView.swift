@@ -21,16 +21,13 @@ struct RootView: View {
             .fullScreenCover(isPresented: $model.isScannerOpen) {
                 ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
                     .toasts(model.toast)
-                    .preferredColorScheme(.dark)
                     .onAppear { camera.scanner(isShown: true) }
                     .onDisappear { camera.scanner(isShown: false) }
             }
             .fullScreenCover(isPresented: $model.isEveningMode) {
                 EveningModeView(model: model)
                     .toasts(model.toast)
-                    .preferredColorScheme(.dark)
             }
-            .preferredColorScheme(.dark)
             .onChange(of: model.isEveningMode || camera.isRecording, initial: true) { _, on in
                 // The only place that keeps the screen on: «modalità serata», or
                 // the camera recording.

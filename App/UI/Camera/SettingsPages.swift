@@ -177,7 +177,6 @@ private struct PageCardView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
     }
 }
 

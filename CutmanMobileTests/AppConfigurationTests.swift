@@ -20,6 +20,11 @@ struct AppConfigurationTests {
         #expect(value("CFBundleVersion") as? String == "1")
     }
 
+    @Test("always dark, from the first instant of the launch")
+    func dark() {
+        #expect(value("UIUserInterfaceStyle") as? String == "Dark")
+    }
+
     @Test("App Transport Security allows only the local network")
     func appTransportSecurity() throws {
         let ats = try #require(value("NSAppTransportSecurity") as? [String: Any])
