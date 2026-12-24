@@ -63,7 +63,6 @@ struct CameraScreen: View {
                 .position(x: (place ?? video).midX, y: (place ?? video).midY)
                 .zIndex(place == nil ? 0 : 2)
                 .allowsHitTesting(place == nil)
-                .accessibilityHidden(host.isClean)
             if host.isClean {
                 CleanScreen(host: host, isRecording: controller.state == .recording, picture: video)
             } else {
