@@ -27,9 +27,9 @@ final class TabNavigationUITests: XCTestCase {
             label: "Impostazioni", screenIdentifier: "screen.settings", screenshotName: "tab-impostazioni"),
     ]
 
-    private func launch(_ fixture: String, landscape: Bool = false) -> XCUIApplication {
+    private func launch(_ fixture: String, landscape: Bool = false, _ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-cutmanFixture", fixture]
+        app.launchArguments = ["-cutmanFixture", fixture] + more
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         app.launch()
         return app
@@ -425,6 +425,121 @@ final class TabNavigationUITests: XCTestCase {
         app.buttons["card.done"].tap()
         waitFor("label == 'LUT · Il mio 2 sala'", app.buttons["camera.pill.lut"])
         keepScreenshot(of: app, named: "crea-in-uso")
+    }
+
+    /// The comparison shows the live picture, never a black box, from every
+    /// way in: the tab «Impostazioni» (the camera is closed: it opens under the
+    /// card, and the phone may have been turned meanwhile), the gear over the
+    /// camera, and after a turn with the card open.
+    func testTheComparisonIsNeverBlack() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady", ["-cutmanLayer", "YES", "-cutmanCameraDelay", "1.5"])
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 60))
+        waitFor("isEnabled == true", app.buttons["camera.record"], 20)
+
+        app.tabBars.buttons["Impostazioni"].tap()
+        openLUTsAndCreate(app)
+        assertPicture(in: app, named: "crea-da-impostazioni")
+        turn(app, .landscapeLeft)
+        assertPicture(in: app, named: "crea-girato-land")
+        turn(app, .portrait)
+        assertPicture(in: app, named: "crea-raddrizzato")
+        app.buttons["card.cancel"].tap()
+
+        // Turned while the camera was closed.
+        app.tabBars.buttons["Impostazioni"].tap()
+        turn(app, .landscapeLeft)
+        openLUTsAndCreate(app)
+        assertPicture(in: app, named: "crea-da-impostazioni-land")
+        app.buttons["card.cancel"].tap()
+        turn(app, .portrait)
+
+        let gear = app.buttons["camera.settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        waitFor("isEnabled == true", app.buttons["camera.record"], 20)
+        gear.tap()
+        openLUTsAndCreate(app, fromTab: false)
+        assertPicture(in: app, named: "crea-da-ingranaggio")
+    }
+
+    /// The card left the screen and came back: SwiftUI tells it by «disappear»,
+    /// and says the place of the picture only once.
+    func testTheComparisonComesBackAfterAnotherScreen() throws {
+        continueAfterFailure = false
+        let app = launch("cameraCreate", ["-cutmanLayer", "YES", "-cutmanCover", "YES"])
+        XCTAssertTrue(element(app, "camera.slot").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Tocca per uscire"].waitForExistence(timeout: 20))
+        waitFor("exists == false", app.buttons["Tocca per uscire"], 20)
+        assertPicture(in: app, named: "crea-dopo-un-altro-schermo")
+    }
+
+    /// The same for «Importa LUT».
+    func testTheImportShowsThePicture() throws {
+        continueAfterFailure = false
+        let app = launch("cameraImport", ["-cutmanLayer", "YES", "-cutmanCameraDelay", "1.5"])
+        assertPicture(in: app, named: "importa")
+        turn(app, .landscapeLeft)
+        assertPicture(in: app, named: "importa-land")
+        turn(app, .portrait)
+        assertPicture(in: app, named: "importa-raddrizzato")
+    }
+
+    private func openLUTsAndCreate(_ app: XCUIApplication, fromTab: Bool = true) {
+        let row = app.buttons["settings.camera"]
+        // The tab keeps the page it was on.
+        if fromTab, row.waitForExistence(timeout: 5) {
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            row.tap()
+        }
+        let link = app.buttons["settings.lut"]
+        if link.waitForExistence(timeout: 5) {
+            for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+        }
+        if link.exists { link.tap() }
+        let create = app.buttons["lut.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !create.isHittable { app.swipeUp() }
+        create.tap()
+    }
+
+    private func turn(_ app: XCUIApplication, _ to: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = to
+        let window = app.windows.firstMatch
+        for _ in 0..<50 where (window.frame.width > window.frame.height) != to.isLandscape {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// The pixels inside the slot, not what the hierarchy says of it: the ring
+    /// of the false camera has light and dark ones.
+    private func assertPicture(in app: XCUIApplication, named name: String) {
+        let slot = element(app, "camera.slot")
+        XCTAssertTrue(slot.waitForExistence(timeout: 20), name)
+        var bright = 0.0
+        for _ in 0..<20 {
+            bright = brightShare(of: slot, in: app)
+            if bright > 0.15 { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
+        XCTAssertGreaterThan(bright, 0.15, "\(name): the slot is black")
+    }
+
+    /// How much of the middle of `element` is bright.
+    private func brightShare(of element: XCUIElement, in app: XCUIApplication) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let side = 40
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        guard
+            let context = CGContext(
+                data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return Double(pixels.filter { $0 > 120 }.count) / Double(pixels.count)
     }
 
     /// The video goes without the LUT chosen: the pill says it, to VoiceOver too.

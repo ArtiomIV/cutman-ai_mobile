@@ -50,6 +50,14 @@ final class CameraHost {
         case creating(LUTDraft)
         /// Why the file is not one to import.
         case refused(String)
+
+        /// It has a place for the live picture.
+        var showsPicture: Bool {
+            switch self {
+            case .importing, .creating: true
+            case .reading, .newPreset, .refused: false
+            }
+        }
     }
 
     /// Where the focus was set, on the sensor.

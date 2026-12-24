@@ -6,7 +6,7 @@ import UIKit
 /// The camera's picture: the very frames that go to the file. They come as
 /// the sensor makes them, landscape: the layer turns them.
 struct CameraPreview: UIViewRepresentable {
-    let engine: CaptureEngine
+    let engine: any PictureSource
     /// Clockwise degrees.
     let rotation: Int
 
@@ -48,6 +48,13 @@ struct CameraPreview: UIViewRepresentable {
         }
     }
 }
+
+/// Who has frames for a layer: the camera (or a false one, in the fixtures).
+protocol PictureSource: AnyObject {
+    func show(on renderer: AVSampleBufferVideoRenderer?)
+}
+
+extension CaptureEngine: PictureSource {}
 
 /// The fingers on the picture: tap, long press, pinch.
 struct PreviewTouches: UIViewRepresentable {

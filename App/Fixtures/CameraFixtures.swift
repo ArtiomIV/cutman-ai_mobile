@@ -1,4 +1,5 @@
 #if DEBUG
+    import AVFoundation
     import CoreMedia
     import CoreVideo
     import CutmanAppModel
@@ -69,8 +70,18 @@
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: used, hasAudio: audio)
         }
 
-        func start() async { lock.withLock { isRunning = true } }
-        func stop() async { lock.withLock { isRunning = false } }
+        /// The real one takes a moment.
+        func start() async {
+            if Fixture.cameraDelay > 0 { try? await Task.sleep(for: .seconds(Fixture.cameraDelay)) }
+            lock.withLock { isRunning = true }
+            layer?.start { [weak self] in self?.look }
+        }
+        func stop() async {
+            lock.withLock { isRunning = false }
+            layer?.stop()
+        }
+        /// The picture through the layer of the real camera.
+        let layer = Fixture.wantsLayer ? FixtureFrames() : nil
         func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
             lock.withLock {
                 shown.table = table
@@ -159,6 +170,45 @@
         func captureRotation() async -> Int? { nil }
     }
 
+    /// Frames as the sensor gives them, ten a second, for the layer.
+    final class FixtureFrames: PictureSource, @unchecked Sendable {
+        // @unchecked: everything belongs to `queue`.
+        private let queue = DispatchQueue(label: "fixture.frames")
+        private let feed = PictureFeed()
+        private var timer: (any DispatchSourceTimer)?
+        private var drawn: (rotation: Int, frame: CVPixelBuffer)?
+
+        func show(on renderer: AVSampleBufferVideoRenderer?) {
+            nonisolated(unsafe) let renderer = renderer
+            queue.async { self.feed.show(on: renderer) }
+        }
+
+        func start(_ look: @escaping @Sendable () -> FixtureLook?) {
+            queue.async {
+                self.timer?.cancel()
+                let timer = DispatchSource.makeTimerSource(queue: self.queue)
+                timer.schedule(deadline: .now(), repeating: .milliseconds(100))
+                timer.setEventHandler { [weak self] in
+                    guard let self, let look = look() else { return }
+                    let rotation = look.setup.rotation
+                    if drawn?.rotation != rotation {
+                        drawn = FixtureScene.sensorFrame(rotation: rotation, light: look.light).map { (rotation, $0) }
+                    }
+                    if let drawn { feed.show(drawn.frame, at: CMClockGetTime(CMClockGetHostTimeClock())) }
+                }
+                self.timer = timer
+                timer.resume()
+            }
+        }
+
+        func stop() {
+            queue.async {
+                self.timer?.cancel()
+                self.timer = nil
+            }
+        }
+    }
+
     /// Values a fixture changes while it is on screen.
     private final class FixtureDial: @unchecked Sendable {
         // @unchecked: every member is touched only under `lock`.
@@ -174,6 +224,15 @@
     extension Fixture {
         /// Turns the screen (`-cutmanLandscape YES`): there is no hand to do it.
         static let wantsLandscape = UserDefaults.standard.bool(forKey: "cutmanLandscape")
+
+        /// The camera takes its time to open (`-cutmanCameraDelay 1.5`).
+        static let cameraDelay = UserDefaults.standard.double(forKey: "cutmanCameraDelay")
+        /// The picture goes through `CameraPreview`, as on a phone
+        /// (`-cutmanLayer YES`): whole, without looks nor comparisons.
+        static let wantsLayer = UserDefaults.standard.bool(forKey: "cutmanLayer")
+
+        /// `-cutmanCover YES`: the card leaves the screen and comes back.
+        static let coversOnce = UserDefaults.standard.bool(forKey: "cutmanCover")
 
         /// Every fixture has the false camera: none opens a real one, nor asks
         /// a permission.
@@ -349,6 +408,13 @@
                     (.contrast, 18), (.saturation, 24), (.temperature, 10), (.shadows, -8), (.lights, 6),
                 ]
                 for (slider, value) in values { host.adjust(draft, slider, to: value) }
+                if Self.coversOnce {
+                    // Another screen over it for a moment: a QR to scan again, «modalità serata».
+                    try? await Task.sleep(for: .seconds(6))
+                    host.model.isEveningMode = true
+                    try? await Task.sleep(for: .seconds(6))
+                    host.model.isEveningMode = false
+                }
             case .settingsLUT, .settingsLUTDelete:
                 let mine = host.controller?.luts.first { $0.name == "Il mio 1" }
                 if self == .settingsLUTDelete {

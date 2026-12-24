@@ -10,7 +10,7 @@ struct CameraScreen: View {
     let model: AppModel
 
     /// Where a card wants the live picture (`PictureSlot`).
-    @State private var slot: CGRect?
+    @State private var slot = PicturePlace()
 
     private var isLandscape: Bool { host.place.orientation.isLandscape }
 
@@ -55,7 +55,7 @@ struct CameraScreen: View {
     private func camera(_ layout: CameraLayout) -> some View {
         if let controller = host.controller, !controller.isUnavailable {
             // One picture, live: a card that shows it takes it (over the card).
-            let place = host.card == nil ? nil : slot
+            let place = host.card?.showsPicture == true ? slot.rect : nil
             CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), room: place?.size)
                 .frame(width: (place ?? layout.video).width, height: (place ?? layout.video).height)
                 .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
@@ -115,10 +115,18 @@ private struct CameraPicture: View {
                 CameraPreview(engine: engine, rotation: host.rotation)
             }
             #if DEBUG
-                if let camera = host.driver as? FixtureCamera { FixturePicture(camera: camera) }
+                if let camera = host.driver as? FixtureCamera {
+                    if let layer = camera.layer {
+                        CameraPreview(engine: layer, rotation: host.rotation)
+                    } else {
+                        FixturePicture(camera: camera)
+                    }
+                }
             #endif
             if controller.state == .off {
-                ProgressView("Accendo la fotocamera…").tint(Palette.yellow).foregroundStyle(Palette.muted)
+                // On a card, not over the last picture of before.
+                if room != nil { Color.black }
+                CameraOpening()
             }
             PreviewTouches(
                 tapped: { focus($0, locked: false) }, held: { focus($0, locked: true) },

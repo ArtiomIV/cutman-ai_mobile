@@ -327,7 +327,7 @@ struct CameraStartPanel: View {
                 Button("Riprova") { host.reopen() }.buttonStyle(.primary)
             }
         } else {
-            ProgressView("Accendo la fotocamera…").tint(Palette.yellow).foregroundStyle(Palette.muted)
+            CameraOpening()
         }
     }
 }

@@ -44,10 +44,7 @@
 
         // frames
         private var recorder: SegmentedRecorder?
-        private var screen: AVSampleBufferVideoRenderer?
-        /// Of the last picture shown: one that comes later than a newer one is
-        /// not.
-        private var lastShown = CMTime.zero
+        private let picture = PictureFeed()
         private var stats = CaptureStats()
         private var failureSent = false
 
@@ -404,7 +401,7 @@
         /// The layer's renderer: it gets the same frames as the file.
         public func show(on renderer: AVSampleBufferVideoRenderer?) {
             let box = Unchecked(renderer)
-            frames.async { self.screen = box.value }
+            frames.async { self.picture.show(on: box.value) }
         }
 
         public func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
@@ -545,14 +542,14 @@
                 record { try $0.append(frame, at: time) }
             } deliver: { [weak self] picture in
                 guard let self else { return }
-                self.frames.async { self.show(picture.value, at: time) }
+                self.frames.async { self.picture.show(picture.value, at: time) }
             }
             if routed.renderFailed { stats.renderErrors += 1 }
             stats.frames += 1
             stats.renderSeconds += routed.renderSeconds
             stats.slowestRender = max(stats.slowestRender, routed.renderSeconds)
             stats.fileDropped = recorder?.dropped ?? 0
-            if let screen = routed.screen { show(screen, at: time) }
+            if let screen = routed.screen { picture.show(screen, at: time) }
             let whole = CACurrentMediaTime() - started
             stats.frameSeconds += whole
             stats.slowestFrame = max(stats.slowestFrame, whole)
@@ -579,30 +576,5 @@
             }
         }
 
-        private func show(_ frame: CVPixelBuffer, at time: CMTime) {
-            guard let screen, time > lastShown else { return }
-            lastShown = time
-            if screen.requiresFlushToResumeDecoding { screen.flush() }
-            guard screen.isReadyForMoreMediaData else { return }
-            var description: CMVideoFormatDescription?
-            CMVideoFormatDescriptionCreateForImageBuffer(
-                allocator: nil, imageBuffer: frame, formatDescriptionOut: &description)
-            guard let description else { return }
-            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
-            var sample: CMSampleBuffer?
-            CMSampleBufferCreateReadyWithImageBuffer(
-                allocator: nil, imageBuffer: frame, formatDescription: description, sampleTiming: &timing,
-                sampleBufferOut: &sample)
-            guard let sample else { return }
-            if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
-                CFArrayGetCount(attachments) > 0
-            {
-                let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
-                CFDictionarySetValue(
-                    first, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
-                    Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
-            }
-            screen.enqueue(sample)
-        }
     }
 #endif
