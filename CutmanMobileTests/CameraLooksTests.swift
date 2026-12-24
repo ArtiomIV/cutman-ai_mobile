@@ -310,6 +310,27 @@ struct CameraLooksTests {
 
     // MARK: - PRO
 
+    /// 523 pt: the picture of an iPhone SE lying down.
+    @Test("the white on a small phone lying down: its slider has room for the finger")
+    func whiteOnASmallPhone() async throws {
+        let rig = try await Self.opened()
+        rig.host.control = .whiteBalance
+        let page = UIHostingController(
+            rootView: ProPanel(host: rig.host, controller: rig.controller, isLandscape: true).frame(width: 523, height: 140))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 667, height: 375))
+        window.rootViewController = page
+        window.isHidden = false
+        window.layoutIfNeeded()
+        await Self.until("a slider") { Self.slider(in: page.view) != nil }
+        let width = try #require(Self.slider(in: page.view)).frame.width
+        #expect(width >= 140, "\(width)")
+        window.isHidden = true
+    }
+
+    private static func slider(in view: UIView) -> UISlider? {
+        view as? UISlider ?? view.subviews.lazy.compactMap { slider(in: $0) }.first
+    }
+
     @Test("a slider that goes away under the finger lets the picture go")
     func sliderTakenAway() async throws {
         var log: [String] = []

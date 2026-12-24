@@ -22,6 +22,8 @@ struct ProPanel: View {
                     auto
                     if control == .whiteBalance { parts }
                     ManualSlider(host: host, controller: controller, control: control, part: part)
+                        // On a small phone the words give way, not the finger.
+                        .frame(minWidth: 220)
                     line.frame(maxWidth: 210)
                 }
             } else {
