@@ -59,11 +59,12 @@ extension CameraController {
         let made = await Task.detached(priority: .utility) {
             var images: [String: CGImage] = [:]
             for id in ids where !Task.isCancelled {
-                if let table = environment.table(id) { images[id] = frame.image(with: table) }
+                if let table = environment.smallTable(id) { images[id] = frame.image(with: table) }
             }
             return Thumbnails(plain: frame.image(with: nil), images: images)
         }.value
         guard !Task.isCancelled, state != .off else { return }
         thumbnails.set(made)
+        readLUTs()
     }
 }

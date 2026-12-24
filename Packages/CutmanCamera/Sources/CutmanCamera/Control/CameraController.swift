@@ -34,7 +34,18 @@ public struct CameraEnvironment: Sendable {
         self.library = library
     }
 
+    /// Reads the disk the first time: never from the main actor.
     func table(_ id: String) -> CubeLUT? { library.map { $0.table(id) } ?? lut(id) }
+
+    /// The same, away from whoever asks.
+    func loadedTable(_ id: String) async -> CubeLUT? {
+        guard let library else { return lut(id) }
+        if let ready = library.readyTable(id) { return ready }
+        return await Task.detached(priority: .userInitiated) { library.table(id) }.value
+    }
+
+    /// Good enough for a thumbnail.
+    func smallTable(_ id: String) -> CubeLUT? { library.map { $0.smallTable(id) } ?? lut(id) }
 }
 
 /// What the camera remembers between launches.
@@ -112,7 +123,8 @@ public final class CameraController {
     public private(set) var recordingSince: Date?
     public private(set) var zoom = 1.0
     public private(set) var isFocusLocked = false
-    /// The LUT in use was deleted: recording goes on without it.
+    /// The LUT in use was deleted, or its file cannot be read: recording goes
+    /// on without it.
     public private(set) var isLUTMissing = false
     /// The app's own, then the imported and created ones.
     public private(set) var luts = LUTItem.builtIn
@@ -395,8 +407,11 @@ public final class CameraController {
         await use { $0.undo(undo) }
     }
 
-    /// After any change of the library.
-    func readLUTs() { luts = environment.library?.all ?? LUTItem.builtIn }
+    /// After any change of the library, and when a file could not be read.
+    func readLUTs() {
+        let now = environment.library?.all ?? LUTItem.builtIn
+        if now != luts { luts = now }
+    }
 
     public func setGalleryCopy(_ on: Bool) {
         galleryCopy = on
@@ -623,6 +638,9 @@ public final class CameraController {
 
     private func reconfigureNow() async -> Bool {
         let settings = book.current
+        // First: whatever is decided below is about the state of after.
+        let table: CubeLUT? = if let id = settings.lutID { await environment.loadedTable(id) } else { nil }
+        let lutLimit = settings.lutID == nil ? nil : lutFrameRateLimit
         let recording = state == .recording ? active : nil
         guard
             let rate = capabilities.resolve(
@@ -630,7 +648,6 @@ public final class CameraController {
         else { return false }
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
-        let table = settings.lutID.flatMap(environment.table)
         do {
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
             let wanted = Configured(
@@ -653,6 +670,8 @@ public final class CameraController {
             return false
         }
         isLUTMissing = settings.lutID != nil && table == nil
+        // The library knows now that a file is damaged, or whole again.
+        readLUTs()
         if isComparingLUT, table == nil { compareLUT(false) }
         // The rate decides about the aids.
         showPreview()

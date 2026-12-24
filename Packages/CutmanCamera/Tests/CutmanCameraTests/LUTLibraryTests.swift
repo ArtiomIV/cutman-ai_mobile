@@ -106,7 +106,7 @@ struct LUTLibraryTests {
     @Test func everyRefusalIsExplained() {
         let all: [LUTError] = [
             .unreadable, .damaged(.wrongCount(expected: 8, found: 1)), .damaged(.badLine(3)), .damaged(.notText),
-            .oneDimensional, .tooLarge, .tooManyPoints(129), .emptyName, .nameTooLong, .nameTaken, .builtIn, .notCreatedHere, .notFound,
+            .oneDimensional, .tooLarge, .tooManyPoints(129), .emptyName, .nameTooLong, .nameTaken, .builtIn, .notCreatedHere, .notFound, .damagedFile,
             .diskFull, .cannotWrite,
         ]
         #expect(Set(all.map { $0.explanation(for: "a.cube") }).count == all.count)
@@ -132,13 +132,127 @@ struct LUTLibraryTests {
         try Data("7".utf8).write(to: root.appendingPathComponent("\(ids[3]).json"))
 
         let again = try LUTLibrary(root: root)
-        #expect(again.item(ids[0]) == nil && again.table(ids[0]) == nil)
-        #expect(again.table(ids[1]) == nil && again.item(ids[1]) == nil)
+        // In the list, and said: not vanished.
+        #expect(again.all.count == 8 && again.item(ids[0])?.isDamaged == true)
+        #expect(again.item(ids[1])?.isDamaged == false, "only its colours are wrong: seen when they are read")
+        for (id, name) in zip(ids, ["L0", "L1"]) {
+            #expect(again.table(id) == nil && again.item(id)?.isDamaged == true && again.item(id)?.name == name)
+            #expect(again.item(id)?.originText == "File rovinato: eliminalo o importalo di nuovo")
+            #expect(throws: LUTError.damagedFile) { try again.duplicate(id) }
+        }
         for id in ids.suffix(2) {
             #expect(again.table(id) == table)
             #expect(again.item(id)?.name == "LUT senza nome")
         }
         #expect(FileManager.default.fileExists(atPath: cut.path), "never deleted by itself")
+        try again.rename(ids[0], to: "Rovinato")
+        #expect(again.item(ids[0])?.isDamaged == true, "a new name does not repair it")
+        try again.delete(ids[0])
+        #expect(!FileManager.default.fileExists(atPath: cut.path) && again.all.count == 7)
+    }
+
+    /// iOS may not give the file for a while: the LUT stays in the list.
+    @Test func aFailedReadLosesNothing() throws {
+        let library = try LUTLibrary(root: root)
+        let item = try library.add(table, named: "Arena", origin: .imported)
+        let url = root.appendingPathComponent("\(item.id).lut")
+        let good = try Data(contentsOf: url)
+        let again = try LUTLibrary(root: root)
+        try Data(repeating: 7, count: 99).write(to: url)
+        #expect(again.table(item.id) == nil)
+        #expect(again.item(item.id)?.name == "Arena" && again.item(item.id)?.isDamaged == true)
+        try again.rename(item.id, to: "Ring")
+        try good.write(to: url)
+        #expect(again.table(item.id) == table && again.item(item.id)?.name == "Ring")
+        #expect(again.item(item.id)?.isDamaged == false, "whole again")
+        let third = try LUTLibrary(root: root)
+        try FileManager.default.removeItem(at: url)
+        #expect(third.table(item.id) == nil && third.item(item.id) == nil, "gone for good")
+    }
+
+    /// A library on disk with `count` LUTs, opened again: nothing in memory.
+    private func reopened(
+        _ count: Int, size: Int = 5, read: @escaping @Sendable (URL) throws -> Data
+    ) throws -> (library: LUTLibrary, ids: [String]) {
+        let first = try LUTLibrary(root: root)
+        let ids = try (0..<count).map {
+            try first.add(CubeLUT(size: size) { $0 }, named: "L\($0)", origin: .imported).id
+        }
+        return (try LUTLibrary(root: root, write: { try $0.write(to: $1) }, read: read), ids)
+    }
+
+    @Test func fewTablesInMemory() throws {
+        let reads = Counter()
+        let (library, ids) = try reopened(7, size: 33) {
+            reads.add($0.deletingPathExtension().lastPathComponent)
+            return try Data(contentsOf: $0)
+        }
+        for id in ids { #expect(library.table(id) != nil) }
+        #expect(library.tablesInMemory == 4 && reads.all == ids)
+        #expect(library.table(ids[6]) != nil && library.table(ids[3]) != nil && reads.all.count == 7, "at hand")
+        // The strip asks for all of them: the one in use stays at hand.
+        for id in ids { #expect(library.smallTable(id)?.size == 17) }
+        #expect(library.tablesInMemory == 4 && reads.all.count == 10, "three of them had to be read")
+        #expect(library.table(ids[3]) != nil && reads.all.count == 10)
+        for id in ids { _ = library.smallTable(id) }
+        #expect(reads.all.count == 10, "once each")
+        try library.delete(ids[6])
+        #expect(library.table(ids[6]) == nil && library.smallTable(ids[6]) == nil)
+    }
+
+    @Test func aSmallTableLooksTheSame() throws {
+        let library = try LUTLibrary(root: root)
+        for lut in BuiltInLUT.allCases {
+            let small = try #require(library.smallTable(lut.rawValue))
+            for step in 0...50 {
+                let color = SIMD3(Float(step) / 50, 0.4, 1 - Float(step) / 50)
+                #expect(abs(small.color(for: color) - lut.table.color(for: color)).max() < 0.01)
+            }
+        }
+    }
+
+    /// A slow disk stops nobody else.
+    @Test func theListDoesNotWaitForTheDisk() throws {
+        let (reading, go) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let (library, ids) = try reopened(1) {
+            reading.signal()
+            #expect(go.wait(timeout: .now() + 3) == .success, "the list waited for the disk")
+            return try Data(contentsOf: $0)
+        }
+        let id = ids[0]
+        Thread { _ = library.table(id) }.start()
+        reading.wait()
+        #expect(library.all.count == 5)
+        go.signal()
+    }
+
+    /// On threads of their own: they really run at the same time.
+    private func together(_ count: Int, _ work: @escaping @Sendable (Int) -> Void) {
+        let group = DispatchGroup()
+        for index in 0..<count {
+            group.enter()
+            Thread {
+                work(index)
+                group.leave()
+            }.start()
+        }
+        group.wait()
+    }
+
+    /// Two taps, two screens: never two LUTs with the same name.
+    @Test func oneWriterAtATime() throws {
+        let library = try LUTLibrary(root: root) { data, url in
+            Thread.sleep(forTimeInterval: 0.1)
+            try data.write(to: url)
+        }
+        let table = table
+        together(4) { _ in _ = try? library.add(table, named: "Arena", origin: .created) }
+        #expect(library.all.filter { $0.name == "Arena" }.count == 1)
+        let ids = try (0..<4).map { try library.add(table, named: "L\($0)", origin: .created).id }
+        together(4) { _ = try? library.rename(ids[$0], to: "Ring") }
+        #expect(library.all.filter { $0.name == "Ring" }.count == 1)
+        together(4) { _ in _ = try? library.duplicate(ids[0]) }
+        #expect(Set(library.all.map(\.name)).count == library.all.count)
     }
 
     @Test(arguments: [
@@ -169,6 +283,15 @@ struct LUTLibraryTests {
     }
 }
 
+/// Names, in the order they came.
+final class Counter: @unchecked Sendable {
+    // @unchecked: `names` is touched only under `lock`.
+    private let lock = NSLock()
+    private var names: [String] = []
+    var all: [String] { lock.withLock { names } }
+    func add(_ name: String) { lock.withLock { names.append(name) } }
+}
+
 @MainActor
 struct ControllerLUTTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("ctl-\(UUID().uuidString)")
@@ -197,6 +320,48 @@ struct ControllerLUTTests {
         #expect(camera.book.current.lutID == item.id, "a refusal changes nothing")
         try await camera.renameLUT(item.id, to: "Ring")
         #expect(camera.lutName(item.id) == "Ring")
+    }
+
+    /// The first reading of a file is never the main thread's.
+    @Test func theDiskIsForOtherThreads() async throws {
+        let folder = root.appendingPathComponent("luts")
+        let id = try LUTLibrary(root: folder).add(table, named: "Arena", origin: .imported).id
+        let threads = Counter()
+        let library = try LUTLibrary(root: folder, write: { try $0.write(to: $1) }) {
+            threads.add(Thread.isMainThread ? "main" : "other")
+            return try Data(contentsOf: $0)
+        }
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root.appendingPathComponent("rec")),
+            environment: outside.environment(library: library))
+        await camera.open(camera: true, microphone: true)
+        await camera.change { $0.lutID = id }
+        #expect(driver.hasLUT && threads.all == ["other"])
+        try Data(repeating: 7, count: 50).write(to: folder.appendingPathComponent("\(id).lut"))
+        let again = try LUTLibrary(root: folder, write: { try $0.write(to: $1) }) {
+            threads.add(Thread.isMainThread ? "main" : "other")
+            return try Data(contentsOf: $0)
+        }
+        let second = CameraController(
+            driver: driver, store: try RecordingStore(root: root.appendingPathComponent("rec")),
+            environment: outside.environment(library: again))
+        await second.open(camera: true, microphone: true)
+        #expect(second.book.current.lutID == id && second.isLUTMissing && !driver.hasLUT)
+        #expect(second.lutName(id) == "Arena", "not «LUT eliminato»")
+        second.preview(LUTRecipe(), from: id)
+        await second.cooking?.value
+        #expect(!threads.all.contains("main"))
+    }
+
+    /// Whole when the app started, damaged when it is chosen: the list says it.
+    @Test func damagedWhileInTheList() async throws {
+        let camera = try await opened()
+        let item = try await camera.saveLUT(table, named: "Arena", origin: .created, use: false)
+        let camera2 = try await opened()
+        try Data(repeating: 7, count: 50).write(to: root.appendingPathComponent("luts/\(item.id).lut"))
+        #expect(camera2.luts.last?.isDamaged == false)
+        await camera2.change { $0.lutID = item.id }
+        #expect(camera2.isLUTMissing && camera2.luts.last?.isDamaged == true && camera2.luts.last?.canExport == false)
     }
 
     @Test func deletingTheOneInUse() async throws {
