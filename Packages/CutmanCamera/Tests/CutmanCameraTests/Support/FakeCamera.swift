@@ -62,6 +62,7 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var lutOn = false
     private var canApply = true
     private var values: CameraReadout?
+    private var setups: [PreviewSetup] = []
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
     private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
@@ -138,6 +139,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
             return canApply
         }
     }
+    /// Every `setPreview`, in order.
+    var previews: [PreviewSetup] { lock.withLock { setups } }
+    func setPreview(_ setup: PreviewSetup) { lock.withLock { setups.append(setup) } }
     func readout() async -> CameraReadout? { now }
     func activeStabilization() async -> StabilizationMode { stabilization }
     func captureRotation() async -> Int? { 90 }

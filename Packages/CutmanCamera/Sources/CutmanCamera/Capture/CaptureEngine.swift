@@ -17,7 +17,7 @@
         private let control = DispatchQueue(label: "cutman.camera.control")
         private let frames = DispatchQueue(label: "cutman.camera.frames", qos: .userInteractive)
         private let catalog = LensCatalog()
-        private let lut: LUTRenderer
+        private let router: FrameRouter
         private let videoOutput = AVCaptureVideoDataOutput()
         private let audioOutput = AVCaptureAudioDataOutput()
 
@@ -43,7 +43,9 @@
         // frames
         private var recorder: SegmentedRecorder?
         private var screen: AVSampleBufferVideoRenderer?
-        private var lutInVideo = true
+        /// Of the last picture shown: one that comes later than a newer one is
+        /// not.
+        private var lastShown = CMTime.zero
         private var stats = CaptureStats()
         private var failureSent = false
 
@@ -51,15 +53,15 @@
             fatalError("use make()")
         }
 
-        private init(lut: LUTRenderer) {
-            self.lut = lut
+        private init(router: FrameRouter) {
+            self.router = router
             (events, send) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
             super.init()
             observe()
         }
 
         public static func make() throws -> CaptureEngine {
-            CaptureEngine(lut: try LUTRenderer())
+            CaptureEngine(router: try FrameRouter())
         }
 
         public var capabilities: CameraCapabilities { catalog.capabilities }
@@ -385,9 +387,11 @@
         }
 
         public func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
-            try lut.setLUT(table, intensity: intensity)
-            frames.async { self.lutInVideo = inVideo }
+            try router.lut.setLUT(table, intensity: intensity)
+            frames.async { self.router.lutInVideo = inVideo }
         }
+
+        public func setPreview(_ setup: PreviewSetup) { router.setPreview(setup) }
 
         // MARK: - Recording
 
@@ -509,20 +513,18 @@
             guard let original = CMSampleBufferGetImageBuffer(sample) else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let started = CACurrentMediaTime()
-            var shown = original
-            do {
-                shown = try lut.render(original)
-            } catch {
-                // The original goes on: a video without the LUT is better than none.
-                stats.renderErrors += 1
+            let routed = router.route(original, isRecording: recorder != nil) { frame in
+                record { try $0.append(frame, at: time) }
+            } deliver: { [weak self] picture in
+                guard let self else { return }
+                self.frames.async { self.show(picture.value, at: time) }
             }
-            let spent = CACurrentMediaTime() - started
+            if routed.renderFailed { stats.renderErrors += 1 }
             stats.frames += 1
-            stats.renderSeconds += spent
-            stats.slowestRender = max(stats.slowestRender, spent)
-            record { try $0.append(self.lutInVideo ? shown : original, at: time) }
+            stats.renderSeconds += routed.renderSeconds
+            stats.slowestRender = max(stats.slowestRender, routed.renderSeconds)
             stats.fileDropped = recorder?.dropped ?? 0
-            show(shown, at: time)
+            if let screen = routed.screen { show(screen, at: time) }
             let whole = CACurrentMediaTime() - started
             stats.frameSeconds += whole
             stats.slowestFrame = max(stats.slowestFrame, whole)
@@ -550,7 +552,8 @@
         }
 
         private func show(_ frame: CVPixelBuffer, at time: CMTime) {
-            guard let screen else { return }
+            guard let screen, time > lastShown else { return }
+            lastShown = time
             if screen.requiresFlushToResumeDecoding { screen.flush() }
             guard screen.isReadyForMoreMediaData else { return }
             var description: CMVideoFormatDescription?
@@ -573,11 +576,5 @@
             }
             screen.enqueue(sample)
         }
-    }
-
-    /// Hands a reference to the queue that will own it.
-    private struct Unchecked<Value>: @unchecked Sendable {
-        let value: Value
-        init(_ value: Value) { self.value = value }
     }
 #endif

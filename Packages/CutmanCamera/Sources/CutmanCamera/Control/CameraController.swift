@@ -128,6 +128,14 @@ public final class CameraController {
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).
     public var lutFrameRateLimit: Int?
 
+    /// The split picture (`CameraController+Compare.swift`).
+    var isComparingLUT = false
+    var candidate: CubeLUT?
+    /// The control being moved, and what it was before.
+    var adjusting: (control: ManualControl, before: String)?
+    @ObservationIgnored var previewRotation = 90
+    @ObservationIgnored var shownPreview = PreviewSetup()
+
     /// What changes many times a second.
     public let live = LiveValues()
 
@@ -239,6 +247,7 @@ public final class CameraController {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
             self.watchValues(false)
+            self.endComparisons()
             await self.driver.stop()
             self.isSessionInterrupted = false
             self.activeStabilization = nil
@@ -397,6 +406,7 @@ public final class CameraController {
         guard space != .stop, !isTooHotForRate else { return }
         let isResuming = state.isInterrupted
         apply(.record)
+        endAdjusting()
         wasRecordingCut = false
         lastClosed = nil
         startFailed = false
@@ -616,6 +626,7 @@ public final class CameraController {
             return false
         }
         isLUTMissing = settings.lutID != nil && table == nil
+        if isComparingLUT, table == nil { compareLUT(false) }
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
         await readStabilization()
         return true

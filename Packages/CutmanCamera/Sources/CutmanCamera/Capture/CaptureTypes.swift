@@ -87,10 +87,14 @@ public protocol CaptureDriving: Sendable {
     func apply(_ settings: CameraSettings) async -> Bool
     /// The values of the sensor now; `nil` = not known.
     func readout() async -> CameraReadout?
+    /// What the screen shows besides the frame of the file; from the next
+    /// frame on.
+    func setPreview(_ setup: PreviewSetup)
 }
 
 /// What a camera without a sensor does not have to write.
 extension CaptureDriving {
     public func apply(_ settings: CameraSettings) async -> Bool { false }
     public func readout() async -> CameraReadout? { nil }
+    public func setPreview(_ setup: PreviewSetup) {}
 }
