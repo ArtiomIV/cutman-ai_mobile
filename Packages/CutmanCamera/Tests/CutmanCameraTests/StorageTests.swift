@@ -287,6 +287,56 @@ struct ScopedFileTests {
         #expect(StorageNotice.framesLost(1, .log).detail == "Il tuo file Log ha perso 1 fotogramma.")
     }
 
+    /// What `DriveWord` is told, and that it is said once.
+    @Test func mayItBeUnplugged() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        try await until { storage.drive != nil }
+        let store = try RecordingStore(root: folder.appendingPathComponent("store"))
+        let now = storage.conditions(regia: .byItself, hasLog: true)
+        let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
+        func next() async -> Take { await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store) }
+        var late = TakeRecorder.Outcome()
+        late.late = .init(seconds: 1, end: Task { .init() })
+        func isEnded(_ take: Take, _ cause: SecondFile.StopCause? = nil) {
+            var outcome = TakeRecorder.Outcome()
+            outcome.stopped = cause.map { .init(cause: $0, seconds: 1) }
+            storage.closed(take, outcome)
+        }
+        // Closed while the next one is written: not yet.
+        let first = await next()
+        storage.began()
+        storage.ended(first, late)
+        #expect(storage.driveWord == .doNotUnplug && storage.takeDriveWord() == nil)
+        let second = await next()
+        storage.began()
+        isEnded(first)
+        #expect(storage.driveWord == nil && storage.takeDriveWord() == nil)
+        storage.ended(second, .init())
+        #expect(storage.takeDriveWord() == .savedAndFree && storage.takeDriveWord() == nil)
+        storage.putBack(.savedAndFree)
+        #expect(storage.takeDriveWord() == .savedAndFree)
+        // Pulled out while the next one is on the phone.
+        let third = await next()
+        storage.began()
+        storage.ended(third, late)
+        storage.target = .gallery
+        let onPhone = await next()
+        storage.began()
+        isEnded(third, .disconnected)
+        #expect(storage.earlierNotice?.title == "SSD scollegato" && storage.takeDriveWord() == nil)
+        storage.ended(onPhone, .init())
+        storage.target = .drive(id: "T7", name: "Samsung T7")
+        // It did not close well.
+        let last = await next()
+        storage.began()
+        storage.ended(last, late)
+        isEnded(last, .failed)
+        #expect(storage.takeNotice?.title == "File interrotto da un errore" && storage.takeDriveWord() == .free)
+    }
+
     /// iOS reads the free space from the drive itself.
     @Test func aDriveThatDoesNotSayHowMuchIsFree() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }

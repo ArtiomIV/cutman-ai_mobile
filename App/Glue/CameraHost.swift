@@ -151,9 +151,6 @@ final class CameraHost {
     @ObservationIgnored private var warnedBattery: Set<Int> = []
     @ObservationIgnored private var seenClosed: ClosedRecording?
     @ObservationIgnored var seenStorage = StorageSeen()
-    /// A file on the drive was closed after its take, and that the drive can be
-    /// unplugged was not said yet.
-    var isDriveNewsKept = false
     @ObservationIgnored private var seenRate: String?
     @ObservationIgnored private var seenSteady = true
     @ObservationIgnored private var wasFocusLocked = false
@@ -656,7 +653,7 @@ final class CameraHost {
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
             _ = (controller.frameRateLimit, controller.startFailed, controller.book, controller.isFocusLocked)
             _ = (controller.isLUTMissing, controller.luts)
-            _ = (controller.storage.takeNotice, controller.storage.earlierNotice, controller.storage.closingNotice)
+            _ = (controller.storage.takeNotice, controller.storage.earlierNotice, controller.storage.driveWord)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }

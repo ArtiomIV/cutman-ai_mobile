@@ -267,12 +267,13 @@ struct CameraStorageTests {
         rig.drive.hang(at: .closing)
         await rig.host.toggleRecording()
         try await until("said") { rig.host.message?.title.hasPrefix("Video salvato, in") == true }
-        #expect(rig.host.message?.detail == "L'SSD sta ancora scrivendo: non staccarlo.")
+        #expect(rig.host.notice?.title == rig.host.message?.title && rig.host.notice?.tone == .warning)
+        #expect(rig.host.notice?.detail?.hasSuffix(CameraWords.doNotUnplug) == true)
         try await until("it stays") { rig.host.message == nil }
         #expect(rig.host.notice?.title == "L'SSD sta ancora scrivendo")
         #expect(rig.files().contains("regia: Standard"), "the regia does not wait for the drive")
         rig.drive.release(.closing)
-        try await until("over") { rig.host.message == CameraWords.driveIsFree }
+        try await until("over") { rig.host.message == CameraWords.drive(.savedAndFree) }
         #expect(rig.host.closingNotice == nil)
     }
 
@@ -287,7 +288,7 @@ struct CameraStorageTests {
     }
 
     private func isFreeSaid(_ rig: Rig) -> Bool {
-        ([rig.host.message].compactMap(\.self) + rig.host.waitingNotices).contains(CameraWords.driveIsFree)
+        ([rig.host.message].compactMap(\.self) + rig.host.waitingNotices).contains(CameraWords.drive(.savedAndFree))
     }
 
     @Test(
@@ -309,10 +310,10 @@ struct CameraStorageTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(rig.host.isRecording && !isFreeSaid(rig))
         await rig.host.toggleRecording()
-        try await until("free") { rig.host.message == CameraWords.driveIsFree }
+        try await until("free") { rig.host.message == CameraWords.drive(.savedAndFree) }
         try await until("read") { rig.host.message == nil }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(!isFreeSaid(rig) && !rig.host.isDriveNewsKept, "once")
+        #expect(!isFreeSaid(rig), "once")
     }
 
     @Test("the next take does not open: «lo puoi staccare» is with the reason, and goes with it")
@@ -321,15 +322,58 @@ struct CameraStorageTests {
         rig.drive.isBroken = true
         await rig.host.record()
         #expect(rig.host.notice?.title == "L'SSD non si apre")
-        #expect(rig.host.notice?.detail?.contains("staccare") == false, "the first is still being closed")
+        #expect(rig.host.notice?.detail?.hasSuffix(CameraWords.doNotUnplug) == true, "the first is still being closed")
         rig.drive.release(.closing)
         try await until("free") { rig.host.notice?.detail?.hasSuffix("L'SSD lo puoi staccare.") == true }
         #expect(rig.host.notice?.title == "L'SSD non si apre")
         rig.drive.isBroken = false
         await rig.host.record()
         #expect(rig.host.isRecording && rig.host.notice?.detail?.contains("staccare") != true)
-        #expect(!isFreeSaid(rig) && !rig.host.isDriveNewsKept, "said already")
+        #expect(!isFreeSaid(rig), "said already")
         await rig.host.toggleRecording()
+    }
+
+    @Test("closing on the SSD, then a take on the phone, then one on the SSD: free only after the last")
+    func aTakeOnThePhoneBetween() async throws {
+        let rig = try await closingTheFirst(.notInUse)
+        let controller = try rig.controller
+        rig.host.save(to: .gallery)
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        rig.host.save(to: FixtureDrive.target)
+        rig.drive.hang(at: .opening)
+        let tap = Task { await rig.host.record() }
+        try await until("starting") { rig.host.isStarting }
+        rig.drive.release(.closing)
+        try await until("closed") { controller.storage.closingNotice == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!isFreeSaid(rig))
+        rig.drive.release(.opening)
+        await tap.value
+        #expect(rig.host.isRecording && !isFreeSaid(rig))
+        await rig.host.toggleRecording()
+        try await until("free") { rig.host.message == CameraWords.drive(.savedAndFree) }
+    }
+
+    @Test("closing on the SSD: nothing on the screen leaves out that it must stay there")
+    func doNotUnplugEverywhere() async throws {
+        let rig = try await opened(.byItself, .log, FixtureDrive.target, messageSeconds: 1)
+        await rig.host.record()
+        rig.drive.hang(at: .closing)
+        try #require(rig.host.driver as? FixtureCamera).happen(.interrupted(.phoneCall))
+        try await until("the card") { rig.host.cut != nil }
+        #expect(rig.host.cutText(try #require(rig.host.cut)).hasSuffix(CameraWords.doNotUnplug))
+        #expect(rig.host.lastingNotice?.title == "L'SSD sta ancora scrivendo", "over a sheet and the picture alone")
+        rig.host.dismissCut()
+        rig.host.show(CameraNotice(tone: .good, title: "Preset salvato"))
+        #expect(rig.host.notice == CameraNotice(tone: .warning, title: "Preset salvato", detail: CameraWords.doNotUnplug))
+        // The scanner takes the camera.
+        rig.model.openScanner()
+        try await until("closed") { !rig.host.isOpen }
+        #expect(rig.host.closingNotice != nil && rig.host.lastingNotice == rig.host.closingNotice)
+        rig.drive.release(.closing)
+        try await until("over") { rig.host.closingNotice == nil }
+        #expect(rig.host.lastingNotice == nil)
     }
 
     @Test("frames lost: said after «Video salvato», and again until it was there for its whole time")

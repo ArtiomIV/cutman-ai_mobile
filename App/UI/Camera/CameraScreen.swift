@@ -45,7 +45,7 @@ struct CameraScreen: View {
 
     /// In place of the picture.
     private func page(_ panel: some View, _ layout: CameraLayout) -> some View {
-        panel.place(layout.page).accessibilityHidden(isCovered)
+        panel.warnsOfDrive(host).place(layout.page).accessibilityHidden(isCovered)
     }
 
     @ViewBuilder
@@ -69,7 +69,7 @@ struct CameraScreen: View {
             page(CameraStartPanel(host: host), layout)
         }
         if let card = host.card, host.cut == nil {
-            CameraCardView(host: host, card: card, layout: layout, slot: $slot).zIndex(1)
+            CameraCardView(host: host, card: card, layout: layout, slot: $slot).warnsOfDrive(host, over: layout).zIndex(1)
         }
         // Also over a camera that did not come back: the video is safe.
         if let cut = host.cut {

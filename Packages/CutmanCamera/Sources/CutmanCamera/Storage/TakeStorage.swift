@@ -27,6 +27,8 @@ public final class TakeStorage {
     public var takePlan: TakePlan? { current?.plan }
     /// The takes whose file on the drive is late.
     private var closing: Set<UUID> = []
+    /// The files closed on a drive since `takeDriveWord`.
+    private var ends: [DriveWord.End] = []
 
     public let isSupported: Bool
     @ObservationIgnored private let provider: any DriveProviding
@@ -220,6 +222,7 @@ public final class TakeStorage {
     func ended(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         current?.isOver = true
         if outcome.late == nil {
+            if take.plan.second?.isOnDrive == true { ends.append(.init(outcome.stopped?.cause, isLate: false)) }
             tell(take, outcome)
         } else if take.plan.second?.isOnDrive == true, outcome.stopped?.cause != .disconnected {
             closing.insert(take.id)
@@ -229,8 +232,28 @@ public final class TakeStorage {
     /// The second file that was late is closed.
     func closed(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         closing.remove(take.id)
+        if take.plan.second?.isOnDrive == true { ends.append(.init(outcome.stopped?.cause, isLate: true)) }
         tell(take, outcome)
     }
+
+    // MARK: - May the drive be unplugged
+
+    private var isInUse: Bool { current.map { !$0.isOver && $0.plan.second?.isOnDrive == true } ?? false }
+
+    /// Now. The start of a take that has no plan yet is for the caller.
+    public var driveWord: DriveWord? {
+        DriveWord.now(isClosing: !closing.isEmpty, isInUse: isInUse, ends: ends)
+    }
+
+    /// Once, when nothing is left there: that the drive is free.
+    public func takeDriveWord() -> DriveWord? {
+        guard closing.isEmpty, !isInUse, !ends.isEmpty else { return nil }
+        defer { ends = [] }
+        return driveWord
+    }
+
+    /// It was taken, and nobody could read it.
+    public func putBack(_ word: DriveWord) { ends.insert(.init(word == .free ? .failed : nil, isLate: true), at: 0) }
 
     private func tell(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         if let stop = outcome.stopped { return stopped(stop, take.plan, take.id) }

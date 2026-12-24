@@ -12,7 +12,7 @@ extension CameraHost {
     /// In a sheet that covers the camera, and over the picture alone: only what
     /// lasts. What an action did is in the message over everything.
     var lastingNotice: CameraNotice? {
-        guard isOpen else { return nil }
+        guard isOpen else { return closingNotice }
         return current(message: nil, hasAudio: true)
     }
 
@@ -61,7 +61,7 @@ extension CameraHost {
     func show(_ notice: CameraNotice) {
         clearMessage()
         message = notice
-        UIAccessibility.post(notification: .announcement, argument: notice.spoken)
+        UIAccessibility.post(notification: .announcement, argument: (closingNotice == nil ? notice : notice.withDoNotUnplug).spoken)
         hideMessage?.cancel()
         hideMessage = Task { [weak self, seconds = parts.messageSeconds] in
             try? await Task.sleep(for: .seconds(seconds))

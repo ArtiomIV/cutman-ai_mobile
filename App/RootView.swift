@@ -20,12 +20,14 @@ struct RootView: View {
             .toasts(model.toast, isHidden: camera.isClean)
             .fullScreenCover(isPresented: $model.isScannerOpen) {
                 ScannerScreen(model: model, checksCamera: isLive) { await camera.giveToScanner() }
+                    .warnsOfDrive(camera)
                     .toasts(model.toast)
                     .onAppear { camera.scanner(isShown: true) }
                     .onDisappear { camera.scanner(isShown: false) }
             }
             .fullScreenCover(isPresented: $model.isEveningMode) {
                 EveningModeView(model: model)
+                    .warnsOfDrive(camera)
                     .toasts(model.toast)
             }
             .onChange(of: model.isEveningMode || camera.isRecording, initial: true) { _, on in

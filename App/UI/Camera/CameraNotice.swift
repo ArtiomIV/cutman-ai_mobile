@@ -44,10 +44,24 @@ struct CameraNotice: Equatable, Sendable {
         var hasAudio = true
     }
 
+    /// `chosen`; while a file on the drive is being closed, none leaves out
+    /// that it must not be unplugged.
+    static func current(_ s: Inputs) -> CameraNotice? {
+        guard let notice = chosen(s) else { return nil }
+        return s.closing == nil || notice == s.closing ? notice : notice.withDoNotUnplug
+    }
+
+    var withDoNotUnplug: CameraNotice {
+        var notice = self
+        notice.detail = [detail, CameraWords.doNotUnplug].compactMap(\.self).joined(separator: " ")
+        if tone == .good { notice.tone = .warning }
+        return notice
+    }
+
     /// The most important one. The answer to an action comes before the
     /// lasting ones: it goes away by itself in a few seconds. How the regia is
     /// doing is never here: the top bar says it, and nothing covers the picture.
-    static func current(_ s: Inputs) -> CameraNotice? {
+    private static func chosen(_ s: Inputs) -> CameraNotice? {
         // What keeps «Registra» off explains a failed start better.
         let isBlocked = s.isSessionInterrupted || s.isTooHotForRate || s.space == .stop
         if s.startFailed, !isBlocked {

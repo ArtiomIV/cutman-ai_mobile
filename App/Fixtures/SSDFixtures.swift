@@ -21,6 +21,8 @@
         case opening, recording, unplugged
         /// After the stop.
         case writing, lost
+        /// The same as `writing`, under «Crea LUT» and on the card of a cut take.
+        case writingCreate, writingCut
         /// «Invio automatico» off, the drive there or not.
         case byHand, missingByHand
 
@@ -28,7 +30,7 @@
             UserDefaults.standard.string(forKey: "cutmanSSD").flatMap(FixtureSSD.init(rawValue:)) ?? .ready
 
         /// How long a message stays: what lasts comes after it.
-        var messageSeconds: Double { self == .writing || self == .opening ? 1 : 60 }
+        var messageSeconds: Double { [.writing, .writingCreate, .writingCut, .opening].contains(self) ? 1 : 60 }
 
         func makeDrive() -> FixtureDrive? {
             var full = FixtureDrive.ssd
@@ -74,10 +76,15 @@
                 await host.model.setUsesRegia(false)
                 drive.hang(at: .opening)
                 Task { await host.record() }
-            case .writing:
+            case .writing, .writingCreate:
                 await record()
                 drive.hang(at: .closing)
                 await host.toggleRecording()
+                if self == .writingCreate { host.createLUT() }
+            case .writingCut:
+                await record()
+                drive.hang(at: .closing)
+                camera?.happen(.interrupted(.phoneCall))
             case .lost:
                 await record()
                 await host.toggleRecording()

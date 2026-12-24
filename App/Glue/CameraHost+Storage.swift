@@ -9,7 +9,6 @@ extension CameraHost {
     struct StorageSeen {
         var take: StorageNotice?
         var earlier: StorageNotice?
-        var isClosing = false
     }
 
     // MARK: - Files cut on a drive
@@ -41,9 +40,11 @@ extension CameraHost {
     /// the next one: what has to be said of the drive is said here.
     var notStartedNotice: CameraNotice? {
         let isDrive = controller?.storage.takeNotice == .driveDidNotOpen
-        guard isDrive || isDriveNewsKept else { return nil }
+        let word = controller?.storage.driveWord
+        let isFree = word == .savedAndFree || word == .free
+        guard isDrive || isFree else { return nil }
         var notice = isDrive ? CameraWords.storage(.driveDidNotOpen) : .notStarted
-        if isDriveNewsKept, closingNotice == nil { notice.detail? += " L'SSD lo puoi staccare." }
+        if isFree { notice.detail? += " L'SSD lo puoi staccare." }
         return notice
     }
 
@@ -66,8 +67,7 @@ extension CameraHost {
     func followStorage() {
         guard let storage = controller?.storage else { return }
         let before = seenStorage
-        seenStorage = StorageSeen(
-            take: storage.takeNotice, earlier: storage.earlierNotice, isClosing: storage.closingNotice != nil)
+        seenStorage = StorageSeen(take: storage.takeNotice, earlier: storage.earlierNotice)
         if let notice = storage.earlierNotice, notice != before.earlier {
             showControls()
             tellNext(CameraWords.earlier(notice))
@@ -82,34 +82,24 @@ extension CameraHost {
                 tellNext(CameraWords.storage(notice))
             }
         }
-        if before.isClosing, !seenStorage.isClosing { isDriveNewsKept = true }
-        guard isDriveNewsKept, !isUsingDrive, controller?.startFailed == false else { return }
-        isDriveNewsKept = false
-        // It is out already.
-        if case .secondStopped(.disconnected, _, _, _) = storage.takeNotice { return }
-        tellNext(CameraWords.driveIsFree)
+        // Every start may be of a take that writes on the drive. One that
+        // failed has its own notice, `notStartedNotice`.
+        guard !isStarting, controller?.startFailed == false, let word = storage.takeDriveWord() else { return }
+        tellNext(CameraWords.drive(word))
     }
 
-    /// A take writes there, is about to, or is being closed.
-    private var isUsingDrive: Bool {
-        let isBusy = isStarting || controller?.state == .opening || isRecording
-        return closingNotice != nil || isBusy && lastSecond?.isOnDrive == true
-    }
-
-    /// A take begins: «lo puoi staccare» may not be true any more, and waits.
+    /// A take begins: that the drive is free may not be true any more.
     func keepDriveNews() {
-        if waitingNotices.contains(CameraWords.driveIsFree) {
-            waitingNotices.removeAll { $0 == CameraWords.driveIsFree }
-            isDriveNewsKept = true
-        } else if controller?.startFailed == true {
-            // Said with the reason it had not started.
-            isDriveNewsKept = false
+        guard let storage = controller?.storage else { return }
+        // Read with the reason of the start that failed.
+        if controller?.startFailed == true { _ = storage.takeDriveWord() }
+        for word in [DriveWord.savedAndFree, .free] where waitingNotices.contains(CameraWords.drive(word)) {
+            waitingNotices.removeAll { $0 == CameraWords.drive(word) }
+            storage.putBack(word)
         }
     }
 
     // MARK: - The last take
-
-    private var lastSecond: TakePlan.Second? { controller?.storage.takePlan?.second }
 
     private var isLastTakeOnlyOnDrive: Bool {
         guard let plan = controller?.storage.takePlan else { return false }
@@ -127,14 +117,9 @@ extension CameraHost {
     func savedNotice(_ closed: ClosedRecording) -> CameraNotice {
         var notice = CameraWords.saved(
             closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: isLastTakeCopied)
-        guard closed.files > 0, lastSecond?.isOnDrive == true, let storage = controller?.storage else { return notice }
-        if isLastTakeOnlyOnDrive {
+        if closed.files > 0, isLastTakeOnlyOnDrive {
             notice = CameraNotice(
                 tone: .good, title: "Video salvato", detail: "\(CameraWords.length(closed.seconds)) · sull'SSD")
-        }
-        if storage.closingNotice != nil {
-            notice.tone = .warning
-            notice.detail = "L'SSD sta ancora scrivendo: non staccarlo."
         }
         return notice
     }
@@ -142,8 +127,9 @@ extension CameraHost {
     /// On the card of a recording something else ended.
     func cutText(_ closed: ClosedRecording) -> String {
         guard closed.files > 0, isLastTakeOnlyOnDrive, let storage = controller?.storage else {
-            return CameraWords.cutText(
+            let text = CameraWords.cutText(
                 closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: hasPhotos)
+            return closingNotice == nil ? text : text + " " + CameraWords.doNotUnplug
         }
         if let closing = storage.closingNotice { return CameraWords.storage(closing).spoken }
         if case .secondStopped? = storage.takeNotice, let stop = storage.takeNotice {
@@ -189,8 +175,16 @@ extension CameraWords {
         return CameraNotice(tone: .warning, title: words.title, detail: words.detail)
     }
 
-    static let driveIsFree = CameraNotice(
-        tone: .good, title: "File sull'SSD salvato", detail: "Ora lo puoi staccare.")
+    static func drive(_ word: DriveWord) -> CameraNotice {
+        switch word {
+        case .doNotUnplug: storage(.stillWriting)
+        case .savedAndFree: CameraNotice(tone: .good, title: "File sull'SSD salvato", detail: "Ora lo puoi staccare.")
+        case .free: CameraNotice(tone: .good, title: "Ora puoi staccare l'SSD")
+        }
+    }
+
+    /// Added to what takes the place of `drive(.doNotUnplug)`.
+    static let doNotUnplug = "Non staccare l'SSD: sta ancora scrivendo."
 
     static func logNotCopied(hasPhotos: Bool) -> CameraNotice {
         CameraNotice(
