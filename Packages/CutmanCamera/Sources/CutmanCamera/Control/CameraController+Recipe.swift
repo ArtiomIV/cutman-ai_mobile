@@ -7,16 +7,18 @@ extension CameraController {
     /// ones in between are skipped and the last one is always shown.
     /// - Parameter lutID: the LUT to start from; `nil` = from zero.
     public func preview(_ recipe: LUTRecipe, from lutID: String?) {
-        wantedRecipe = (recipe, lutID.flatMap(environment.table))
+        wantedRecipe = (recipe, lutID)
         guard cooking == nil else { return }
+        let environment = environment
         cooking = Task { [weak self] in
-            while let next = self?.wantedRecipe {
+            // Put away before it began: what is wanted now is of the next one.
+            while !Task.isCancelled, let next = self?.wantedRecipe {
                 self?.wantedRecipe = nil
-                let table = await Self.cook(next.recipe, from: next.base)
+                let table = await Self.cook(next.recipe, from: next.lutID, in: environment)
                 guard !Task.isCancelled else { return }
                 self?.show(candidate: table)
             }
-            self?.cooking = nil
+            if !Task.isCancelled { self?.cooking = nil }
         }
     }
 
@@ -26,7 +28,7 @@ extension CameraController {
     public func save(
         _ recipe: LUTRecipe, from lutID: String?, named name: String, use: Bool = true
     ) async throws(LUTError) -> LUTItem {
-        let table = await Self.cook(recipe, from: lutID.flatMap(environment.table))
+        let table = await Self.cook(recipe, from: lutID, in: environment)
         let item = try await saveLUT(table, named: name, origin: .created, use: use)
         preview(nil)
         return item
@@ -39,7 +41,9 @@ extension CameraController {
         wantedRecipe = nil
     }
 
-    private nonisolated static func cook(_ recipe: LUTRecipe, from base: CubeLUT?) async -> CubeLUT {
-        await Task.detached(priority: .userInitiated) { recipe.table(from: base) }.value
+    private nonisolated static func cook(
+        _ recipe: LUTRecipe, from lutID: String?, in environment: CameraEnvironment
+    ) async -> CubeLUT {
+        await Task.detached(priority: .userInitiated) { recipe.table(from: lutID.flatMap(environment.table)) }.value
     }
 }
