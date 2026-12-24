@@ -199,6 +199,10 @@ struct CameraCardView: View {
                 }
             }
         case .importing(let draft): ImportCard(host: host, draft: draft, layout: layout, slot: $slot)
+        case .creating(let draft):
+            if let controller = host.controller {
+                CreateLUTView(host: host, controller: controller, draft: draft, layout: layout, slot: $slot)
+            }
         case .newPreset:
             CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
                 if let controller = host.controller {

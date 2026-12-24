@@ -66,6 +66,7 @@
         case cameraPresetNew
         case cameraPresetUndo
         case settingsPresets
+        case cameraCreate
 
         static func requested(_ defaults: UserDefaults = .standard) -> Fixture? {
             defaults.string(forKey: "cutmanFixture").flatMap(Fixture.init(rawValue:))

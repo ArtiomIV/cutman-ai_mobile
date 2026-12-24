@@ -401,6 +401,32 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("exists == false", app.buttons["camera.undo"])
     }
 
+    /// O5, O13: from the settings to the camera, a slider, a name, saved.
+    func testCreateALUT() throws {
+        continueAfterFailure = false
+        let app = launch("settingsLUT")
+        let create = app.buttons["lut.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 60))
+        for _ in 0..<4 where !create.isHittable { app.swipeUp() }
+        create.tap()
+        let slider = element(app, "create.contrast")
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        XCTAssertEqual(slider.value as? String, "0")
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        waitFor("value BEGINSWITH '+'", slider)
+        let name = app.textFields["card.name"]
+        name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        name.typeText(" sala")
+        keepScreenshot(of: app, named: "crea-tastiera")
+        XCTAssertTrue(name.isHittable)
+        name.typeText("\n")
+        app.buttons["card.done"].tap()
+        waitFor("label == 'LUT · Il mio 2 sala'", app.buttons["camera.pill.lut"])
+        keepScreenshot(of: app, named: "crea-in-uso")
+    }
+
     private func keepScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

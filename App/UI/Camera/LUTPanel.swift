@@ -168,6 +168,7 @@ struct AddLUTMenu<Label: View>: View {
             if host.newLUTBlock == nil {
                 Menu {
                     Button("Importa un file .cube", systemImage: "folder") { host.pickLUT() }
+                    Button("Crea il tuo LUT", systemImage: "slider.horizontal.3") { host.createLUT() }
                 } label: {
                     label
                 }

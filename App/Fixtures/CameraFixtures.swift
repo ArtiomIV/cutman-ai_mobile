@@ -325,6 +325,13 @@
             case .cameraImport, .cameraImportBad:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
+            case .cameraCreate:
+                host.createLUT()
+                guard case .creating(let draft) = host.card else { return }
+                let values: [(LUTRecipe.Slider, Int)] = [
+                    (.contrast, 18), (.saturation, 24), (.temperature, 10), (.shadows, -8), (.lights, 6),
+                ]
+                for (slider, value) in values { host.adjust(draft, slider, to: value) }
             case .settingsLUT, .settingsLUTDelete:
                 let mine = host.controller?.luts.first { $0.name == "Il mio 1" }
                 if self == .settingsLUTDelete {

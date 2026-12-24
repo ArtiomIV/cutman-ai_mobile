@@ -38,6 +38,10 @@ struct LUTSettingsScreen: View {
                 .buttonStyle(.ghost)
                 .disabled(host.newLUTBlock != nil)
                 .accessibilityIdentifier("lut.import")
+            Button("Crea il tuo LUT") { host.createLUT() }
+                .buttonStyle(.primary)
+                .disabled(host.newLUTBlock != nil)
+                .accessibilityIdentifier("lut.create")
         }
         .navigationTitle("LUT")
         .accessibilityIdentifier("screen.lut")

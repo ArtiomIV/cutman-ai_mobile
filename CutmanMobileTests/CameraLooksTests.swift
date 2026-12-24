@@ -323,6 +323,52 @@ struct CameraLooksTests {
         #expect(rig.host.focusMark?.isLightOnly == true)
     }
 
+    // MARK: - Create
+
+    @Test("«Crea il tuo LUT»: the picture follows the sliders; a refused name stays; saved, it is in use")
+    func create() async throws {
+        let rig = try await Self.opened()
+        rig.host.sheet = .settings
+        rig.host.createLUT()
+        #expect(rig.host.sheet == nil, "it is made on the camera")
+        guard case .creating(let draft) = rig.host.card else { throw TestFailure() }
+        #expect(draft.name == "Il mio 1")
+        rig.host.adjust(draft, .contrast, to: 30)
+        await Self.until("the right half") { rig.controller.comparison?.right == "Dopo" }
+        #expect(draft.recipe.contrast == 30)
+        rig.host.start(draft, from: BuiltInLUT.warm.rawValue)
+        draft.name = "Caldo"
+        await rig.host.saveCreated()
+        #expect(draft.problem?.isEmpty == false && rig.host.card != nil, "the name of another")
+        draft.name = "Sala"
+        await rig.host.saveCreated()
+        #expect(rig.host.card == nil && rig.controller.comparison == nil)
+        #expect(rig.host.lutTitle == "LUT · Sala" && rig.host.message?.title == "LUT «Sala» in uso")
+    }
+
+    @Test("«Azzera» takes the sliders back; away and back, the card and its picture are there; recording, none")
+    func createStays() async throws {
+        let rig = try await Self.opened()
+        rig.host.createLUT()
+        guard case .creating(let draft) = rig.host.card else { throw TestFailure() }
+        rig.host.adjust(draft, .lights, to: -40)
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(!rig.host.isOpen)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.card != nil && draft.recipe.lights == -40)
+        await Self.until("its picture") { rig.controller.comparison?.right == "Dopo" }
+        rig.host.reset(draft)
+        #expect(draft.recipe.isZero)
+        rig.host.dismissCard()
+        #expect(rig.controller.comparison == nil && rig.controller.luts.allSatisfy { $0.origin != .created })
+        await rig.host.record()
+        rig.host.createLUT()
+        #expect(rig.host.card == nil && rig.host.message?.title == "Non adesso")
+        await rig.host.toggleRecording()
+    }
+
     // MARK: - Presets
 
     @Test("a new preset is in use; a change adds the asterisk; saved or taken back, it goes")

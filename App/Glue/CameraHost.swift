@@ -47,6 +47,7 @@ final class CameraHost {
         case reading(ReadingFile)
         case importing(LUTImport)
         case newPreset
+        case creating(LUTDraft)
         /// Why the file is not one to import.
         case refused(String)
     }

@@ -95,7 +95,7 @@ extension CameraHost {
         isPickingLUT = true
     }
 
-    private func explainBlock() -> Bool {
+    func explainBlock() -> Bool {
         guard let reason = newLUTBlock else { return false }
         answer(CameraNotice(tone: .warning, title: "Non adesso", detail: reason))
         return true
@@ -180,7 +180,7 @@ extension CameraHost {
 
     // MARK: - The card
 
-    private func goToCamera(with card: Card) {
+    func goToCamera(with card: Card) {
         panel = nil
         sheet = nil
         self.card = card
@@ -197,7 +197,11 @@ extension CameraHost {
 
     /// The right half of the picture; again when the camera comes back.
     func showCard() {
-        if case .importing(let draft) = card { controller?.preview(draft.table) }
+        switch card {
+        case .importing(let draft): controller?.preview(draft.table)
+        case .creating(let draft): controller?.preview(draft.recipe, from: draft.baseID)
+        default: break
+        }
     }
 
     // MARK: - The list
