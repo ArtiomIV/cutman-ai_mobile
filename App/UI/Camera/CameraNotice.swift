@@ -171,17 +171,6 @@ enum CameraWords {
         left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
     }
 
-    static func regia(_ connection: ConnectionStatus) -> String {
-        switch connection {
-        case .off: "Regia non in uso"
-        case .connected: "Regia collegata"
-        case .checking: "Cerco la regia…"
-        case .noEvening: "Nessuna serata"
-        case .notInEvening: "Non sei nella serata"
-        default: "Regia non collegata"
-        }
-    }
-
     // MARK: - After a recording
 
     /// Where the video goes from here.

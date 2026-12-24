@@ -41,7 +41,7 @@ final class ShellUITests: CutmanUITestCase {
         let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'in coda aspettano'")).firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 10), "It does not say that the videos wait")
         XCTAssertEqual(toggle.value as? String, "0")
-        XCTAssertTrue(element(app, "Stato: Regia non in uso").waitForExistence(timeout: 10))
+        waitFor("label CONTAINS 'Solo camera'", element(app, "connection.state"))
         keepScreenshot(of: app, named: "regia-spenta")
 
         knob.tap()
@@ -49,12 +49,11 @@ final class ShellUITests: CutmanUITestCase {
             .matching(NSPredicate(format: "label CONTAINS 'in coda ripartono'")).firstMatch
         XCTAssertTrue(goingOn.waitForExistence(timeout: 20), "It does not say that the videos go on")
         XCTAssertEqual(toggle.value as? String, "1")
-        XCTAssertFalse(app.staticTexts["Collega questo telefono alla regia"].exists, "The pairing is gone")
+        waitFor("label CONTAINS 'Collegata'", element(app, "connection.state"), 20)
         keepScreenshot(of: app, named: "regia-riaccesa")
     }
 
-    /// N4, first and second phone: the explanation, «Inquadra il QR», the
-    /// scanner, «Annulla».
+    /// Alone, «Inquadra il QR», the scanner, «Annulla».
     func testNotPairedOpensTheScanner() throws {
         continueAfterFailure = false
         let app = launch("notPaired")
@@ -64,9 +63,8 @@ final class ShellUITests: CutmanUITestCase {
             XCTFail("The app did not open on Connessioni")
             return
         }
-        XCTAssertTrue(element(app, "Stato: Regia non in uso").exists, "Pill «Regia non in uso» missing")
+        XCTAssertTrue(element(app, "connection.state").label.contains("Solo camera"))
         XCTAssertEqual(app.switches["connection.useRegia"].value as? String, "0")
-        XCTAssertTrue(app.staticTexts["Collega questo telefono alla regia"].exists)
 
         let scan = app.buttons["Inquadra il QR"]
         XCTAssertTrue(scan.exists && scan.isHittable, "«Inquadra il QR» missing")
@@ -94,6 +92,20 @@ final class ShellUITests: CutmanUITestCase {
         wait(for: [gone], timeout: 10)
         XCTAssertTrue(
             element(app, "screen.connections").waitForExistence(timeout: 10), "Annulla did not close the scanner")
+    }
+
+    /// While it records the scanner would take the camera: off, and it says so.
+    func testNoScannerWhileRecording() throws {
+        continueAfterFailure = false
+        let app = launch("cameraRecording")
+        waitFor("label == 'Ferma'", app.buttons["camera.record"], 60)
+        open("connections", app)
+        let scan = app.buttons["connection.scan"]
+        XCTAssertFalse(scan.isEnabled)
+        XCTAssertTrue(scan.label.contains("dopo la ripresa"), scan.label)
+        keepScreenshot(of: app, named: "connessioni-registra")
+        app.buttons["sheet.close"].tap()
+        waitFor("label == 'Ferma'", app.buttons["camera.record"])
     }
 
     /// T16.18.E: record, stop, and the answer on the screen; the format

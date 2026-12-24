@@ -44,41 +44,38 @@ struct ConnectionStatusTests {
         .notInEvening(eventName: "Mestre"), .noEvening, .unreachable, .regiaProblem, .pairingLost, .identityChanged,
     ]
 
-    @Test("every status has its pill, colour and (but connected) an explanation", arguments: Self.all)
+    @Test("every status has its words and its colour", arguments: Self.all)
     func texts(status: ConnectionStatus) {
-        #expect(!status.pillText.isEmpty)
+        #expect(!status.headline.isEmpty && !status.detail.isEmpty)
         switch status {
         case .connected:
-            #expect(status.role == .delivered && status.explanation == nil)
-            #expect(status.pillText == "Collegato · Wi-Fi")
+            #expect(status.role == .delivered)
+            #expect(status.headline == "Collegata" && status.detail == "Sei CAM2 · Mestre 19/12")
             #expect(status.eventName == "Mestre 19/12")
             #expect(status.label == "CAM2")
         case .off:
-            #expect(status.pillText == "Regia non in uso" && status.role == .neutral && status.explanation == nil)
-        case .notPaired:
-            #expect(status.pillText == "Nessuna regia" && status.role == .neutral)
-        case .checking, .noEvening:
+            #expect(status.headline == "Solo camera" && status.role == .neutral)
+        case .notPaired, .checking, .noEvening:
             #expect(status.role == .neutral)
         default:
             #expect(status.role == .stopped)
-            #expect(status.explanation?.isEmpty == false)
         }
     }
 
-    @Test("not in the evening says what the regia must do")
-    func notInEvening() {
-        let text = ConnectionStatus.notInEvening(eventName: "Mestre").explanation ?? ""
-        #expect(text.hasPrefix("Non sei nella serata: in regia devono premere «Aggiungi»"))
-        #expect(ConnectionStatus.pairingLost.needsNewQR)
-        #expect(!ConnectionStatus.unreachable.needsNewQR)
+    @Test("what the operator has to do is said")
+    func whatToDo() {
+        #expect(ConnectionStatus.notInEvening(eventName: "Mestre").detail.contains("in regia devono premere «Aggiungi»"))
+        #expect(ConnectionStatus.unreachable.detail.contains("stessa rete Wi-Fi"))
+        #expect(ConnectionStatus.notPaired.needsQR && ConnectionStatus.pairingLost.needsQR)
+        #expect(!ConnectionStatus.unreachable.needsQR && !ConnectionStatus.off.needsQR)
     }
 
     @Test("another computer at the regia's address: «riprovo da solo», the scan only a secondary action")
     func identityChangedIsHonest() {
         let status = ConnectionStatus.identityChanged
-        #expect(!status.needsNewQR, "never «Inquadra il QR nuovo» as the main action while it retries")
-        #expect(status.pillText == "Risponde un altro computer")
-        #expect(status.explanation?.contains("riprovo da solo") == true)
+        #expect(!status.needsQR, "never the QR as the main action while it retries")
+        #expect(status.headline == "Risponde un altro computer")
+        #expect(status.detail.contains("riprovo da solo"))
         #expect(StopReason.serverIdentityChanged.label.contains("riprovo da solo"))
         #expect(!StopReason.serverIdentityChanged.label.hasPrefix("La regia ha cambiato identità"))
     }

@@ -58,6 +58,12 @@ struct SettingsScreen: View {
                     detail: "Schermo acceso e scurito, app aperta. Il modo più affidabile: tieni il telefono in carica.",
                     isOn: Binding(get: { model.isEveningMode }, set: { model.setEveningMode($0) }))
             }
+            if let record = model.record {
+                Card {
+                    InfoLine(title: "Regia", value: record.regiaName)
+                    InfoLine(title: "Indirizzo", value: record.hosts.first ?? "—", monospaced: true)
+                }
+            }
             Card {
                 InfoLine(title: "Copie temporanee", value: ItalianFormat.bytes(model.stagingBytes))
                 Text("Si cancellano da sole quando la regia conferma. I video in galleria non si toccano mai.")

@@ -238,7 +238,7 @@ struct CameraSendingTests {
         #expect(model.autoSendSince != nil && model.toast.current?.kind == .done)
         #expect(
             model.toast.current?.text == "Invio automatico acceso: partono solo i video registrati con l'app da adesso.")
-        #expect(model.autoSendDetail.hasPrefix("Solo i video registrati con l'app da quando lo accendi"))
+        #expect(model.autoSendDetail.hasPrefix("Fino a fine serata, solo i video nuovi"))
         #expect(model.libraryNotice == .onlyTheApp)
         await phone.end(phone.begin("A", model), model)
         phone.film("A")

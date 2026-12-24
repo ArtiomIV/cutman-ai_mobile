@@ -96,7 +96,7 @@ struct CutmanButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let label = configuration.label
-            .font(kind == .small ? .subheadline : .body.weight(kind == .ghost ? .regular : .semibold))
+            .font(kind == .small ? .subheadline : .body.weight(.semibold))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: kind == .small ? 44 : 50)
             .padding(.horizontal, 12)

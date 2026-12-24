@@ -13,10 +13,10 @@ extension AppModel {
     public var autoSendDetail: String {
         if !usesRegia { return "Per usarlo accendi «Usa la regia»." }
         if autoSend.session == nil, let ended = autoSend.ended { return ended.detail }
-        let end = "Si spegne da solo quando cambia la serata, o dopo 18 ore."
-        return seesGallery || deps.videos.access() == .notDetermined
-            ? "Solo i video registrati da quando lo accendi, dall'app e dalla galleria. \(end)"
-            : "Solo i video registrati con l'app da quando lo accendi: per la galleria serve l'accesso completo. \(end)"
+        // On without the gallery: the notice under it says so.
+        return autoSend.session == nil
+            ? "I video nuovi restano in galleria: li invii tu"
+            : "Fino a fine serata, solo i video nuovi. Non chiudere l'app scorrendola via."
     }
 
     /// With less than full access the gallery's new videos are not seen: only

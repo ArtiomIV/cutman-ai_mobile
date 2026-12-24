@@ -7,9 +7,9 @@ import Foundation
 extension AppModel {
     /// Under the switch.
     public var regiaDetail: String {
-        guard !usesRegia else { return "Se la spegni, il telefono fa solo da videocamera." }
+        guard !usesRegia else { return "Spenta: i video restano in galleria" }
         let waiting = Self.waitText(waitingCount)
-        return ["I video che registri vanno solo in galleria.", waiting].compactMap { $0 }.joined(separator: " ")
+        return ["I video restano in galleria.", waiting].compactMap { $0 }.joined(separator: " ")
     }
 
     /// The videos that go on by themselves when it is on.

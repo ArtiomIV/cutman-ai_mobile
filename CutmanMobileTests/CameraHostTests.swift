@@ -155,7 +155,7 @@ struct CameraHostTests {
         rig.host.scene(isActive: true, isBackground: false)
         await rig.host.settled()
         #expect(rig.host.notice == nil)
-        #expect(CameraWords.regia(model.connection) == "Regia non collegata", "the top bar says it")
+        #expect(model.connection.headline == "Cerco la regia", "the button of the connections says it")
     }
 
     @Test("without the regia the heat pauses nothing: there is nothing to send")

@@ -371,7 +371,7 @@ public final class AppModel {
 
     /// Under «Invio automatico»: iOS never wakes an app the user swiped
     /// away (T16.13).
-    public static let autoSendKeepOpenHint = "Non chiudere l'app scorrendola via: in background continua a inviare."
+
 
     @discardableResult
     func queue(_ ready: [NewTransfer]) async -> Int {

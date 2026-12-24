@@ -15,7 +15,7 @@ struct SheetsOverCamera: View {
                     case .connections:
                         SheetBody(
                             title: sheet.title, identifier: sheet.screenIdentifier, layout: layout, host: host, close: close
-                        ) { ConnectionsSheet(model: model) }
+                        ) { ConnectionsSheet(model: model, isLandscape: layout.isLandscape) }
                     case .transfers:
                         SheetBody(
                             title: sheet.title, identifier: sheet.screenIdentifier, layout: layout, host: host, close: close

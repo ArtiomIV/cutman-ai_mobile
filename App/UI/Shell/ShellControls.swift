@@ -90,7 +90,7 @@ struct ShellControls: View {
         } icon: {
             RegiaIcon(state: RegiaRope(model.connection)).frame(width: 28, height: 28)
         }
-        .accessibilityValue(CameraWords.regia(model.connection))
+        .accessibilityValue(model.connection.headline)
         .accessibilityIdentifier("camera.connections")
     }
 
