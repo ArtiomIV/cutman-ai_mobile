@@ -20,7 +20,8 @@ struct LoopingLine: View {
 
     var body: some View {
         if iconsMove {
-            LoopingLayer(line: line, motion: motion)
+            // A tap goes through to the button around it.
+            LoopingLayer(line: line, motion: motion).allowsHitTesting(false)
         } else {
             line
         }
@@ -95,7 +96,7 @@ final class LoopingLineView: UIView {
         shape?.strokeColor = UIColor(line.ink ?? Palette.text).cgColor
     }
 
-    @objc private func startAgain() {
+    @objc func startAgain() {
         layer.removeAnimation(forKey: Self.animationKey)
         guard window != nil, !bounds.isEmpty else { return }
         let loop = CAAnimationGroup()

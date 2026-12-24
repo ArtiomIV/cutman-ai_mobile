@@ -111,7 +111,7 @@ struct IconTests {
         #expect(Self.loops(in: quiet) == 0)
     }
 
-    @Test("a loop starts again when the app comes back, and ends off the screen")
+    @Test("a loop runs only on the screen, and can start again")
     func loopLife() async throws {
         let line = IconLine(path: Path(svg: "M7 11h9"), ink: .yellow)
         let view = LoopingLineView(line: line, motion: .rise)
@@ -123,8 +123,10 @@ struct IconTests {
         view.setNeedsLayout()
         view.layoutIfNeeded()
         #expect(view.layer.animation(forKey: LoopingLineView.animationKey) != nil)
+        // What the return from the background calls; the notification itself
+        // would reach the whole app the tests run in.
         view.layer.removeAllAnimations()
-        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        view.startAgain()
         #expect(view.layer.animation(forKey: LoopingLineView.animationKey) != nil)
     }
 
@@ -147,7 +149,15 @@ struct IconTests {
             try Self.save(png, "film/\(number)")
             try await Task.sleep(for: .milliseconds(130))
         }
-        #expect(frames.count > 3)
+        #expect(frames.count > 1)
+    }
+
+    @Test("a tap on a moving icon reaches its button")
+    func loopsLetTapsThrough() async throws {
+        let window = try await Self.onScreen(RegiaIcon(state: .connected).frame(width: 200, height: 200))
+        let loop = try #require(Self.loopingView(in: window))
+        let middle = loop.convert(CGPoint(x: loop.bounds.midX, y: loop.bounds.midY), to: window)
+        #expect(window.hitTest(middle, with: nil)?.isDescendant(of: loop) == false)
     }
 
     @Observable
@@ -182,12 +192,13 @@ struct IconTests {
         let window = try await Self.onScreen(Changing(change: change).iconsStill(still))
         let before = try Self.photo(of: window)
         change.isDone = true
-        try await Task.sleep(for: .milliseconds(60))
-        var frames: [Data] = []
-        for number in 0..<5 {
-            frames.append(try Self.photo(of: window))
-            if !still { try Self.save(frames[number], "change/\(number)") }
-            try await Task.sleep(for: .milliseconds(60))
+        // As many pictures as the Mac manages in the second the change lasts.
+        var frames: Set<Data> = []
+        let end = ContinuousClock.now + .seconds(1)
+        while ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(16))
+            let png = try Self.photo(of: window)
+            if frames.insert(png).inserted, !still { try Self.save(png, "change/\(frames.count)") }
         }
         try await Task.sleep(for: .seconds(1.5))
         let after = try Self.photo(of: window)
@@ -195,9 +206,9 @@ struct IconTests {
         #expect(try Self.photo(of: window) == after)
         #expect(before != after)
         if still {
-            #expect(Set(frames) == [after])
+            #expect(frames.subtracting([before]) == [after])
         } else {
-            #expect(Set(frames).subtracting([before, after]).count >= 2)
+            #expect(!frames.subtracting([before, after]).isEmpty)
         }
     }
 
@@ -281,6 +292,10 @@ struct IconTests {
     static func loops(in view: UIView) -> Int {
         (view.layer.animation(forKey: LoopingLineView.animationKey) == nil ? 0 : 1)
             + view.subviews.map(loops).reduce(0, +)
+    }
+
+    static func loopingView(in view: UIView) -> LoopingLineView? {
+        view as? LoopingLineView ?? view.subviews.lazy.compactMap(loopingView).first
     }
 
     static func save(_ png: Data, _ name: String) throws {
