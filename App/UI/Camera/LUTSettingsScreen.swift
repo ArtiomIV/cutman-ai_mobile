@@ -47,7 +47,7 @@ struct LUTSettingsScreen: View {
         .accessibilityIdentifier("screen.lut")
         .fileImporter(isPresented: $isPicking, allowedContentTypes: UTType.cubeFiles) { host.picked($0) }
         .sheet(item: $shared) { file in
-            ShareSheet(file: file.url).onDisappear { host.dropExport(file.url) }
+            ShareSheet(file: file.url)
         }
         .pageCard($card, host: host)
         .onAppear {

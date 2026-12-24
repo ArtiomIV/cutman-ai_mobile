@@ -183,6 +183,7 @@ struct CameraSettingsScreen: View {
     private func lut(_ controller: CameraController) -> some View {
         Card {
             SettingsLink(title: "LUT", value: controller.lutName(controller.book.current.lutID)) { page = .lut }
+            if let warning = host.lutWarning { note("Il LUT \(warning).") }
         }
     }
 

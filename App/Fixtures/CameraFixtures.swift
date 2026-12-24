@@ -22,6 +22,7 @@
         private var changes = 0
         private var used = CameraSettings()
         private var hears = false
+        private var isRunning = false
         /// The last one asked.
         var preview: PreviewSetup { look.setup }
         var look: FixtureLook { lock.withLock { shown } }
@@ -68,8 +69,8 @@
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: used, hasAudio: audio)
         }
 
-        func start() async {}
-        func stop() async {}
+        func start() async { lock.withLock { isRunning = true } }
+        func stop() async { lock.withLock { isRunning = false } }
         func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws {
             lock.withLock {
                 shown.table = table
@@ -100,7 +101,8 @@
                 white: settings.whiteBalance.value ?? WhiteBalance(kelvin: 5000, tint: 0))
         }
 
-        func readout() async -> CameraReadout? { Self.values(lock.withLock { used }) }
+        /// Nothing while it is closed, like the real one.
+        func readout() async -> CameraReadout? { lock.withLock { isRunning ? Self.values(used) : nil } }
 
         func smallFrame(rotation: Int) async -> SmallFrame? {
             FixtureScene.sensorFrame(rotation: rotation, light: look.light).flatMap { SmallFrame($0, rotation: rotation) }
@@ -185,7 +187,7 @@
             let noPhotos = self == .cameraNoPhotos
             let store = try? RecordingStore(root: root)
             if noPhotos, let store { Self.fillWithoutCopies(store) }
-            let library = Self.library(root.appendingPathComponent("LUT"), hasDamaged: rawValue.hasPrefix("settingsLUT"))
+            let library = Self.library(root.appendingPathComponent("LUT"), hasDamaged: rawValue.hasPrefix("settingsLUT") || self == .cameraLUTMissing)
             let host = CameraHost(
                 model: model,
                 parts: CameraParts(
@@ -325,6 +327,9 @@
             case .cameraImport, .cameraImportBad:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
+            case .cameraLUTMissing:
+                let damaged = host.controller?.luts.first(where: \.isDamaged)?.id ?? "gone"
+                await host.change { $0.lutID = damaged }
             case .cameraAids, .cameraAidsLoud:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.controller?.setAids {

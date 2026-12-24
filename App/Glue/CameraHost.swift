@@ -102,11 +102,18 @@ final class CameraHost {
     @ObservationIgnored var firstDelete: String?
     /// The file picker of iOS, over the camera.
     var isPickingLUT = false
-    var sheet: Sheet? { didSet { showLater() } }
+    var sheet: Sheet? {
+        didSet {
+            showLater()
+            tellWaiting()
+        }
+    }
 
     @ObservationIgnored let parts: CameraParts
     /// Kept for the samples of the lists (`LUTSample`).
     @ObservationIgnored private(set) var library: LUTLibrary?
+    /// The last `.cube` given to share.
+    @ObservationIgnored var lastExport: URL?
     /// Who is showing thumbnails now.
     @ObservationIgnored var thumbnailViewers: Set<String> = []
     /// Who is showing the values of the sensor now.
@@ -130,8 +137,12 @@ final class CameraHost {
     @ObservationIgnored private var hideBattery: Task<Void, Never>?
     @ObservationIgnored private var hideUndo: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingUndo: PresetBook.Undo?
-    /// Nobody asked for it: said when «Annulla» leaves the place.
-    @ObservationIgnored private var waitingNotice: CameraNotice?
+    /// Nobody asked for them: said one after the other, when «Annulla» leaves
+    /// the place.
+    @ObservationIgnored private var waitingNotices: [CameraNotice] = []
+    /// The LUT it was said about, and what was said.
+    @ObservationIgnored private var seenMissingLUT: String?
+    @ObservationIgnored private var missingLUTNotice: CameraNotice?
     @ObservationIgnored private var hideFocus: Task<Void, Never>?
     @ObservationIgnored private var zoomWanted: Double?
     @ObservationIgnored private var warnedBattery: Set<Int> = []
@@ -144,6 +155,8 @@ final class CameraHost {
     /// What became of a video, said when the operator can see it. The failed
     /// copy says that the video is safe too: it takes the place of the other.
     @ObservationIgnored private var later: CameraNotice?
+    /// `later` answers «Ferma»: it does not wait for its turn.
+    @ObservationIgnored private var isLaterAnAnswer = false
 
     init(model: AppModel, parts: CameraParts, label: String? = nil) {
         self.model = model
@@ -434,6 +447,7 @@ final class CameraHost {
                 detail: hasPhotos
                     ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app."
                     : CameraWords.photosMissing)
+            isLaterAnAnswer = false
             showLater()
         }
     }
@@ -441,11 +455,13 @@ final class CameraHost {
     /// Not under the card, a sheet or another screen: its seconds would pass
     /// with nobody reading it.
     private func showLater() {
-        guard let notice = later, cut == nil, sheet == nil, sceneIsActive, isOpen, wanted, !scannerIsShown,
-            !model.isScannerOpen
-        else { return }
+        guard isInSight, let notice = later else { return }
         later = nil
-        tell(notice)
+        if isLaterAnAnswer { show(notice) } else { tell(notice) }
+    }
+
+    private var isInSight: Bool {
+        cut == nil && sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
     }
 
     // MARK: - Gallery copy
@@ -602,6 +618,7 @@ final class CameraHost {
             guard let controller else { return }
             _ = (controller.state, controller.heat, controller.lastClosed, controller.active)
             _ = (controller.frameRateLimit, controller.startFailed, controller.book, controller.isFocusLocked)
+            _ = (controller.isLUTMissing, controller.luts)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -622,7 +639,9 @@ final class CameraHost {
         followClosed()
         followRate()
         followFocus()
+        followLUT()
         showLater()
+        tellWaiting()
         Task { await syncHeat() }
     }
 
@@ -633,6 +652,7 @@ final class CameraHost {
         if closed.cause == nil {
             later = CameraWords.saved(
                 closed, connection: model.connection, isHot: isTooHotToSend, copy: controller.galleryCopy && hasPhotos)
+            isLaterAnAnswer = true
             showLater()
         } else {
             cut = closed
@@ -648,6 +668,25 @@ final class CameraHost {
         let isLocked = controller?.isFocusLocked ?? false
         if wasFocusLocked, !isLocked { focusMark = nil }
         wasFocusLocked = isLocked
+    }
+
+    /// Said once for each LUT; the pill goes on saying it.
+    private func followLUT() {
+        guard let controller, isOpen else { return }
+        let id = controller.isLUTMissing ? controller.book.current.lutID : nil
+        guard id != seenMissingLUT else { return }
+        seenMissingLUT = id
+        // The other one is not in use any more.
+        waitingNotices.removeAll { $0 == missingLUTNotice }
+        guard let id else { return }
+        let isThere = controller.luts.contains { $0.id == id }
+        let notice = CameraNotice(
+            tone: .bad,
+            title: isThere ? "Il LUT «\(controller.lutName(id))» non si può leggere" : "Il LUT scelto non c'è più",
+            detail: "Si registra senza LUT. \(isThere ? "Importalo di nuovo o scegline" : "Scegline") un altro.")
+        missingLUTNotice = notice
+        waitingNotices.append(notice)
+        tellWaiting()
     }
 
     private func followRate() {
@@ -772,15 +811,21 @@ final class CameraHost {
     }
 
     /// What nobody asked for: it does not take «Annulla» away.
-    private func tell(_ notice: CameraNotice) {
-        if undoNotice != nil { waitingNotice = notice } else { show(notice) }
+    func tell(_ notice: CameraNotice) {
+        if undoNotice != nil || !waitingNotices.isEmpty {
+            // The same news again: only the last.
+            waitingNotices.removeAll { $0.title == notice.title }
+            waitingNotices.append(notice)
+            tellWaiting()
+        } else {
+            show(notice)
+        }
     }
 
     /// Its turn: no offer and no answer is on the screen.
     private func tellWaiting() {
-        guard undoNotice == nil, message == nil, cut == nil, let notice = waitingNotice else { return }
-        waitingNotice = nil
-        show(notice)
+        guard undoNotice == nil, message == nil, isInSight, !waitingNotices.isEmpty else { return }
+        show(waitingNotices.removeFirst())
     }
 
     /// The answer to an action: at once, whatever is there.

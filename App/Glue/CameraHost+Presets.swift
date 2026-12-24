@@ -22,14 +22,19 @@ extension CameraHost {
         do {
             let result = try await controller.selectPreset(preset.id)
             guard result.isApplied else { return showRefusal() }
-            guard let undo = result.undo else {
-                return answer(CameraNotice(tone: .good, title: "«\(preset.name)» in uso", detail: nil))
+            let title = "«\(preset.name)» in uso"
+            if let undo = result.undo {
+                let detail =
+                    before.map { "Le modifiche fatte su «\($0)» non sono salvate." }
+                    ?? "I valori di prima non erano in un preset."
+                offer(undo, CameraNotice(tone: .good, title: title, detail: detail, action: .undo))
+            } else if let undo = pendingUndo {
+                // One more while «Annulla» is there: it still brings back the
+                // values nobody saved.
+                offer(undo, CameraNotice(tone: .good, title: title, detail: undoNotice?.detail, action: .undo))
+            } else {
+                answer(CameraNotice(tone: .good, title: title, detail: nil))
             }
-            offer(
-                undo,
-                CameraNotice(
-                    tone: .good, title: "«\(preset.name)» in uso",
-                    detail: before.map { "Le modifiche fatte su «\($0)» non sono salvate." }, action: .undo))
         } catch {
             answer(CameraNotice(tone: .bad, title: "Non cambiato", detail: error.explanation(for: preset.name)))
         }

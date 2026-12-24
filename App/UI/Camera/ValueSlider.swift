@@ -70,6 +70,12 @@ private struct TouchSlider: UIViewRepresentable {
         if !slider.isTracking { slider.value = Float(value) }
     }
 
+    /// Gone under the finger (the phone turned, another control): UIKit tells
+    /// nobody that it left.
+    static func dismantleUIView(_ slider: UISlider, coordinator: Coordinator) {
+        coordinator.taken()
+    }
+
     @MainActor
     final class Coordinator: NSObject {
         var slider: TouchSlider
@@ -91,6 +97,14 @@ private struct TouchSlider: UIViewRepresentable {
         @objc func ended() {
             isTouched = false
             slider.left()
+        }
+
+        func taken() {
+            guard isTouched else { return }
+            isTouched = false
+            // SwiftUI is drawing: nothing it watches may change now.
+            let left = slider.left
+            Task { left() }
         }
     }
 }

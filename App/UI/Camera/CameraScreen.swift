@@ -320,7 +320,7 @@ struct CameraPills: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut")
+            pill(host.lutTitle, .lut, isOn: controller.book.current.lutID != nil, id: "camera.pill.lut", warning: host.lutWarning)
             pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
                 .fixedSize()
             pill(host.presetTitle, .presets, isOn: controller.book.active != nil, id: "camera.pill.preset")
@@ -330,16 +330,20 @@ struct CameraPills: View {
     }
 
     private func pill(
-        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String, icon: String? = nil
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String, icon: String? = nil,
+        warning: String? = nil
     ) -> some View {
         let isOpen = host.panel == panel
         return Button {
             host.panel = isOpen ? nil : panel
         } label: {
-            Group { if let icon { Image(systemName: icon) } else { Text(title) } }
+            HStack(spacing: 5) {
+                if warning != nil { Image(systemName: "exclamationmark.triangle.fill") }
+                if let icon { Image(systemName: icon) } else { Text(title) }
+            }
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-                .foregroundStyle(isOn ? Palette.yellow : Palette.text)
+                .foregroundStyle(warning != nil ? Palette.orange : isOn ? Palette.yellow : Palette.text)
                 .padding(.horizontal, icon == nil ? 14 : 0)
                 .frame(minWidth: 44, minHeight: 44)
                 .background(Color.black.opacity(0.7), in: Capsule())
@@ -348,7 +352,7 @@ struct CameraPills: View {
         }
         .buttonStyle(.plain)
         .disabled(controller.state == .off)
-        .accessibilityLabel(title)
+        .accessibilityLabel(warning.map { "\(title), \($0)" } ?? title)
         .accessibilityHint(isOpen ? "Chiude i comandi" : "Apre i comandi")
         .accessibilityIdentifier(id)
     }

@@ -40,7 +40,7 @@ if [ $# -eq 0 ]; then
         cameraLUT:land cameraCompare:land cameraPRO:land cameraPROFrozen:land cameraPresets:land cameraPresetNew:land \
         cameraPresetUndo:land cameraCreate:land cameraImport:land cameraImportBad:land cameraAids:land \
         cameraAidsLoud:land settingsLUT:land settingsPresets:land settingsLUTDelete:land \
-        cameraLUT:big cameraPRO:big settingsPresets:big
+        cameraLUTMissing cameraLUTMissing:land cameraLUT:big cameraPRO:big settingsPresets:big
 fi
 for fixture in "$@"; do
     [[ "$fixture" =~ ^[A-Za-z]+(:land)?(:big)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }

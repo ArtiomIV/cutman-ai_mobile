@@ -1,6 +1,7 @@
 import CutmanAppModel
 import CutmanCamera
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -22,11 +23,15 @@ struct CameraLooksTests {
         var settings: CameraSettings { controller.book.current }
     }
 
-    static func opened(messageSeconds: Double = 60, undoSeconds: Double = 60) async throws -> Rig {
+    static func opened(
+        messageSeconds: Double = 60, undoSeconds: Double = 60, spoil: (LUTLibrary, URL) throws -> Void = { _, _ in }
+    ) async throws -> Rig {
         let model = Fixture.cameraReady.makeModel()
         let camera = FixtureCamera(now: { Date() })
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("looks-\(UUID().uuidString)")
-        let library = try LUTLibrary(root: folder.appendingPathComponent("LUT"))
+        let root = folder.appendingPathComponent("LUT")
+        try spoil(try LUTLibrary(root: root), folder)
+        let library = try LUTLibrary(root: root)
         let host = CameraHost(
             model: model,
             parts: CameraParts(
@@ -47,7 +52,11 @@ struct CameraLooksTests {
     }
 
     private func file(_ name: String, _ data: Data, in rig: Rig) throws -> URL {
-        let url = rig.folder.appendingPathComponent(name)
+        try file(name, data, in: rig.folder)
+    }
+
+    private func file(_ name: String, _ data: Data, in folder: URL) throws -> URL {
+        let url = folder.appendingPathComponent(name)
         try data.write(to: url)
         return url
     }
@@ -210,8 +219,11 @@ struct CameraLooksTests {
         #expect(rig.model.toast.current?.text == "Creato «Palazzetto 2»")
         let file = try #require(await rig.host.export(lut: renamed))
         #expect(file.lastPathComponent == "Palazzetto.cube")
-        rig.host.dropExport(file)
+        // A slow receiver may still read it after the sheet is gone: it stays
+        // until the next one.
+        let second = try #require(await rig.host.export(lut: renamed))
         #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(FileManager.default.fileExists(atPath: second.path))
         await rig.host.delete(lut: renamed)
         #expect(await rig.host.export(lut: renamed) == nil)
         #expect(rig.model.toast.current?.kind == .refused)
@@ -235,7 +247,100 @@ struct CameraLooksTests {
         #expect(!UTType.cubeFiles.contains(.data))
     }
 
+    @Test("a LUT whose file is damaged, or that is gone: the pill warns, and it is said once")
+    func missingLUT() async throws {
+        var id = ""
+        let rig = try await Self.opened(messageSeconds: 0.3) { library, folder in
+            id = try library.add(LUTRecipe().table(), named: "Arena", origin: .imported).id
+            try Data([1, 2, 3]).write(to: folder.appendingPathComponent("LUT/\(id).lut"))
+        }
+        #expect(rig.host.lutWarning == nil)
+        await rig.host.change { $0.lutID = id }
+        await Self.until("said") { rig.host.notice?.title == "Il LUT «Arena» non si può leggere" }
+        #expect(rig.host.notice?.detail?.hasPrefix("Si registra senza LUT.") == true)
+        #expect(rig.host.lutTitle == "LUT · Arena" && rig.host.lutWarning == "non si può leggere, si registra senza LUT")
+        await Self.until("once") { rig.host.message == nil }
+        await rig.host.change { $0.iso = .fixed(800) }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.host.message == nil, "not at every change")
+        await rig.host.change { $0.lutID = "gone" }
+        await Self.until("gone") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
+        #expect(rig.host.lutTitle == "LUT eliminato" && rig.host.lutWarning != nil)
+        await rig.host.choose(lut: BuiltInLUT.warm.rawValue)
+        #expect(rig.host.lutWarning == nil && rig.host.lutTitle == "LUT · Caldo")
+        // Under the settings nobody reads it: it waits.
+        await Self.until("clear") { rig.host.message == nil }
+        rig.host.sheet = .settings
+        await rig.host.change { $0.lutID = "gone" }
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(rig.host.message == nil)
+        rig.host.sheet = nil
+        await Self.until("on the camera") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
+    }
+
+    @Test("«Annulla» while a file is waited for: the reading ends at once")
+    func cancelledReading() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wait-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = try file("late.cube", cube, in: folder)
+        // Somebody is writing it, as iCloud does while it comes down.
+        let isHeld = DispatchSemaphore(value: 0)
+        let letGo = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: nil) { _ in
+                isHeld.signal()
+                _ = letGo.wait(timeout: .now() + 4)
+            }
+        }
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                isHeld.wait()
+                done.resume()
+            }
+        }
+        let reading = Task { await CameraHost.read(url) }
+        try await Task.sleep(for: .milliseconds(300))
+        let start = Date()
+        reading.cancel()
+        _ = await reading.value
+        #expect(Date().timeIntervalSince(start) < 1, "it did not wait for the writer")
+        letGo.signal()
+        guard case .success = await CameraHost.read(url) else { throw TestFailure() }
+    }
+
     // MARK: - PRO
+
+    @Test("a slider that goes away under the finger lets the picture go")
+    func sliderTakenAway() async throws {
+        var log: [String] = []
+        func slider(_ name: String) -> AnyView {
+            AnyView(
+                ValueSlider(
+                    name: name, value: 0.5, text: "", touched: { log.append("touched") }, moved: { _ in },
+                    left: { log.append("left") }
+                ).id(name))
+        }
+        func find(_ view: UIView) -> UISlider? {
+            view as? UISlider ?? view.subviews.lazy.compactMap(find).first
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let page = UIHostingController(rootView: slider("ISO"))
+        window.rootViewController = page
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await Self.until("made") { find(page.view) != nil }
+        let first = try #require(find(page.view))
+        first.sendActions(for: .touchDown)
+        #expect(log == ["touched"])
+        page.rootView = slider("Tempo")
+        await Self.until("let go") { log == ["touched", "left"] }
+        // One nobody touches says nothing.
+        page.rootView = AnyView(EmptyView())
+        await Self.until("gone") { find(page.view) == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(log == ["touched", "left"])
+    }
 
     @Test("a slider: the picture of before is kept first, the last value counts, then it is whole again")
     func frozen() async throws {
@@ -293,10 +398,16 @@ struct CameraLooksTests {
     @Test("a control without values stays on «Auto», and says so")
     func notReady() async throws {
         let rig = try await Self.opened()
+        // A refusal of before is not the reason.
+        await rig.host.record()
+        await rig.host.change { $0.wantedFPS = 60 }
+        #expect(rig.controller.refusal != nil)
+        await rig.host.toggleRecording()
         rig.model.selectedTab = .settings
         await Self.until("closed") { !rig.host.isOpen && rig.controller.state == .off }
         await rig.host.setFixed(.focus, true)
-        if rig.settings.focus == .auto { #expect(rig.model.toast.current?.text.hasPrefix("Resta su Auto") == true) }
+        #expect(rig.settings.focus == .auto)
+        #expect(rig.model.toast.current?.text.hasPrefix("Resta su Auto") == true)
     }
 
     @Test("under the slider: what is not as chosen, then the lights, then what it is for")
@@ -410,6 +521,53 @@ struct CameraLooksTests {
         #expect(rig.host.notice?.title == "Tornano i valori di prima")
     }
 
+    @Test("values of no preset: «Annulla» brings them back too")
+    func undoWithoutAPreset() async throws {
+        let rig = try await Self.opened()
+        _ = await rig.host.createPreset(named: "Uno")
+        await rig.host.delete(preset: rig.controller.book.presets[0])
+        _ = await rig.host.createPreset(named: "Due")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.savePreset()
+        await rig.host.duplicate(preset: rig.controller.book.presets[0])
+        await rig.host.delete(preset: rig.controller.book.presets[0])
+        #expect(rig.controller.book.active == nil)
+        await rig.host.change { $0.iso = .fixed(400) }
+        await rig.host.use(rig.controller.book.presets[0])
+        #expect(rig.host.notice?.action == .undo && rig.settings.iso == .fixed(1600))
+        #expect(rig.host.notice?.detail == "I valori di prima non erano in un preset.")
+        await rig.host.undoPreset()
+        #expect(rig.settings.iso == .fixed(400) && rig.controller.book.active == nil)
+    }
+
+    @Test("a third preset while «Annulla» is offered: it names the one in use, and brings back the first")
+    func undoAcrossTwo() async throws {
+        let rig = try await Self.opened()
+        for name in ["Uno", "Due", "Tre"] { _ = await rig.host.createPreset(named: name) }
+        let presets = rig.controller.book.presets
+        await rig.host.use(presets[0])
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(presets[1])
+        await rig.host.use(presets[2])
+        #expect(rig.host.notice?.title == "«Tre» in uso" && rig.host.notice?.action == .undo)
+        #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
+        await rig.host.undoPreset()
+        #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
+    }
+
+    @Test("two things to say while «Annulla» is offered: both are said, in order")
+    func twoWaiting() async throws {
+        let rig = try await Self.opened(messageSeconds: 0.3, undoSeconds: 0.3)
+        _ = await rig.host.createPreset(named: "Uno")
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(rig.controller.book.presets[0])
+        rig.host.tell(CameraNotice(tone: .good, title: "a", detail: nil))
+        rig.host.tell(CameraNotice(tone: .good, title: "b", detail: nil))
+        #expect(rig.host.notice?.action == .undo)
+        await Self.until("a") { rig.host.message?.title == "a" }
+        await Self.until("b") { rig.host.message?.title == "b" }
+    }
+
     @Test("«Annulla» goes away by itself, and what waited is said; a recording ends it")
     func undoEnds() async throws {
         let rig = try await Self.opened(undoSeconds: 0.3)
@@ -426,7 +584,7 @@ struct CameraLooksTests {
         await rig.host.toggleRecording()
     }
 
-    @Test("while «Annulla» is offered a tap has its answer at once; what the app has to say waits, and is not lost")
+    @Test("while «Annulla» is offered every tap has its answer at once, «Ferma» too, and it comes back after them")
     func undoAndTheRest() async throws {
         let rig = try await Self.opened(messageSeconds: 0.4)
         _ = await rig.host.createPreset(named: "Uno")
@@ -435,13 +593,13 @@ struct CameraLooksTests {
         await rig.host.use(rig.controller.book.presets[0])
         await rig.host.toggleRecording()
         await Self.until("closed") { rig.controller.lastClosed != nil }
+        await Self.until("the answer to «Ferma»") { rig.host.notice?.title.hasPrefix("Video salvato") == true }
         await Self.until("offered") { rig.host.notice?.action == .undo }
         rig.host.toggleCompare()
         #expect(rig.host.notice?.title == "Niente da confrontare", "the answer to a tap")
         await Self.until("offered again") { rig.host.notice?.action == .undo }
         await rig.host.undoPreset()
         #expect(rig.host.notice?.title == "Tornano i valori di prima")
-        await Self.until("then the video") { rig.host.message?.title.hasPrefix("Video salvato") == true }
     }
 
     @Test("recording: a preset of another format is refused, with the reason; nothing new is made")

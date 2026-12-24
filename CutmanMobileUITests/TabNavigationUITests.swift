@@ -427,6 +427,16 @@ final class TabNavigationUITests: XCTestCase {
         keepScreenshot(of: app, named: "crea-in-uso")
     }
 
+    /// The video goes without the LUT chosen: the pill says it, to VoiceOver too.
+    func testAMissingLUTIsSaid() throws {
+        continueAfterFailure = false
+        let app = launch("cameraLUTMissing")
+        let pill = app.buttons["camera.pill.lut"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 60))
+        waitFor("label == 'LUT · palazzetto_vecchio, non si può leggere, si registra senza LUT'", pill, 20)
+        waitFor("label CONTAINS 'non si può leggere'", element(app, "camera.notice"))
+    }
+
     /// O20: each aid says whether it is on; too loud is written.
     func testAids() throws {
         continueAfterFailure = false

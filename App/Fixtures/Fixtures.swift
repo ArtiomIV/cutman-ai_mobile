@@ -67,6 +67,7 @@
         case cameraPresetUndo
         case settingsPresets
         case cameraCreate
+        case cameraLUTMissing
         case cameraAids
         case cameraAidsLoud
 

@@ -11,6 +11,37 @@ final class ReadingFile {
     fileprivate init(name: String) { self.name = name }
 }
 
+/// One coordinated reading that can be given up from another thread.
+private final class FileReading: @unchecked Sendable {
+    // @unchecked: `cancel` of the coordinator may come from any thread, and
+    // `isCancelled` is touched only under `lock`.
+    private let coordinator = NSFileCoordinator()
+    private let lock = NSLock()
+    private var isCancelled = false
+
+    func cancel() {
+        lock.withLock { isCancelled = true }
+        coordinator.cancel()
+    }
+
+    func run(_ url: URL) -> Result<CubeLUT, LUTError> {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        var result = Result<CubeLUT, LUTError>.failure(.unreadable)
+        guard !lock.withLock({ isCancelled }) else { return result }
+        var problem: NSError?
+        coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &problem) { local in
+            guard !lock.withLock({ isCancelled }) else { return }
+            do throws(LUTError) {
+                result = .success(try LUTLibrary.read(local))
+            } catch {
+                result = .failure(error)
+            }
+        }
+        return result
+    }
+}
+
 /// «Importa LUT» (O17a): read, not saved yet.
 @MainActor
 @Observable
@@ -35,7 +66,16 @@ extension CameraHost {
     /// `LUT · Caldo`; alone when there is none.
     var lutTitle: String {
         guard let controller, let id = controller.book.current.lutID else { return "LUT" }
-        return "LUT · \(controller.lutName(id))"
+        let name = controller.lutName(id)
+        // «LUT eliminato» says it alone.
+        return controller.luts.contains { $0.id == id } ? "LUT · \(name)" : name
+    }
+
+    /// The LUT chosen does not work, and the video goes without; `nil` = fine.
+    var lutWarning: String? {
+        guard let controller, let id = controller.book.current.lutID else { return nil }
+        guard let item = controller.luts.first(where: { $0.id == id }) else { return "non c'è più, si registra senza LUT" }
+        return item.isDamaged ? "non si può leggere, si registra senza LUT" : nil
     }
 
     func choose(lut id: String?) async {
@@ -134,22 +174,18 @@ extension CameraHost {
         }
     }
 
-    /// The file may still be in iCloud: only a coordinated reading brings it.
-    private nonisolated static func read(_ url: URL) async -> Result<CubeLUT, LUTError> {
-        await Task.detached(priority: .userInitiated) {
-            let isScoped = url.startAccessingSecurityScopedResource()
-            defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-            var result = Result<CubeLUT, LUTError>.failure(.unreadable)
-            var problem: NSError?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &problem) { local in
-                do throws(LUTError) {
-                    result = .success(try LUTLibrary.read(local))
-                } catch {
-                    result = .failure(error)
-                }
+    /// The file may still be in iCloud: only a coordinated reading brings it,
+    /// and that waits as long as it takes. So not on a thread of Swift's own,
+    /// and a cancelled task lets the coordinator go.
+    nonisolated static func read(_ url: URL) async -> Result<CubeLUT, LUTError> {
+        let reading = FileReading()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: reading.run(url)) }
             }
-            return result
-        }.value
+        } onCancel: {
+            reading.cancel()
+        }
     }
 
     /// «Importa e usa».
@@ -238,18 +274,18 @@ extension CameraHost {
         }
     }
 
-    /// A file to share; its folder goes away with `dropExport`.
+    /// A file to share. It stays until the next one: AirDrop may still read it
+    /// when the sheet is already closed.
     func export(lut item: LUTItem) async -> URL? {
         do {
-            return try await controller?.exportLUT(item.id)
+            guard let file = try await controller?.exportLUT(item.id) else { return nil }
+            if let lastExport { try? FileManager.default.removeItem(at: lastExport.deletingLastPathComponent()) }
+            lastExport = file
+            return file
         } catch {
             answer(CameraNotice(tone: .bad, title: "Non esportato", detail: error.explanation(for: item.name)))
             return nil
         }
-    }
-
-    func dropExport(_ file: URL) {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
     }
 
     /// «È usato nel preset «Interviste», che resterà senza LUT.»
