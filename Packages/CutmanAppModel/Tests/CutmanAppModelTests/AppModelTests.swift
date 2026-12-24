@@ -11,7 +11,7 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
     private let lock = NSLock()
     private var accessValue: LibraryAccess
     private var afterRequest: LibraryAccess
-    private var known: [String: String] = [:]
+    private var known: [String: (name: String, recordingID: String)] = [:]
     private var continuation: AsyncStream<NewTransfer>.Continuation?
 
     init(access: LibraryAccess = .full, afterRequest: LibraryAccess? = nil) {
@@ -19,8 +19,10 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
         self.afterRequest = afterRequest ?? access
     }
 
-    func add(_ id: String, name: String) {
-        lock.withLock { known[id] = name }
+    /// - Parameter recordingID: a gallery copy of the app's camera has the
+    ///   one of its recording.
+    func add(_ id: String, name: String, recordingID: String? = nil) {
+        lock.withLock { known[id] = (name, recordingID ?? "pk1-" + id) }
     }
 
     func access() -> LibraryAccess { lock.withLock { accessValue } }
@@ -33,9 +35,9 @@ final class FakeVideos: VideoSource, @unchecked Sendable {
     }
 
     func transfer(forLocalIdentifier id: String, automatic: Bool) -> NewTransfer? {
-        guard let name = lock.withLock({ known[id] }) else { return nil }
+        guard let video = lock.withLock({ known[id] }) else { return nil }
         return NewTransfer(
-            recordingID: "pk1-" + id, assetID: id, originalName: name, creationDate: Date(), expectedSize: 1000,
+            recordingID: video.recordingID, assetID: id, originalName: video.name, creationDate: Date(), expectedSize: 1000,
             automatic: automatic)
     }
 
@@ -560,14 +562,18 @@ struct AppModelTests {
         #expect(model.toast.current?.kind == .refused)
     }
 
-    @Test("Invio automatico: refused with limited access; on with full access, only new recordings, never a removed one")
+    @Test("Invio automatico: with limited access only the app's; with full access only new recordings, never a removed one")
     func autoSend() async throws {
         let limited = try Harness(access: .limited)
         limited.prefs.usesRegia = true
-        let refused = limited.model()
-        await refused.setAutoSend(true)
-        #expect(refused.autoSendSince == nil && refused.libraryNotice == .needsFullAccess)
-        #expect(refused.toast.current?.kind == .refused)
+        let onlyTheApp = limited.model()
+        await onlyTheApp.setAutoSend(true)
+        #expect(onlyTheApp.autoSendSince != nil && onlyTheApp.libraryNotice == .onlyTheApp)
+        #expect(
+            onlyTheApp.toast.current?.text
+                == "Invio automatico acceso: partono solo i video registrati con l'app da adesso.")
+        await onlyTheApp.setAutoSend(false)
+        #expect(onlyTheApp.libraryNotice == nil)
 
         let h = try Harness(access: .full)
         h.prefs.usesRegia = true

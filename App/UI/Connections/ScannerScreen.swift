@@ -158,7 +158,7 @@ private final class SessionBox: @unchecked Sendable {
 
     func start() {
         Self.queue.async { [session] in
-            if !session.isRunning { session.startRunning() }
+            if !session.isRunning { ScannerCamera.open(session, on: Self.queue) }
         }
     }
 
@@ -196,6 +196,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
             return
         }
         session.addInput(input)
+        ScannerCamera.configure(session)
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else {
             onFailure?()

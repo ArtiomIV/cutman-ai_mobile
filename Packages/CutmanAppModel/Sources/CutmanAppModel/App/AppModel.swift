@@ -63,7 +63,10 @@ public final class AppModel {
     // Video (N5, first phone).
     /// «Invio automatico» (AppModel+AutoSend.swift); every change is saved.
     var autoSend: AutoSendState {
-        didSet { deps.preferences.autoSend = autoSend }
+        didSet {
+            deps.preferences.autoSend = autoSend
+            if autoSend.session == nil, libraryNotice == .onlyTheApp { libraryNotice = nil }
+        }
     }
     public var libraryNotice: LibraryNotice?
 
@@ -267,7 +270,11 @@ public final class AppModel {
             pairing.networkMayHaveChanged()
             endAutoSendIfOver()
             // Not started yet: `start` says it, after the old queue is cleaned.
-            if started { sayWaiting() }
+            if started {
+                sayWaiting()
+                // The full access may have come meanwhile.
+                if watch == nil { startWatching() }
+            }
             Task {
                 await engine.foreground()
                 await catchUpRecordings()
@@ -365,20 +372,6 @@ public final class AppModel {
     /// Under «Invio automatico»: iOS never wakes an app the user swiped
     /// away (T16.13).
     public static let autoSendKeepOpenHint = "Non chiudere l'app scorrendola via: in background continua a inviare."
-
-    /// Queues what the camera recorded, paired or not and whatever
-    /// «Invio automatico» says (that one is about the gallery). Called when a
-    /// recording is closed and at every wake: one left behind by a crash or
-    /// by a failed save is found again. With the regia not in use they are
-    /// left out instead, for good.
-    @discardableResult
-    public func queueCameraRecordings() async -> Int {
-        guard usesRegia else {
-            await leaveOutCameraRecordings()
-            return 0
-        }
-        return await queue(deps.camera.toSend())
-    }
 
     @discardableResult
     func queue(_ ready: [NewTransfer]) async -> Int {

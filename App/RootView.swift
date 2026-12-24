@@ -19,7 +19,7 @@ struct RootView: View {
             .statusBarHidden(camera.isClean)
             .toasts(model.toast, isHidden: camera.isClean)
             .fullScreenCover(isPresented: $model.isScannerOpen) {
-                ScannerScreen(model: model, checksCamera: isLive) { await camera.settled() }
+                ScannerScreen(model: model, checksCamera: isLive) { await camera.giveToScanner() }
                     .toasts(model.toast)
                     .onAppear { camera.scanner(isShown: true) }
                     .onDisappear { camera.scanner(isShown: false) }
@@ -53,7 +53,9 @@ struct RootView: View {
                     let recovered = await camera.store.recover()
                     await model.start(loop: true)
                     if let last = recovered.last {
-                        model.toast.show("Registrazione recuperata dopo un'interruzione: \(last.originalName)", .done)
+                        let isLeftOut = model.isLeftOut(recordingID: last.recordingID)
+                        model.toast.show(
+                            CameraWords.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia), .done)
                     }
                     await self.camera.finishCopies()
                     return

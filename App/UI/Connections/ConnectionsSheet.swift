@@ -44,7 +44,7 @@ struct ConnectionsSheet: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            if model.libraryNotice == .needsFullAccess || model.libraryNotice == .denied, let notice = model.libraryNotice {
+            if model.libraryNotice == .onlyTheApp || model.libraryNotice == .denied, let notice = model.libraryNotice {
                 LibraryNoticeCard(notice: notice, isRecording: model.isCameraRecording)
             }
         }

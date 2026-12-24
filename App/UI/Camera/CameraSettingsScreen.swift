@@ -186,11 +186,11 @@ struct CameraSettingsScreen: View {
 
     private func gallery(_ controller: CameraController) -> some View {
         Card {
-            let isForced = !host.model.usesRegia
+            let isForced = !host.model.sendsCameraVideos
             SwitchRow(
                 title: "Copia in galleria",
                 detail: isForced
-                    ? "Sempre accesa: la regia non è in uso, i video vanno in galleria."
+                    ? CameraWords.forcedCopy(usesRegia: host.model.usesRegia)
                     : "Una copia di sicurezza di ogni video.",
                 isOn: Binding(
                     get: { controller.copiesToGallery },

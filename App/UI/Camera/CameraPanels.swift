@@ -216,7 +216,7 @@ struct CameraCutCard: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            Text(CameraWords.cutText(cut, connection: host.model.connection, isHot: host.isTooHotToSend, copy: host.hasPhotos))
+            Text(CameraWords.cutText(cut, connection: host.connectionForLastTake, isHot: host.isTooHotToSend, copy: host.hasPhotos))
                 .font(.subheadline)
                 .foregroundStyle(Palette.muted)
             // Its line is always there: the buttons do not move when it goes.

@@ -48,6 +48,8 @@
         // The camera (T16.18.E): CameraFixtures.swift.
         case cameraReady
         case cameraRecording
+        /// «Invio automatico» off, a recording just ended.
+        case cameraNotSending
         case cameraFormat
         case cameraInterrupted
         case cameraHeat
@@ -160,7 +162,7 @@
                 root: FileManager.default.temporaryDirectory.appendingPathComponent("fixture-staging-\(UUID().uuidString)"))
             let preferences = AppPreferences(store: InMemoryKeyValueStore())
             preferences.remember(eventID: "evening-0", name: "Mestre 18/12")
-            if self == .videos {
+            if self == .videos || self == .videosNotice || (isCamera && self != .cameraNotSending) {
                 preferences.autoSend = AutoSendState(session: AutoSendSession(since: Date(), eventID: "evening-1"))
             }
             if self == .videosAutoEnded { preferences.autoSend = AutoSendState(ended: .eveningChanged) }
@@ -199,7 +201,8 @@
             case .scannerRefused:
                 model.openScanner()
                 model.scannerMessage = "Questo non è un QR di CutManAI"
-            case .videosNotice, .toastRefused: model.libraryNotice = .needsFullAccess
+            case .videosNotice: model.libraryNotice = .onlyTheApp
+            case .toastRefused: model.libraryNotice = .denied
             case .eveningMode: model.isEveningMode = true
             case .hotspotRescan:
                 model.openScanner()
@@ -212,7 +215,7 @@
                 await model.reloadItems()
                 // The message of an action, as the action leaves it.
                 if fixture == .toastRefused {
-                    model.toast.show("Invio automatico non acceso: manca l'accesso completo alla galleria.", .refused)
+                    model.toast.show("Serve l'accesso alla galleria: vedi la spiegazione qui sotto.", .refused)
                 }
                 if fixture == .toastWorking { model.toast.show("Scollego il telefono…", .working) }
                 if fixture == .confirmUnpair {

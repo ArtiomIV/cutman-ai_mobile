@@ -10,7 +10,7 @@ struct PickFromGallery: View {
     @State private var isPreparing = false
 
     var body: some View {
-        if let notice = model.libraryNotice, notice != .needsFullAccess {
+        if let notice = model.libraryNotice, notice != .onlyTheApp {
             LibraryNoticeCard(notice: notice, isRecording: model.isCameraRecording)
         }
         Button {
