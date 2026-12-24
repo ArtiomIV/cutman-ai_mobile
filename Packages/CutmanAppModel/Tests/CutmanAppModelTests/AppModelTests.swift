@@ -452,6 +452,21 @@ struct AppModelTests {
         }
     }
 
+    @Test("Scollega ends while the camera records: the camera stays on the screen")
+    func unpairWhileRecording() async throws {
+        let h = try Harness()
+        try h.savePairing()
+        let model = h.model()
+        await model.start(loop: false)
+        model.selectedTab = .camera
+        model.isCameraRecording = true
+        await model.unpair()
+        #expect(model.connection == .notPaired && model.selectedTab == .camera)
+        #expect(model.toast.current?.text.contains("collegato") == true)
+        model.isCameraRecording = false
+        #expect(model.selectedTab == .camera)
+    }
+
     @Test("Scollega: DELETE /me told, tokens, session, key and record gone; delivered stay")
     func unpair() async throws {
         let h = try Harness()

@@ -73,6 +73,16 @@ public final class AppModel {
     // Camera.
     /// Preparing and sending wait: the phone is hot while the camera works.
     public private(set) var isSendingPausedForHeat = false
+    /// Set by the camera. Until it ends the app never leaves the camera by
+    /// itself: what would do so waits, and is said.
+    public var isCameraRecording = false {
+        didSet {
+            guard !isCameraRecording, let message = scanAfterRecording else { return }
+            scanAgain(message)
+        }
+    }
+    /// The scanner to open when the recording ends, with its message.
+    @ObservationIgnored private var scanAfterRecording: String?
 
     /// Rows with an action running (their buttons wait).
     public private(set) var busy: Set<UUID> = []
@@ -173,9 +183,7 @@ public final class AppModel {
             self?.keepHotspot(network, pin: pin)
         }
         pairing.onScanAgain = { [weak self] message in
-            guard let self else { return }
-            openScanner()
-            scannerMessage = message
+            self?.scanAgain(message)
         }
     }
 
@@ -679,7 +687,21 @@ public final class AppModel {
 
     // MARK: - Connessione
 
+    /// The regia wants a new QR (`PairingFlow.onScanAgain`).
+    private func scanAgain(_ message: String) {
+        guard !isCameraRecording else {
+            scanAfterRecording = message
+            toast.show("Il codice QR è scaduto: quando fermi la registrazione si apre lo scanner.", .refused)
+            return
+        }
+        openScanner()
+        scannerMessage = message
+    }
+
     public func openScanner() {
+        scanAfterRecording = nil
+        // Asked again every time: the camera screen may still have the camera.
+        cameraState = .checking
         scannerMessage = nil
         debouncer = ScanDebouncer()
         isScannerOpen = true
@@ -903,7 +925,9 @@ public final class AppModel {
         record = nil
         connection = .notPaired
         pairing.cancel()
-        selectedTab = .connection
+        scanAfterRecording = nil
+        // Recording: the operator stays where they are, the messages say it.
+        if !isCameraRecording { selectedTab = .connection }
         await reloadItems()
         if autoSendSince != nil { startWatching() }
         isUnpairing = false

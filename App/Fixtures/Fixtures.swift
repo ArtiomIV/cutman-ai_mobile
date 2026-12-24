@@ -155,7 +155,10 @@
                 })
             let model = AppModel(dependencies: dependencies, tab: tab, pairingPhase: pairingPhase, cameraState: cameraState)
             switch self {
-            case .scanner, .cameraDenied: model.openScanner()
+            case .scanner: model.openScanner()
+            case .cameraDenied:
+                model.openScanner()
+                model.cameraState = .denied
             case .scannerRefused:
                 model.openScanner()
                 model.scannerMessage = "Questo non è un QR di CutManAI"

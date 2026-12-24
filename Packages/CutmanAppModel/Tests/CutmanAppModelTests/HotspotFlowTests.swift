@@ -479,6 +479,41 @@ struct HotspotModelTests {
         #expect(model.pairing.phase == .idle)
     }
 
+    @Test("code expired while the camera records: said now, the scanner only after the stop")
+    func rescanWaitsForTheRecording() async throws {
+        let h = try Harness()
+        let service = SequencedPairing(
+            [.failure(.noAnswer), .failure(.windowClosed)],
+            status: PairingStatusOut(status: .accepted, deviceID: "DEV1", label: "CAM2"))
+        let model = model(h, service: service, hotspot: FakeHotspot(.joined), pasteboard: FakePasteboard())
+        model.scanned(hotspotInviteURI())
+        model.selectedTab = .camera
+        model.isCameraRecording = true
+        await model.pairing.settle()
+        #expect(!model.isScannerOpen && model.selectedTab == .camera)
+        #expect(model.toast.current?.text.contains("quando fermi la registrazione") == true)
+        model.isCameraRecording = false
+        #expect(model.isScannerOpen)
+        #expect(model.scannerMessage == "Ora sei sulla rete della regia: inquadra di nuovo il QR.")
+        // Once.
+        model.closeScanner()
+        model.isCameraRecording = true
+        model.isCameraRecording = false
+        #expect(!model.isScannerOpen)
+    }
+
+    @Test("every opening of the scanner checks the camera again")
+    func scannerChecksAgain() throws {
+        let model = model(
+            try Harness(), service: SequencedPairing([], status: PairingStatusOut(status: .pending, deviceID: nil, label: nil)),
+            hotspot: FakeHotspot(.joined), pasteboard: FakePasteboard())
+        model.openScanner()
+        model.cameraState = .ready
+        model.closeScanner()
+        model.openScanner()
+        #expect(model.cameraState == .checking)
+    }
+
     @Test("«Copia password»: this device's pasteboard for 2 minutes, «Password copiata»")
     func copyPassword() async throws {
         let h = try Harness()
