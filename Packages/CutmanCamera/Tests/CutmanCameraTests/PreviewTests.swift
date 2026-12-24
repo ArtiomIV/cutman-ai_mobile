@@ -308,6 +308,20 @@ struct ComparisonTests {
         await camera.stop()
     }
 
+    @Test func aFastRecordingHasTheWholePhone() async throws {
+        let camera = try await opened()
+        await camera.change {
+            $0.lutID = BuiltInLUT.warm.rawValue
+            $0.wantedFPS = 120
+        }
+        #expect(camera.compareLUT(true))
+        await camera.record(rotation: 90)
+        #expect(driver.previews.last?.split == .off && camera.comparison == nil && !camera.canCompareLUT)
+        #expect(camera.compareOffText == "Mentre registri a 120 fps il confronto è spento.")
+        await camera.stop()
+        #expect(driver.previews.last?.split == .lut && camera.comparison?.kind == .lut && camera.compareOffText == nil)
+    }
+
     @Test func closingPutsEverythingAway() async throws {
         let camera = try await opened()
         camera.preview(BuiltInLUT.cold.table)

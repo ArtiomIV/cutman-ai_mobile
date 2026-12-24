@@ -98,7 +98,10 @@ public struct ClosedRecording: Sendable, Equatable {
 @MainActor
 @Observable
 public final class CameraController {
-    public private(set) var state = RecordingState.off
+    public private(set) var state = RecordingState.off {
+        // Some of what the screen adds waits while a file is being written.
+        didSet { if state != oldValue { showPreview() } }
+    }
     public private(set) var book = PresetBook()
     public private(set) var lensID = ""
     public private(set) var active: ActiveCapture?

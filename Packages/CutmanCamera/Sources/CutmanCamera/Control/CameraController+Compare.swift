@@ -22,6 +22,7 @@ public struct Comparison: Sendable, Equatable {
 extension CameraController {
     /// What the halves of the picture are; `nil` = it is whole.
     public var comparison: Comparison? {
+        guard !isSplitOffForRate else { return nil }
         if let adjusting {
             let name = adjusting.control == .iso ? "ISO " : ""
             return Comparison(
@@ -33,8 +34,23 @@ extension CameraController {
         return nil
     }
 
+    /// Above 60 fps a recording needs the whole phone: the picture stays whole
+    /// until the stop, then it splits again.
+    public var isSplitOffForRate: Bool {
+        guard let active, active.fps > Self.topAidsFPS else { return false }
+        return state == .recording || state.isClosing
+    }
+
+    /// The reason to show next to «Confronta» when it cannot be used, or `nil`.
+    public var compareOffText: String? {
+        if isSplitOffForRate { return "Mentre registri a \(active?.fps ?? 0) fps il confronto è spento." }
+        return book.current.lutID == nil || isLUTMissing ? "Scegli un LUT per confrontarlo." : nil
+    }
+
     /// With «Nessuno» there is nothing to compare.
-    public var canCompareLUT: Bool { book.current.lutID != nil && !isLUTMissing && !isAway }
+    public var canCompareLUT: Bool {
+        book.current.lutID != nil && !isLUTMissing && !isAway && !isSplitOffForRate
+    }
 
     /// «Confronta». Also while recording: the file does not change.
     /// - Returns: whether it is on.
@@ -105,7 +121,9 @@ extension CameraController {
     func showPreview() {
         var setup = PreviewSetup()
         setup.rotation = previewRotation
-        if adjusting != nil {
+        if isSplitOffForRate {
+            setup.split = .off
+        } else if adjusting != nil {
             setup.split = .frozen
         } else if let candidate {
             setup.split = .candidate(candidate, intensity: 1)
