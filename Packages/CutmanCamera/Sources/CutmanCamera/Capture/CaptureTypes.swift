@@ -76,4 +76,9 @@ public protocol CaptureDriving: Sendable {
     /// Focus and exposure at a point of the sensor's frame (0...1, landscape);
     /// `nil` = back to automatic, on the whole frame.
     func focus(at point: SIMD2<Double>?, locked: Bool) async
+    /// The stabilization iOS really turned on.
+    func activeStabilization() async -> StabilizationMode
+    /// Clockwise degrees (0, 90, 180, 270) that make a video level the way
+    /// the phone is held now; `nil` = not known.
+    func captureRotation() async -> Int?
 }

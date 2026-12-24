@@ -50,6 +50,8 @@ private final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
     func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
     func focus(at point: SIMD2<Double>?, locked: Bool) async {}
+    func activeStabilization() async -> StabilizationMode { .standard }
+    func captureRotation() async -> Int? { 90 }
 }
 
 private final class Outside: @unchecked Sendable {

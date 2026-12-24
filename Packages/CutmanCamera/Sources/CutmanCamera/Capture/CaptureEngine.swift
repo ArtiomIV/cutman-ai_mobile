@@ -30,6 +30,8 @@
         /// Exposure locked by the operator from this moment on.
         private var servoHoldsFrom: Date?
         private var pressure: NSKeyValueObservation?
+        /// Of the lens in use: a new one at every change of lens.
+        private var rotation: AVCaptureDevice.RotationCoordinator?
         private var outputsAdded = false
         /// Zoom of the lens itself (2 for the crop of a 1x).
         private var baseZoom = 1.0
@@ -117,6 +119,7 @@
                 }
                 session.addInput(input)
                 videoInput = input
+                rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
                 watchPressure(of: device)
             }
             try configureAudio(audio)
@@ -160,6 +163,14 @@
                 engine.videoOutput.connection(with: .video).map { StabilizationMode($0.activeVideoStabilizationMode) }
                     ?? .off
             }) ?? .off
+        }
+
+        /// How the phone is held, for the file (`RotationCoordinator`).
+        public func captureRotation() async -> Int? {
+            let angle = try? await onControl { engine in
+                engine.rotation.map { Int($0.videoRotationAngleForHorizonLevelCapture.rounded()) }
+            }
+            return angle ?? nil
         }
 
         /// ISO, shutter in seconds and distance from the metered target (EV).

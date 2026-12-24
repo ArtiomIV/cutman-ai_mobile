@@ -30,6 +30,7 @@ enum LiveComposition {
         var deps = AppDependencies.live(
             secrets: secrets, store: TransferStore(modelContainer: container), staging: staging,
             videos: PhotoVideoSource(camera: CameraArchive.live), preferences: AppPreferences(store: UserDefaultsStore()), device: device,
+            sendingPause: SendingPause(),
             makeTransport: { endpoint, pin in
                 // Parts go on while the app is suspended or killed (T16.13).
                 LiveBackgroundSession.shared.transport(endpoint: endpoint, pin: pin)

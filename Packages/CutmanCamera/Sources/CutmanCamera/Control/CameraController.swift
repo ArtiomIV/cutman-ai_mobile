@@ -11,18 +11,22 @@ public struct CameraEnvironment: Sendable {
     public var lut: @Sendable (String) -> CubeLUT?
     /// Closed recordings, in order: to the queue and to the gallery.
     public var recorded: @Sendable ([StoredRecording]) async -> Void
+    /// Saved data that cannot be read, kept somewhere before it is written over.
+    public var keepAside: @Sendable (Data) -> Void
     public var now: @Sendable () -> Date
 
     public init(
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
         freeBytes: @escaping @Sendable () -> Int64?, lut: @escaping @Sendable (String) -> CubeLUT?,
-        recorded: @escaping @Sendable ([StoredRecording]) async -> Void, now: @escaping @Sendable () -> Date = Date.init
+        recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
+        keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.load = load
         self.save = save
         self.freeBytes = freeBytes
         self.lut = lut
         self.recorded = recorded
+        self.keepAside = keepAside
         self.now = now
     }
 }
@@ -34,6 +38,31 @@ struct CameraMemory: Codable, Equatable {
     var galleryCopy = true
     /// Measured bytes per minute, by `CameraController.rateKey`.
     var measured: [String: Int64] = [:]
+}
+
+/// How the last recording ended: what the screen says about it.
+public struct ClosedRecording: Sendable, Equatable {
+    public enum Problem: Sendable, Equatable {
+        /// Not one frame: there is no video.
+        case empty
+        /// At least one file cannot be played. It is not sent nor copied.
+        case damaged
+    }
+
+    /// Of the files that can be played.
+    public var seconds: Double
+    /// How many files are saved and handed over.
+    public var files: Int
+    /// `nil` = the operator pressed stop.
+    public var cause: InterruptionCause?
+    public var problem: Problem?
+
+    public init(seconds: Double, files: Int, cause: InterruptionCause? = nil, problem: Problem? = nil) {
+        self.seconds = seconds
+        self.files = files
+        self.cause = cause
+        self.problem = problem
+    }
 }
 
 /// Everything the camera screen shows and does; the screen only draws it.
@@ -54,6 +83,14 @@ public final class CameraController {
     /// The LUT in use was deleted: recording goes on without it.
     public private(set) var isLUTMissing = false
     public private(set) var galleryCopy = true
+    /// What iOS really turned on; `nil` until known.
+    public private(set) var activeStabilization: StabilizationMode?
+    /// iOS holds the camera now: «Riprendi» cannot work yet.
+    public private(set) var isSessionInterrupted = false
+    /// Set at every end of a recording, cleared by `record()`.
+    public private(set) var lastClosed: ClosedRecording?
+    /// `record()` could not open the file or the encoder; cleared by the next one.
+    public private(set) var startFailed = false
 
     public let capabilities: CameraCapabilities
     /// The highest rate with a LUT on every frame; from the measures (§ 8.1).
@@ -242,6 +279,11 @@ public final class CameraController {
 
     public func stop() async {
         await perform(.stop)
+    }
+
+    /// «Chiudi» on the card of an interruption.
+    public func dismissInterruption() {
+        if state.isInterrupted { apply(.opened) }
     }
 
     /// Every second or so while the screen is open.

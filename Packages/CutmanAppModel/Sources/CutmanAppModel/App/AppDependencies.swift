@@ -36,6 +36,9 @@ public struct AppDependencies: Sendable {
     public var pasteboard: any PasswordPasteboard
     /// What the camera recorded (T16.18); nothing by default.
     public var camera: any CameraRecordings = NoCameraRecordings()
+    /// Stops the parts on their way while the phone is hot. It must be the
+    /// one that wraps the transports `makeRuntime` uses (`live` does it).
+    public var sendingPause = SendingPause()
 
     public init(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,
@@ -68,12 +71,12 @@ public struct AppDependencies: Sendable {
     /// the background session, T16.13; by default the foreground one).
     public static func live(
         secrets: any SecretStore, store: TransferStore, staging: StagingArea, videos: any VideoSource,
-        preferences: AppPreferences, device: DeviceDescription,
+        preferences: AppPreferences, device: DeviceDescription, sendingPause: SendingPause = SendingPause(),
         makeTransport: @escaping @Sendable (MobileEndpoint, String) -> any PartTransport = {
             ForegroundPartTransport(endpoint: $0, pin: $1)
         }
     ) -> AppDependencies {
-        AppDependencies(
+        var deps = AppDependencies(
             secrets: secrets, store: store, staging: staging, videos: videos, preferences: preferences,
             makePairingService: {
                 LivePairingService(key: try DeviceKeyStore.loadOrCreate(in: secrets), device: device)
@@ -86,7 +89,7 @@ public struct AppDependencies: Sendable {
                     api: api, deviceID: record.deviceID, key: key, store: secrets, tokenKey: record.sessionTokenKey)
                 let coordinator = TransferCoordinator(
                     store: store, server: session,
-                    transport: makeTransport(endpoint, record.spkiPin), staging: staging,
+                    transport: sendingPause.wrap(makeTransport(endpoint, record.spkiPin)), staging: staging,
                     tokens: UploadTokenVault(store: secrets))
                 return PairedRuntime(regia: session, engine: CoordinatorEngine(coordinator: coordinator))
             },
@@ -98,6 +101,8 @@ public struct AppDependencies: Sendable {
             unpairAtRegia: { pending, extra in
                 await liveUnpair(pending, firstTrying: extra)
             })
+        deps.sendingPause = sendingPause
+        return deps
     }
 
     /// The live `unpairAtRegia`: every address at once (`RegiaProbe`), then

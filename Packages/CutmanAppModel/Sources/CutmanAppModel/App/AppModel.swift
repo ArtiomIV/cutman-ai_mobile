@@ -70,6 +70,10 @@ public final class AppModel {
     /// «Scollega» is running: its button waits.
     public private(set) var isUnpairing = false
 
+    // Camera.
+    /// Preparing and sending wait: the phone is hot while the camera works.
+    public private(set) var isSendingPausedForHeat = false
+
     /// Rows with an action running (their buttons wait).
     public private(set) var busy: Set<UUID> = []
 
@@ -352,6 +356,14 @@ public final class AppModel {
     public func networkChanged() {
         pairing.networkMayHaveChanged()
         Task { await retryUnpairings(force: true) }
+    }
+
+    // MARK: - The camera's heat (T16.18)
+
+    /// The camera asks for it while the phone is hot, and takes it back.
+    public func setSendingPausedForHeat(_ paused: Bool) async {
+        isSendingPausedForHeat = paused
+        await deps.sendingPause.set(paused)
     }
 
     // MARK: - The regia's hotspot (T16.22)
