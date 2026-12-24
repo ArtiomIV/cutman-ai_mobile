@@ -37,9 +37,14 @@ extension CameraHost {
         controller?.storage.takeNotice == .openingDrive ? CameraWords.storage(.openingDrive) : nil
     }
 
-    /// Why the recording did not start, when it was the drive.
+    /// Why the recording did not start, when it was the drive. It stays until
+    /// the next one: what has to be said of the drive is said here.
     var notStartedNotice: CameraNotice? {
-        controller?.storage.takeNotice == .driveDidNotOpen ? CameraWords.storage(.driveDidNotOpen) : nil
+        let isDrive = controller?.storage.takeNotice == .driveDidNotOpen
+        guard isDrive || isDriveNewsKept else { return nil }
+        var notice = isDrive ? CameraWords.storage(.driveDidNotOpen) : .notStarted
+        if isDriveNewsKept, closingNotice == nil { notice.detail? += " L'SSD lo puoi staccare." }
+        return notice
     }
 
     var closingNotice: CameraNotice? { controller?.storage.closingNotice.map(CameraWords.storage) }
@@ -77,11 +82,28 @@ extension CameraHost {
                 tellNext(CameraWords.storage(notice))
             }
         }
-        // Not while the next take writes there.
-        if before.isClosing, !seenStorage.isClosing, !(isRecording && lastSecond?.isOnDrive == true) {
-            // How it stopped was said just above.
-            if case .secondStopped = storage.takeNotice { return }
-            tellNext(CameraWords.driveIsFree)
+        if before.isClosing, !seenStorage.isClosing { isDriveNewsKept = true }
+        guard isDriveNewsKept, !isUsingDrive, controller?.startFailed == false else { return }
+        isDriveNewsKept = false
+        // It is out already.
+        if case .secondStopped(.disconnected, _, _, _) = storage.takeNotice { return }
+        tellNext(CameraWords.driveIsFree)
+    }
+
+    /// A take writes there, is about to, or is being closed.
+    private var isUsingDrive: Bool {
+        let isBusy = isStarting || controller?.state == .opening || isRecording
+        return closingNotice != nil || isBusy && lastSecond?.isOnDrive == true
+    }
+
+    /// A take begins: «lo puoi staccare» may not be true any more, and waits.
+    func keepDriveNews() {
+        if waitingNotices.contains(CameraWords.driveIsFree) {
+            waitingNotices.removeAll { $0 == CameraWords.driveIsFree }
+            isDriveNewsKept = true
+        } else if controller?.startFailed == true {
+            // Said with the reason it had not started.
+            isDriveNewsKept = false
         }
     }
 

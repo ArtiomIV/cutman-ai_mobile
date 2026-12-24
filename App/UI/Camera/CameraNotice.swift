@@ -19,6 +19,10 @@ struct CameraNotice: Equatable, Sendable {
         case undo
     }
 
+    static let notStarted = CameraNotice(
+        tone: .bad, title: "La registrazione non è partita",
+        detail: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app.")
+
     var spoken: String { [title, detail].compactMap { $0 }.joined(separator: ". ") }
 
     /// What the choice depends on.
@@ -47,9 +51,7 @@ struct CameraNotice: Equatable, Sendable {
         // What keeps «Registra» off explains a failed start better.
         let isBlocked = s.isSessionInterrupted || s.isTooHotForRate || s.space == .stop
         if s.startFailed, !isBlocked {
-            return s.notStarted ?? CameraNotice(
-                tone: .bad, title: "La registrazione non è partita",
-                detail: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app.")
+            return s.notStarted ?? .notStarted
         }
         if let message = s.message { return message }
         if let closing = s.closing { return closing }

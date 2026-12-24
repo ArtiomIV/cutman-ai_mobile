@@ -240,7 +240,7 @@ struct CameraStorageTests {
         let tap = Task { await rig.host.record() }
         try await until("said") { rig.host.notice?.title == "Sto aprendo l'SSD" }
         #expect(!rig.host.isRecording)
-        rig.drive.release()
+        rig.drive.release(.opening)
         await tap.value
         #expect(rig.host.isRecording && rig.host.notice == nil)
         await rig.host.toggleRecording()
@@ -271,24 +271,64 @@ struct CameraStorageTests {
         try await until("it stays") { rig.host.message == nil }
         #expect(rig.host.notice?.title == "L'SSD sta ancora scrivendo")
         #expect(rig.files().contains("regia: Standard"), "the regia does not wait for the drive")
-        rig.drive.release()
+        rig.drive.release(.closing)
         try await until("over") { rig.host.message == CameraWords.driveIsFree }
         #expect(rig.host.closingNotice == nil)
     }
 
-    @Test("while the next take writes on the SSD nobody says «lo puoi staccare»")
-    func notFreeYet() async throws {
-        let rig = try await opened(.byItself, .log, FixtureDrive.target)
+    /// The first take, whose file is still being closed after the stop.
+    private func closingTheFirst(_ regia: RegiaUse) async throws -> Rig {
+        let rig = try await opened(regia, .log, FixtureDrive.target, messageSeconds: 1)
         await rig.host.record()
         rig.drive.hang(at: .closing)
         await rig.host.toggleRecording()
         #expect(rig.host.closingNotice != nil)
-        await rig.host.record()
-        rig.drive.release()
+        return rig
+    }
+
+    private func isFreeSaid(_ rig: Rig) -> Bool {
+        ([rig.host.message].compactMap(\.self) + rig.host.waitingNotices).contains(CameraWords.driveIsFree)
+    }
+
+    @Test(
+        "«lo puoi staccare» waits for the next take that opens its file or writes there, then is said once",
+        arguments: [false, true])
+    func notFreeYet(_ opensSlowly: Bool) async throws {
+        let rig = try await closingTheFirst(.notInUse)
+        if opensSlowly { rig.drive.hang(at: .opening) }
+        let tap = Task { await rig.host.record() }
+        try await until("the next") {
+            opensSlowly ? rig.host.notice?.title == "Sto aprendo l'SSD" : rig.host.isRecording
+        }
+        rig.drive.release(.closing)
         try await until("closed") { rig.host.closingNotice == nil }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(rig.host.isRecording && rig.host.message != CameraWords.driveIsFree)
-        #expect(!rig.host.waitingNotices.contains(CameraWords.driveIsFree))
+        #expect(!isFreeSaid(rig))
+        rig.drive.release(.opening)
+        await tap.value
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.host.isRecording && !isFreeSaid(rig))
+        await rig.host.toggleRecording()
+        try await until("free") { rig.host.message == CameraWords.driveIsFree }
+        try await until("read") { rig.host.message == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!isFreeSaid(rig) && !rig.host.isDriveNewsKept, "once")
+    }
+
+    @Test("the next take does not open: «lo puoi staccare» is with the reason, and goes with it")
+    func freeAfterAStartThatFailed() async throws {
+        let rig = try await closingTheFirst(.notInUse)
+        rig.drive.isBroken = true
+        await rig.host.record()
+        #expect(rig.host.notice?.title == "L'SSD non si apre")
+        #expect(rig.host.notice?.detail?.contains("staccare") == false, "the first is still being closed")
+        rig.drive.release(.closing)
+        try await until("free") { rig.host.notice?.detail?.hasSuffix("L'SSD lo puoi staccare.") == true }
+        #expect(rig.host.notice?.title == "L'SSD non si apre")
+        rig.drive.isBroken = false
+        await rig.host.record()
+        #expect(rig.host.isRecording && rig.host.notice?.detail?.contains("staccare") != true)
+        #expect(!isFreeSaid(rig) && !rig.host.isDriveNewsKept, "said already")
         await rig.host.toggleRecording()
     }
 

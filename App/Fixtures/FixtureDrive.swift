@@ -18,7 +18,7 @@
         private var allowed: DriveAccess
         private var broken = false
         private var given = 0
-        private var gate: (at: Hang, open: DispatchSemaphore)?
+        private var gates: [Hang: DispatchSemaphore] = [:]
         private var listeners: [AsyncStream<Void>.Continuation] = []
 
         init(_ drives: [ExternalDrive] = [ssd], isHere: Bool = true, access: DriveAccess = .granted) throws {
@@ -41,17 +41,13 @@
             lock.withLock { listeners }.forEach { $0.yield() }
         }
 
-        func hang(at what: Hang) { lock.withLock { gate = (what, DispatchSemaphore(value: 0)) } }
-        func release() {
-            lock.withLock {
-                defer { gate = nil }
-                return gate
-            }?.open.signal()
-        }
+        func hang(at what: Hang) { lock.withLock { gates[what] = DispatchSemaphore(value: 0) } }
+        func release(_ what: Hang) { lock.withLock { gates.removeValue(forKey: what) }?.signal() }
         private func wait(_ here: Hang) {
-            guard let gate = lock.withLock({ gate }), gate.at == here else { return }
-            gate.open.wait()
-            gate.open.signal()
+            guard let gate = lock.withLock({ gates[here] }) else { return }
+            gate.wait()
+            // For the others that wait there.
+            gate.signal()
         }
 
         func requestAccess() async -> Bool {
