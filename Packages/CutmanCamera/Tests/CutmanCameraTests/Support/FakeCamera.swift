@@ -61,7 +61,7 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var url: URL?
     private var lutOn = false
     private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
-    private var latches: (opening: Latch?, closing: Latch?) = (nil, nil)
+    private var latches: (configuring: Latch?, opening: Latch?, closing: Latch?) = (nil, nil, nil)
 
     init(_ capabilities: CameraCapabilities) {
         self.capabilities = capabilities
@@ -77,13 +77,18 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         get { lock.withLock { state.stabilization } }
         set { lock.withLock { state.stabilization = newValue } }
     }
-    /// `startRecording` and `stopRecording` wait for these.
+    /// `configure`, `startRecording` and `stopRecording` wait for these.
+    var configuring: Latch? {
+        get { lock.withLock { latches.configuring } }
+        set { lock.withLock { latches.configuring = newValue } }
+    }
     var opening: Latch? { get { lock.withLock { latches.opening } } set { lock.withLock { latches.opening = newValue } } }
     var closing: Latch? { get { lock.withLock { latches.closing } } set { lock.withLock { latches.closing = newValue } } }
 
     func emit(_ event: CaptureEvent) { send.yield(event) }
 
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
+        await configuring?.wait()
         lock.withLock { log.append("\(id) \(fps)") }
         return ActiveCapture(
             lensID: id, fps: fps, resolution: settings.resolution,

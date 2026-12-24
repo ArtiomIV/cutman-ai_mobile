@@ -285,6 +285,25 @@ struct InterruptionTests {
         }
     }
 
+    /// Two quick taps on the format, then «Registra»: the size and the rate
+    /// must not change under a file already open.
+    @Test func recordWaitsForTheFormatJustChosen() async throws {
+        let camera = try await opened()
+        let latch = Latch()
+        driver.configuring = latch
+        let first = Task { await camera.change { $0.wantedFPS = 60 } }
+        let second = Task { await camera.change { $0.wantedFPS = 120 } }
+        try await Task.sleep(for: .milliseconds(5))
+        let recording = Task { await camera.record(rotation: 90) }
+        try await Task.sleep(for: .milliseconds(5))
+        latch.open()
+        _ = await (first.value, second.value)
+        await recording.value
+        #expect(camera.state == .recording && camera.active?.fps == 120)
+        #expect(driver.calls.suffix(2) == ["opening", "record 90"], "\(driver.calls)")
+        await camera.stop()
+    }
+
     @Test func aLateFileErrorDoesNotTouchWhatComesNext() async throws {
         let camera = try await opened()
         await camera.record(rotation: 90)

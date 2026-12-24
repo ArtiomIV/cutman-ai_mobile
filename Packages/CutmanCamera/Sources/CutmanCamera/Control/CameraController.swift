@@ -326,7 +326,15 @@ public final class CameraController {
     /// screen says which.
     /// - Parameter rotation: how the phone is held now; it stays to the end.
     public func record(rotation: Int) async {
-        guard state == .ready || state.isInterrupted, !isSessionInterrupted else { return }
+        guard canRecord else { return }
+        // A format just chosen is still on its way to the camera: under a
+        // file already open it would change the size of the frames.
+        var seen: Task<Void, Never>?
+        while let change = lastChange, change != seen {
+            await change.value
+            seen = change
+        }
+        guard canRecord else { return }
         checkSpace()
         guard space != .stop, !isTooHotForRate else { return }
         let isResuming = state.isInterrupted
@@ -341,6 +349,8 @@ public final class CameraController {
         recordingSince = nil
         apply(.startFailed)
     }
+
+    private var canRecord: Bool { (state == .ready || state.isInterrupted) && !isSessionInterrupted }
 
     private func startFile(rotation: Int, restart: Bool) async -> Bool {
         let store = store
