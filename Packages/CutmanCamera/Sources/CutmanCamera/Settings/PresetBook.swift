@@ -32,6 +32,20 @@ public struct PresetBook: Codable, Sendable, Equatable {
         presets = []
     }
 
+    /// One preset that cannot be read does not lose the others. The settings
+    /// in use are tried first: with neither key it is not a book.
+    public init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        guard saved.contains(.current) || saved.contains(.presets) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "not a book"))
+        }
+        current = saved.tolerant(.current, CameraSettings())
+        let presets: [CameraPreset] = saved.readable(.presets)
+        self.presets = presets
+        let id: UUID? = saved.tolerant(.activeID, nil)
+        activeID = presets.contains { $0.id == id } ? id : nil
+    }
+
     public var active: CameraPreset? {
         presets.first { $0.id == activeID }
     }

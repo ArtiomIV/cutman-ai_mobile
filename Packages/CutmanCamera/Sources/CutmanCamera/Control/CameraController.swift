@@ -40,6 +40,27 @@ struct CameraMemory: Codable, Equatable {
     var measured: [String: Int64] = [:]
 }
 
+extension CameraMemory {
+    /// See `TolerantDecoding.swift`. A book that cannot be read is an error:
+    /// the presets are the operator's work, never replaced by empty ones.
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        book = try saved.decode(PresetBook.self, forKey: .book)
+        lensID = saved.tolerant(.lensID, nil)
+        galleryCopy = saved.tolerant(.galleryCopy, true)
+        measured = saved.readable(.measured)
+    }
+
+    /// - Returns: the memory, `nil` when it cannot be read; `isWhole` = no
+    ///   preset was left out.
+    static func read(_ data: Data) -> (memory: CameraMemory?, isWhole: Bool) {
+        guard let memory = try? JSONDecoder().decode(CameraMemory.self, from: data) else { return (nil, false) }
+        let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let presets = (raw?["book"] as? [String: Any])?["presets"]
+        return (memory, presets == nil || (presets as? [Any])?.count == memory.book.presets.count)
+    }
+}
+
 /// How the last recording ended: what the screen says about it.
 public struct ClosedRecording: Sendable, Equatable {
     public enum Problem: Sendable, Equatable {
@@ -111,8 +132,11 @@ public final class CameraController {
         self.store = store
         self.environment = environment
         capabilities = driver.capabilities
-        if let data = environment.load(), let saved = try? JSONDecoder().decode(CameraMemory.self, from: data) {
-            memory = saved
+        if let data = environment.load() {
+            let saved = CameraMemory.read(data)
+            // Before anything is saved over it: what is lost can be recovered.
+            if !saved.isWhole { environment.keepAside(data) }
+            memory = saved.memory ?? CameraMemory()
         }
         book = memory.book
         galleryCopy = memory.galleryCopy

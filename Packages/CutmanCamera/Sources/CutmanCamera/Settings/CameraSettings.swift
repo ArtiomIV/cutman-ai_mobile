@@ -19,6 +19,13 @@ public struct WhiteBalance: Codable, Sendable, Equatable {
         self.kelvin = kelvin
         self.tint = tint
     }
+
+    /// See `TolerantDecoding.swift`.
+    public init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        kelvin = try saved.decode(Double.self, forKey: .kelvin)
+        tint = saved.tolerant(.tint, 0)
+    }
 }
 
 /// Everything a preset holds. Not here on purpose: the lens and the gallery
@@ -63,6 +70,25 @@ public struct CameraSettings: Codable, Sendable, Equatable {
         // iPhone 16 Pro Max, 4K and 1080p, LUT or not).
         if fps > Self.topStabilizedFPS { fitted.stabilization = .off }
         return fitted
+    }
+}
+
+extension CameraSettings {
+    /// See `TolerantDecoding.swift`. A new setting: its line goes here too.
+    public init(from decoder: any Decoder) throws {
+        self.init()
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        resolution = saved.tolerant(.resolution, resolution)
+        wantedFPS = saved.tolerant(.wantedFPS, wantedFPS)
+        stabilization = saved.tolerant(.stabilization, stabilization)
+        antiflicker = saved.tolerant(.antiflicker, antiflicker)
+        iso = saved.tolerant(.iso, iso)
+        shutter = saved.tolerant(.shutter, shutter)
+        focus = saved.tolerant(.focus, focus)
+        whiteBalance = saved.tolerant(.whiteBalance, whiteBalance)
+        lutID = saved.tolerant(.lutID, lutID)
+        lutIntensity = saved.tolerant(.lutIntensity, lutIntensity)
+        lutInVideo = saved.tolerant(.lutInVideo, lutInVideo)
     }
 }
 
