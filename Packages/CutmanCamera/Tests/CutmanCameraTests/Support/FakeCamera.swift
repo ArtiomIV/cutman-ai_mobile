@@ -1,0 +1,156 @@
+import Foundation
+
+@testable import CutmanCamera
+
+extension CameraCapabilities {
+    /// A 5x up to 60 fps and a 1x up to 120.
+    static var twoLenses: CameraCapabilities {
+        func lens(_ id: String, _ zoom: Double, _ top: Double) -> LensCapability {
+            LensCapability(
+                id: id, zoom: zoom,
+                formats: [
+                    FormatCapability(
+                        resolution: .uhd4K, frameRates: [1...top], iso: 50...3200, exposure: 0.0001...1,
+                        stabilization: [.off, .standard])
+                ])
+        }
+        return CameraCapabilities(lenses: [lens("tele", 5, 60), lens("wide", 1, 120)])
+    }
+}
+
+/// Opens once; whoever waits goes on then.
+final class Latch: @unchecked Sendable {
+    // @unchecked: every member is touched only under `lock`.
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        let all = lock.withLock {
+            isOpen = true
+            defer { waiting = [] }
+            return waiting
+        }
+        all.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let now = lock.withLock {
+                if !isOpen { waiting.append(continuation) }
+                return isOpen
+            }
+            if now { continuation.resume() }
+        }
+    }
+}
+
+/// The phone's camera, without one: it does what the test sets.
+final class FakeDriver: CaptureDriving, @unchecked Sendable {
+    // @unchecked: the mutable members are touched only under `lock`.
+    enum Start { case works, failsBeforeTheFile, failsAfterTheFile }
+    /// How the file ends: closed; not one frame; not closed, with something on
+    /// disk; not closed, with nothing on disk.
+    enum End: CaseIterable { case closed, empty, failed, missing }
+
+    private let lock = NSLock()
+    let capabilities: CameraCapabilities
+    let events: AsyncStream<CaptureEvent>
+    private let send: AsyncStream<CaptureEvent>.Continuation
+    private var log: [String] = []
+    private var url: URL?
+    private var lutOn = false
+    private var state = (start: Start.works, end: End.closed, stabilization: StabilizationMode.standard)
+    private var latches: (opening: Latch?, closing: Latch?) = (nil, nil)
+
+    init(_ capabilities: CameraCapabilities) {
+        self.capabilities = capabilities
+        (events, send) = AsyncStream.makeStream()
+    }
+
+    var calls: [String] { lock.withLock { log } }
+    var hasLUT: Bool { lock.withLock { lutOn } }
+    var isRecording: Bool { lock.withLock { url != nil } }
+    var starts: Start { get { lock.withLock { state.start } } set { lock.withLock { state.start = newValue } } }
+    var ends: End { get { lock.withLock { state.end } } set { lock.withLock { state.end = newValue } } }
+    var stabilization: StabilizationMode {
+        get { lock.withLock { state.stabilization } }
+        set { lock.withLock { state.stabilization = newValue } }
+    }
+    /// `startRecording` and `stopRecording` wait for these.
+    var opening: Latch? { get { lock.withLock { latches.opening } } set { lock.withLock { latches.opening = newValue } } }
+    var closing: Latch? { get { lock.withLock { latches.closing } } set { lock.withLock { latches.closing = newValue } } }
+
+    func emit(_ event: CaptureEvent) { send.yield(event) }
+
+    func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
+        lock.withLock { log.append("\(id) \(fps)") }
+        return ActiveCapture(
+            lensID: id, fps: fps, resolution: settings.resolution,
+            stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio)
+    }
+    func start() async { lock.withLock { log.append("start") } }
+    func stop() async { lock.withLock { log.append("stop") } }
+    func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws { lock.withLock { lutOn = table != nil } }
+    func startRecording(rotation: Int, limit: Int64, newFile: @escaping @Sendable (Int) throws -> URL) async throws {
+        lock.withLock { log.append("opening") }
+        await opening?.wait()
+        if starts == .failsBeforeTheFile { throw CaptureError.notSupported }
+        let file = try newFile(0)
+        if starts == .failsAfterTheFile { throw MovieWriterError.cannotStart("encoder") }
+        if ends != .missing { try Data([1]).write(to: file) }
+        lock.withLock {
+            url = file
+            log.append("record \(rotation)")
+        }
+    }
+    func stopRecording() async -> [SegmentedRecorder.Outcome] {
+        let running = lock.withLock {
+            defer { url = nil }
+            return url
+        }
+        guard let file = running else { return [] }
+        lock.withLock { log.append("closing") }
+        await closing?.wait()
+        lock.withLock { log.append("closed") }
+        let done = RecordedFile(url: file, seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
+        switch ends {
+        case .closed: return [.init(url: file, result: .success(done))]
+        case .empty: return [.init(url: file, result: .failure(MovieWriterError.empty))]
+        case .failed, .missing: return [.init(url: file, result: .failure(MovieWriterError.failed("disk")))]
+        }
+    }
+    func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
+    func focus(at point: SIMD2<Double>?, locked: Bool) async {}
+    func activeStabilization() async -> StabilizationMode { stabilization }
+    func captureRotation() async -> Int? { 90 }
+}
+
+/// What is outside the package: memory, space, queue.
+final class Outside: @unchecked Sendable {
+    // @unchecked: every member is touched only under `lock`.
+    private let lock = NSLock()
+    private var data: Data?
+    private var free: Int64 = 500_000_000_000
+    private var handed: [StoredRecording] = []
+    private var aside: [Data] = []
+    private var copying: Latch?
+    var saved: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
+    var freeBytes: Int64 { get { lock.withLock { free } } set { lock.withLock { free = newValue } } }
+    var recorded: [StoredRecording] { lock.withLock { handed } }
+    var keptAside: [Data] { lock.withLock { aside } }
+    /// The gallery copy waits for this.
+    var copy: Latch? { get { lock.withLock { copying } } set { lock.withLock { copying = newValue } } }
+    private func add(_ items: [StoredRecording]) { lock.withLock { handed += items } }
+    private func keep(_ data: Data) { lock.withLock { aside.append(data) } }
+
+    var environment: CameraEnvironment {
+        CameraEnvironment(
+            load: { self.saved }, save: { self.saved = $0 }, freeBytes: { self.freeBytes },
+            lut: { BuiltInLUT(rawValue: $0)?.table },
+            recorded: {
+                self.add($0)
+                await self.copy?.wait()
+            }, keepAside: { self.keep($0) })
+    }
+}

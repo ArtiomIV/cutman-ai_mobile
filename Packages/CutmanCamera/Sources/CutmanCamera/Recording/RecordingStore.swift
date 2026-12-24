@@ -119,9 +119,24 @@ public final class RecordingStore: @unchecked Sendable {
         return item
     }
 
+    /// Throws when it could not be written down (disk full). It is finished
+    /// all the same: it goes to the regia now, and after a relaunch `recover`
+    /// finds it again.
     public func finish(_ id: UUID) throws {
-        try change(id) { $0.state = .finished }
-        lock.withLock { _ = active.remove(id) }
+        try settle(id, .finished)
+    }
+
+    /// Begun by this process and not settled yet.
+    var unsettled: Set<UUID> { lock.withLock { active } }
+
+    private func settle(_ id: UUID, _ state: StoredRecording.State) throws {
+        try lock.withLock {
+            active.remove(id)
+            guard var item = items[id] else { throw RecordingStoreError.notFound }
+            item.state = state
+            items[id] = item
+            try write(item)
+        }
     }
 
     /// Not one frame was written: no trace is kept.
@@ -144,8 +159,7 @@ public final class RecordingStore: @unchecked Sendable {
         var recovered: [StoredRecording] = []
         for item in left.sorted(by: { $0.startedAt < $1.startedAt }) {
             let url = movieURL(item.id)
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64 ?? 0
-            guard size > 0 else {
+            guard Self.size(url) > 0 else {
                 discardEmpty(item.id)
                 continue
             }
@@ -157,16 +171,32 @@ public final class RecordingStore: @unchecked Sendable {
     }
 
     /// A file that could not be closed: what is on disk is judged as after a
-    /// crash.
-    func recoverFailed(_ id: UUID, isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable) async {
-        let playable = await isPlayable(movieURL(id))
-        _ = try? change(id) { $0.state = playable ? .finished : .broken }
-        lock.withLock { _ = active.remove(id) }
+    /// crash. Never written = no trace.
+    /// - Returns: its state now and its length; `nil` when nothing was there.
+    func recoverFailed(
+        _ id: UUID, playableSeconds: @Sendable (URL) async -> Double? = RecordingStore.playableSeconds
+    ) async -> (state: StoredRecording.State, seconds: Double)? {
+        guard Self.size(movieURL(id)) > 0 else {
+            discardEmpty(id)
+            return nil
+        }
+        let seconds = await playableSeconds(movieURL(id))
+        let state = seconds == nil ? StoredRecording.State.broken : .finished
+        try? settle(id, state)
+        return (state, seconds ?? 0)
     }
 
-    public static let isPlayable: @Sendable (URL) async -> Bool = { url in
-        guard let duration = try? await AVURLAsset(url: url).load(.duration) else { return false }
-        return duration.isNumeric && duration.seconds > 0
+    private static func size(_ url: URL) -> Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64 ?? 0
+    }
+
+    public static let isPlayable: @Sendable (URL) async -> Bool = { await playableSeconds($0) != nil }
+
+    /// `nil` = it cannot be played.
+    static let playableSeconds: @Sendable (URL) async -> Double? = { url in
+        guard let duration = try? await AVURLAsset(url: url).load(.duration), duration.isNumeric, duration.seconds > 0
+        else { return nil }
+        return duration.seconds
     }
 
     public func setGallery(_ id: UUID, _ copy: StoredRecording.GalleryCopy) throws {

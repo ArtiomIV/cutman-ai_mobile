@@ -122,8 +122,21 @@ public final class CameraController {
     @ObservationIgnored private let environment: CameraEnvironment
     @ObservationIgnored private var memory = CameraMemory()
     @ObservationIgnored private var hasMicrophone = false
+    /// The interruption on the screen cut a recording: only the operator
+    /// closes it.
     @ObservationIgnored private var wasRecordingCut = false
+    /// The session died; `driver.start()` brings it back.
+    @ObservationIgnored private var isSessionDown = false
     @ObservationIgnored private var listening: Task<Void, Never>?
+    /// The file being opened (`false` = it could not be), then the files being
+    /// closed, then their way to the queue and the gallery.
+    @ObservationIgnored private var starting: Task<Bool, Never>?
+    @ObservationIgnored private var closing: Task<Void, Never>?
+    @ObservationIgnored private var handover: Task<Void, Never>?
+    /// `open` and `close`, one after the other.
+    @ObservationIgnored private var life: Task<Void, Never>?
+    /// The length of a file that could not be closed; `nil` = not playable.
+    @ObservationIgnored var playableSeconds = RecordingStore.playableSeconds
     /// One change of the session at a time, in the order they were asked.
     @ObservationIgnored private var lastChange: Task<Void, Never>?
 
@@ -145,7 +158,7 @@ public final class CameraController {
         listening = Task { [weak self] in
             for await event in events {
                 guard let self else { return }
-                await self.handle(event)
+                await self.take(event)
             }
         }
     }
@@ -160,8 +173,13 @@ public final class CameraController {
 
     // MARK: - Opening
 
-    /// The screen appeared, with the permissions already asked.
+    /// The screen appeared, with the permissions already asked. Also after
+    /// `.unavailable`: it tries again.
     public func open(camera: Bool, microphone: Bool) async {
+        await inOrder { await self.openNow(camera: camera, microphone: microphone) }
+    }
+
+    private func openNow(camera: Bool, microphone: Bool) async {
         hasMicrophone = microphone
         guard camera else {
             apply(.failed(.cameraDenied))
@@ -175,16 +193,39 @@ public final class CameraController {
             apply(.failed(.cameraFailed))
             return
         }
-        await driver.start()
+        isSessionInterrupted = false
+        await startSession()
         checkSpace()
         apply(.opened)
+        await readStabilization()
     }
 
-    /// The screen went away: a running recording is closed and kept.
+    /// The screen went away: a running recording is closed and kept. Returns
+    /// when it has been handed over too.
     public func close() async {
-        await perform(.closedScreen)
-        await driver.stop()
-        if state != .off { apply(.closedScreen) }
+        await inOrder {
+            await self.perform(.closedScreen)
+            self.apply(.closedScreen)
+            await self.driver.stop()
+            self.isSessionInterrupted = false
+            self.activeStabilization = nil
+        }
+        await handover?.value
+    }
+
+    private func inOrder(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = life
+        let mine = Task {
+            await previous?.value
+            await work()
+        }
+        life = mine
+        await mine.value
+    }
+
+    private func startSession() async {
+        isSessionDown = false
+        await driver.start()
     }
 
     /// The rate turned the wanted stabilization off: said on the screen.
@@ -281,84 +322,175 @@ public final class CameraController {
 
     // MARK: - Recording
 
+    /// Refused while iOS holds the camera, without space or too hot: the
+    /// screen says which.
     /// - Parameter rotation: how the phone is held now; it stays to the end.
     public func record(rotation: Int) async {
-        guard state == .ready || state.isInterrupted else { return }
+        guard state == .ready || state.isInterrupted, !isSessionInterrupted else { return }
         checkSpace()
         guard space != .stop, !isTooHotForRate else { return }
+        let isResuming = state.isInterrupted
+        apply(.record)
+        wasRecordingCut = false
+        lastClosed = nil
+        startFailed = false
+        recordingSince = environment.now()
+        let start = Task { await self.startFile(rotation: rotation, restart: isResuming) }
+        starting = start
+        guard await start.value == false, state == .recording else { return }
+        recordingSince = nil
+        apply(.startFailed)
+    }
+
+    private func startFile(rotation: Int, restart: Bool) async -> Bool {
         let store = store
         let wantsCopy = galleryCopy
         let now = environment.now
-        apply(.record)
-        wasRecordingCut = false
-        recordingSince = now()
+        // No effect on a session that runs.
+        if restart || isSessionDown { await startSession() }
         do {
             try await driver.startRecording(rotation: rotation, limit: SegmentedRecorder.maxFileBytes) { _ in
                 store.movieURL(try store.begin(at: now(), galleryCopy: wantsCopy).id)
             }
+            return true
         } catch {
-            await perform(.interrupted(.failure))
+            // Written down before the file was opened: without this it would
+            // come back at the next launch as a video to recover.
+            for id in store.unsettled { store.discardEmpty(id) }
+            startFailed = true
+            return false
         }
     }
 
     public func stop() async {
         await perform(.stop)
+        await handover?.value
     }
 
     /// «Chiudi» on the card of an interruption.
     public func dismissInterruption() {
-        if state.isInterrupted { apply(.opened) }
+        guard state.isInterrupted else { return }
+        apply(.opened)
+        wasRecordingCut = false
+        if isSessionDown { Task { await self.startSession() } }
     }
 
     /// Every second or so while the screen is open.
     public func tick() async {
         checkSpace()
         if space == .stop, state == .recording { await perform(.interrupted(.noSpace)) }
+        await readStabilization()
     }
 
+    /// `take`, until what it closed has been handed over (tests).
     func handle(_ event: CaptureEvent) async {
+        await take(event)
+        await handover?.value
+    }
+
+    /// Never waits for the gallery copy: the next event may be the one that
+    /// must end the next recording.
+    func take(_ event: CaptureEvent) async {
         switch event {
-        case .interrupted(let cause): await perform(.interrupted(cause))
+        case .interrupted(let cause):
+            isSessionInterrupted = true
+            if state == .ready {
+                wasRecordingCut = false
+                // Not about this interruption: no recording was running.
+                lastClosed = nil
+            }
+            await perform(.interrupted(cause))
         // The camera works again. After a recording that was cut the screen
         // keeps saying so: «Riprendi» is the operator's.
         case .interruptionEnded:
+            isSessionInterrupted = false
             if state.isInterrupted, !wasRecordingCut { apply(.opened) }
         case .pressure(let level):
             heat = level
-            if isTooHotForRate { await perform(.interrupted(.heat)) }
-        case .recordingFailed: await perform(.interrupted(.failure))
-        case .sessionFailed: await perform(.failed(.cameraFailed))
+            if isTooHotForRate, state == .recording { await perform(.interrupted(.heat)) }
+        // Late, when the operator has already stopped: the close says how it went.
+        case .recordingFailed:
+            if state == .recording { await perform(.interrupted(.failure)) }
+        case .sessionFailed:
+            guard state != .off else { return }
+            isSessionDown = true
+            // A cut recording stays on the screen: «Riprendi» starts the session again.
+            if state.isInterrupted, wasRecordingCut { return }
+            await perform(.failed(.cameraFailed))
         }
     }
 
-    /// An event that may end a recording: the file is closed and handed over.
+    /// An event that may end a recording. Returns when no file is being
+    /// closed any more, whoever asked for it.
     private func perform(_ event: RecordingEvent) async {
-        guard apply(event) == .closeFile else { return }
-        wasRecordingCut = event != .stop
-        let outcomes = await driver.stopRecording()
-        var closed: [StoredRecording] = []
-        for outcome in outcomes {
-            guard let id = UUID(uuidString: outcome.url.deletingPathExtension().lastPathComponent) else { continue }
+        if apply(event) == .closeFile, case .closing(let cause) = state {
+            wasRecordingCut = cause != nil
+            closing = Task { await self.closeFiles(cause: cause) }
+        }
+        await closing?.value
+    }
+
+    private func closeFiles(cause: InterruptionCause?) async {
+        // Closed while it was still being opened: first it opens, or the file
+        // would go on by itself with nobody to stop it.
+        _ = await starting?.value
+        starting = nil
+        var closed = ClosedRecording(seconds: 0, files: 0, cause: cause)
+        var saved: [UUID] = []
+        for outcome in await driver.stopRecording() {
+            guard let id = UUID(uuidString: outcome.url.deletingPathExtension().lastPathComponent),
+                store.unsettled.contains(id)
+            else { continue }
             switch outcome.result {
             case .success(let file):
                 try? store.finish(id)
+                closed.seconds += file.seconds
+                closed.files += 1
+                saved.append(id)
                 if file.seconds >= 10, let active {
                     memory.measured[Self.rateKey(active)] = Int64(Double(file.bytes) / file.seconds * 60)
                 }
             case .failure(MovieWriterError.empty):
                 store.discardEmpty(id)
-                continue
             case .failure:
-                // What is on disk may still play: treated as after a crash.
-                await store.recoverFailed(id)
+                await judge(id, &closed, &saved)
             }
-            if let item = store.recording(id), item.state == .finished { closed.append(item) }
         }
+        // Begun, but with no writer (a second file that could not be opened).
+        for id in store.unsettled { await judge(id, &closed, &saved) }
+        if closed.files == 0, closed.problem == nil { closed.problem = .empty }
+        lastClosed = closed
         recordingSince = nil
         apply(.fileClosed)
+        // The operator stopped it, and something else happened while it was
+        // being closed: nothing was cut.
+        if !wasRecordingCut {
+            if state.isInterrupted, !isSessionInterrupted { apply(.opened) }
+            if isSessionDown { apply(.failed(.cameraFailed)) }
+        }
         checkSpace()
         remember()
-        if !closed.isEmpty { await environment.recorded(closed) }
+        let items = saved.compactMap(store.recording)
+        guard !items.isEmpty else { return }
+        let recorded = environment.recorded
+        let earlier = handover
+        handover = Task {
+            await recorded(items)
+            // Whoever waits for the last one waits for them all.
+            await earlier?.value
+        }
+    }
+
+    /// What is on disk may still play: treated as after a crash.
+    private func judge(_ id: UUID, _ closed: inout ClosedRecording, _ saved: inout [UUID]) async {
+        guard let found = await store.recoverFailed(id, playableSeconds: playableSeconds) else { return }
+        if found.state == .finished {
+            closed.seconds += found.seconds
+            closed.files += 1
+            saved.append(id)
+        } else {
+            closed.problem = .damaged
+        }
     }
 
     @discardableResult
@@ -402,7 +534,16 @@ public final class CameraController {
         }
         isLUTMissing = settings.lutID != nil && table == nil
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
+        await readStabilization()
         return true
+    }
+
+    /// iOS decides, and may change its mind: asked after every change and
+    /// every `tick`. Known only while the session runs.
+    private func readStabilization() async {
+        guard state != .off, !state.isUnavailable else { return }
+        let mode = await driver.activeStabilization()
+        activeStabilization = state == .off || state.isUnavailable ? nil : mode
     }
 
     private func checkSpace() {

@@ -3,75 +3,6 @@ import Testing
 
 @testable import CutmanCamera
 
-private final class FakeDriver: CaptureDriving, @unchecked Sendable {
-    // @unchecked: the mutable members are touched only under `lock`.
-    private let lock = NSLock()
-    let capabilities: CameraCapabilities
-    let events: AsyncStream<CaptureEvent>
-    private var log: [String] = []
-    private var url: URL?
-    private var broken = false
-    private var lutOn = false
-
-    init(_ capabilities: CameraCapabilities) {
-        self.capabilities = capabilities
-        events = AsyncStream { _ in }
-    }
-
-    var calls: [String] { lock.withLock { log } }
-    var hasLUT: Bool { lock.withLock { lutOn } }
-    func breakFiles() { lock.withLock { broken = true } }
-
-    func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
-        lock.withLock { log.append("\(id) \(fps)") }
-        return ActiveCapture(
-            lensID: id, fps: fps, resolution: settings.resolution,
-            stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio)
-    }
-    func start() async { lock.withLock { log.append("start") } }
-    func stop() async { lock.withLock { log.append("stop") } }
-    func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws { lock.withLock { lutOn = table != nil } }
-    func startRecording(rotation: Int, limit: Int64, newFile: @escaping @Sendable (Int) throws -> URL) async throws {
-        let file = try newFile(0)
-        try Data([1]).write(to: file)
-        lock.withLock {
-            url = file
-            log.append("record \(rotation)")
-        }
-    }
-    func stopRecording() async -> [SegmentedRecorder.Outcome] {
-        lock.withLock {
-            guard let file = url else { return [] }
-            url = nil
-            log.append("closed")
-            let done = RecordedFile(url: file, seconds: 60, bytes: 300_000_000, frames: 1800, dropped: 0)
-            return [.init(url: file, result: broken ? .failure(MovieWriterError.empty) : .success(done))]
-        }
-    }
-    func setZoom(_ factor: Double) async -> Double { min(factor, 10) }
-    func focus(at point: SIMD2<Double>?, locked: Bool) async {}
-    func activeStabilization() async -> StabilizationMode { .standard }
-    func captureRotation() async -> Int? { 90 }
-}
-
-private final class Outside: @unchecked Sendable {
-    // @unchecked: every member is touched only under `lock`.
-    private let lock = NSLock()
-    private var data: Data?
-    private var free: Int64 = 500_000_000_000
-    private var handed: [StoredRecording] = []
-    var saved: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
-    var freeBytes: Int64 { get { lock.withLock { free } } set { lock.withLock { free = newValue } } }
-    var recorded: [StoredRecording] { lock.withLock { handed } }
-    func add(_ items: [StoredRecording]) { lock.withLock { handed += items } }
-
-    var environment: CameraEnvironment {
-        CameraEnvironment(
-            load: { self.saved }, save: { self.saved = $0 }, freeBytes: { self.freeBytes },
-            lut: { BuiltInLUT(rawValue: $0)?.table }, recorded: { self.add($0) })
-    }
-}
-
 @MainActor
 struct CameraControllerTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("ctl-\(UUID().uuidString)")
@@ -79,16 +10,7 @@ struct CameraControllerTests {
     private let driver: FakeDriver
 
     init() {
-        func lens(_ id: String, _ zoom: Double, _ top: Double) -> LensCapability {
-            LensCapability(
-                id: id, zoom: zoom,
-                formats: [
-                    FormatCapability(
-                        resolution: .uhd4K, frameRates: [1...top], iso: 50...3200, exposure: 0.0001...1,
-                        stabilization: [.off, .standard])
-                ])
-        }
-        driver = FakeDriver(CameraCapabilities(lenses: [lens("tele", 5, 60), lens("wide", 1, 120)]))
+        driver = FakeDriver(.twoLenses)
     }
 
     private func controller() throws -> CameraController {
@@ -151,7 +73,7 @@ struct CameraControllerTests {
         #expect(outside.recorded.count == 1)
         #expect(outside.recorded.first?.state == .finished)
         #expect(outside.recorded.first?.gallery == .wanted)
-        #expect(driver.calls.suffix(2) == ["record 0", "closed"])
+        #expect(driver.calls.suffix(4) == ["opening", "record 0", "closing", "closed"])
     }
 
     @Test(arguments: [
@@ -163,7 +85,8 @@ struct CameraControllerTests {
         await camera.handle(event)
         #expect(outside.recorded.count == 1)
         #expect(camera.state.isInterrupted)
-        // After a heat stop the phone must cool first.
+        // After a heat stop the phone must cool first, after a call it must end.
+        await camera.handle(.interruptionEnded)
         await camera.handle(.pressure(.normal))
         await camera.record(rotation: 90)
         #expect(camera.state == .recording, "«Riprendi»: a second file")
@@ -194,7 +117,7 @@ struct CameraControllerTests {
 
     @Test func anEmptyFileLeavesNoTrace() async throws {
         let camera = try await opened()
-        driver.breakFiles()
+        driver.ends = .empty
         await camera.record(rotation: 90)
         await camera.stop()
         #expect(outside.recorded.isEmpty)

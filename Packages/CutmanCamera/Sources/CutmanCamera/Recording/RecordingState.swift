@@ -27,6 +27,8 @@ public enum RecordingEvent: Sendable, Equatable {
     case stop
     case interrupted(InterruptionCause)
     case fileClosed
+    /// The file or the encoder could not be opened: nothing was recorded.
+    case startFailed
     case failed(UnavailableCause)
 }
 
@@ -44,6 +46,7 @@ extension RecordingState {
         case (.off, .opened), (.unavailable, .opened): (.ready, .none)
         case (.ready, .record), (.interrupted, .record): (.recording, .startFile)
         case (.recording, .stop): (.closing(nil), .closeFile)
+        case (.recording, .startFailed): (.ready, .none)
         case (.recording, .interrupted(let cause)): (.closing(cause), .closeFile)
         // The file must be closed first, also when the screen goes away.
         case (.recording, .closedScreen): (.closing(.background), .closeFile)
