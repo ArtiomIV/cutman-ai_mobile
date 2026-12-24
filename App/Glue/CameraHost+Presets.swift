@@ -29,8 +29,7 @@ extension CameraHost {
                 undo,
                 CameraNotice(
                     tone: .good, title: "«\(preset.name)» in uso",
-                    detail: before.map { "Le modifiche fatte su «\($0)» non sono salvate." }
-                        ?? "I valori di prima non erano in nessun preset.", action: .undo))
+                    detail: before.map { "Le modifiche fatte su «\($0)» non sono salvate." }, action: .undo))
         } catch {
             answer(CameraNotice(tone: .bad, title: "Non cambiato", detail: error.explanation(for: preset.name)))
         }

@@ -203,7 +203,7 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(free.label.contains("3 video"), free.label)
         XCTAssertTrue(app.buttons["Apri Impostazioni"].exists)
         keepScreenshot(of: app, named: "copia-senza-permesso")
-        let copy = app.switches.firstMatch
+        let copy = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Copia in galleria'")).firstMatch
         copy.switches.firstMatch.tap()
         let yes = app.buttons["Cancella dal telefono"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10), "turning the copy off asks about the three")
@@ -283,12 +283,13 @@ final class TabNavigationUITests: XCTestCase {
             let name = app.textFields["card.name"]
             XCTAssertTrue(name.waitForExistence(timeout: 60))
             name.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             waitFor("isHittable == true", name)
-            // Lying down the simulator gives the keyboard no place: hittable
-            // is the answer there.
-            let keys = app.keyboards.firstMatch.frame
-            if keys.minY > 0 { XCTAssertLessThanOrEqual(name.frame.maxY, keys.minY, "under the keyboard") }
+            // The simulator may keep its keyboard hidden (that of the Mac is
+            // connected), and lying down gives it no place.
+            let keyboard = app.keyboards.firstMatch
+            if keyboard.waitForExistence(timeout: 3), keyboard.frame.minY > 0 {
+                XCTAssertLessThanOrEqual(name.frame.maxY, keyboard.frame.minY, "under the keyboard")
+            }
             keepScreenshot(of: app, named: landscape ? "importa-tastiera-orizzontale" : "importa-tastiera")
             name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Caldo\n")
             app.buttons["card.done"].tap()
@@ -314,7 +315,7 @@ final class TabNavigationUITests: XCTestCase {
         app.buttons["Elimina"].tap()
         XCTAssertTrue(reason.waitForExistence(timeout: 10))
         app.buttons["card.done"].tap()
-        XCTAssertTrue(app.staticTexts["LUT «Il mio 1» eliminato"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["LUT «Il mio 1» eliminato. Era in uso: la camera passa a «Nessuno»."].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["more.Il mio 1"].exists)
         XCTAssertTrue(app.buttons["more.palazzetto_vecchio"].exists, "the damaged one can be deleted too")
         keepScreenshot(of: app, named: "lut-eliminato")
@@ -417,7 +418,6 @@ final class TabNavigationUITests: XCTestCase {
         waitFor("value BEGINSWITH '+'", slider)
         let name = app.textFields["card.name"]
         name.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         name.typeText(" sala")
         keepScreenshot(of: app, named: "crea-tastiera")
         XCTAssertTrue(name.isHittable)

@@ -405,9 +405,6 @@ struct CameraLooksTests {
         await rig.host.use(rig.controller.book.presets[1])
         #expect(rig.host.notice?.action == .undo && rig.settings.iso == .auto)
         #expect(rig.host.notice?.detail == "Le modifiche fatte su «Uno» non sono salvate.")
-        // Something else to say waits; a refusal does not.
-        rig.host.show(CameraNotice(tone: .warning, title: "x", detail: nil))
-        #expect(rig.host.notice?.action == .undo)
         await rig.host.undoPreset()
         #expect(rig.settings.iso == .fixed(1600) && rig.host.presetTitle == "Uno *")
         #expect(rig.host.notice?.title == "Tornano i valori di prima")
@@ -420,14 +417,31 @@ struct CameraLooksTests {
         await rig.host.change { $0.iso = .fixed(1600) }
         await rig.host.use(rig.controller.book.presets[0])
         #expect(rig.host.undoNotice != nil)
-        rig.host.show(CameraNotice(tone: .warning, title: "x", detail: nil))
         await Self.until("over") { rig.host.undoNotice == nil }
-        #expect(rig.host.pendingUndo == nil && rig.host.notice?.title == "x")
+        #expect(rig.host.pendingUndo == nil)
         await rig.host.change { $0.iso = .fixed(1600) }
         await rig.host.use(rig.controller.book.presets[0])
         await rig.host.record()
         #expect(rig.host.pendingUndo == nil && rig.host.undoNotice == nil)
         await rig.host.toggleRecording()
+    }
+
+    @Test("while «Annulla» is offered a tap has its answer at once; what the app has to say waits, and is not lost")
+    func undoAndTheRest() async throws {
+        let rig = try await Self.opened(messageSeconds: 0.4)
+        _ = await rig.host.createPreset(named: "Uno")
+        await rig.host.record()
+        await rig.host.change { $0.iso = .fixed(1600) }
+        await rig.host.use(rig.controller.book.presets[0])
+        await rig.host.toggleRecording()
+        await Self.until("closed") { rig.controller.lastClosed != nil }
+        await Self.until("offered") { rig.host.notice?.action == .undo }
+        rig.host.toggleCompare()
+        #expect(rig.host.notice?.title == "Niente da confrontare", "the answer to a tap")
+        await Self.until("offered again") { rig.host.notice?.action == .undo }
+        await rig.host.undoPreset()
+        #expect(rig.host.notice?.title == "Tornano i valori di prima")
+        await Self.until("then the video") { rig.host.message?.title.hasPrefix("Video salvato") == true }
     }
 
     @Test("recording: a preset of another format is refused, with the reason; nothing new is made")

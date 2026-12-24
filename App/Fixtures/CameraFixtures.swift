@@ -351,7 +351,7 @@
                     _ = await host.controller?.use { _ = try? $0.create(named: "Preset 5") }
                     host.firstDelete = mine?.name
                 }
-                await host.choose(lut: BuiltInLUT.contrast.rawValue)
+                if self == .settingsLUT { await host.choose(lut: BuiltInLUT.contrast.rawValue) }
                 host.firstPage = .lut
                 host.sheet = .settings
             case .cameraPresets, .cameraPresetNew, .cameraPresetUndo, .settingsPresets:

@@ -130,8 +130,8 @@ final class CameraHost {
     @ObservationIgnored private var hideBattery: Task<Void, Never>?
     @ObservationIgnored private var hideUndo: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingUndo: PresetBook.Undo?
-    /// Said when «Annulla» leaves the place.
-    @ObservationIgnored private var afterUndo: CameraNotice?
+    /// Nobody asked for it: said when «Annulla» leaves the place.
+    @ObservationIgnored private var waitingNotice: CameraNotice?
     @ObservationIgnored private var hideFocus: Task<Void, Never>?
     @ObservationIgnored private var zoomWanted: Double?
     @ObservationIgnored private var warnedBattery: Set<Int> = []
@@ -360,7 +360,7 @@ final class CameraHost {
         startPulse()
         if !hasPhotos, controller.galleryCopy, !saidNoPhotos {
             saidNoPhotos = true
-            show(CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: CameraWords.photosMissing))
+            tell(CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: CameraWords.photosMissing))
         }
         changed()
     }
@@ -392,6 +392,7 @@ final class CameraHost {
         cut = nil
         withdrawUndo()
         message = nil
+        tellWaiting()
         // The others stay: they work while recording too.
         if panel == .format { panel = nil }
         dismissCard()
@@ -410,6 +411,7 @@ final class CameraHost {
         cut = nil
         controller?.dismissInterruption()
         showLater()
+        tellWaiting()
     }
 
     /// Closed files: to the queue at once, then to the gallery. The copy does
@@ -443,7 +445,7 @@ final class CameraHost {
             !model.isScannerOpen
         else { return }
         later = nil
-        show(notice)
+        tell(notice)
     }
 
     // MARK: - Gallery copy
@@ -656,14 +658,14 @@ final class CameraHost {
             seenRate = rate
             // The open panel says it already.
             if rate != nil, !isFormatOpen, let detail = CameraWords.lowerRate(controller) {
-                show(CameraNotice(tone: .warning, title: "Si registra a \(active.fps) fps", detail: detail))
+                tell(CameraNotice(tone: .warning, title: "Si registra a \(active.fps) fps", detail: detail))
             }
         }
         let steady = !controller.isStabilizationOffForRate
         if steady != seenSteady {
             seenSteady = steady
             if !steady {
-                show(
+                tell(
                     CameraNotice(
                         tone: .warning, title: "A \(active.fps) fps la stabilizzazione è spenta",
                         detail: "Torna da sola a 60 fps o meno."))
@@ -676,7 +678,7 @@ final class CameraHost {
         if case .connected = model.connection {
             if regiaWasMissing, isOpen, !isRecording {
                 let count = model.liveItemCount
-                show(
+                tell(
                     CameraNotice(
                         tone: .good, title: "Regia collegata",
                         detail: count == 0
@@ -758,9 +760,8 @@ final class CameraHost {
         hideUndo = Task { [weak self, seconds = parts.undoSeconds] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self else { return }
-            let next = afterUndo
             withdrawUndo()
-            if let next { show(next) }
+            tellWaiting()
         }
     }
 
@@ -768,21 +769,30 @@ final class CameraHost {
         hideUndo?.cancel()
         pendingUndo = nil
         undoNotice = nil
-        afterUndo = nil
     }
 
+    /// What nobody asked for: it does not take «Annulla» away.
+    private func tell(_ notice: CameraNotice) {
+        if undoNotice != nil { waitingNotice = notice } else { show(notice) }
+    }
+
+    /// Its turn: no offer and no answer is on the screen.
+    private func tellWaiting() {
+        guard undoNotice == nil, message == nil, cut == nil, let notice = waitingNotice else { return }
+        waitingNotice = nil
+        show(notice)
+    }
+
+    /// The answer to an action: at once, whatever is there.
     func show(_ notice: CameraNotice) {
-        // A refusal is read at once; the rest does not take «Annulla» away.
-        if undoNotice != nil, notice.tone != .bad {
-            afterUndo = notice
-            return
-        }
         message = notice
         UIAccessibility.post(notification: .announcement, argument: notice.spoken)
         hideMessage?.cancel()
         hideMessage = Task { [weak self, seconds = parts.messageSeconds] in
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled { self?.message = nil }
+            guard !Task.isCancelled, let self else { return }
+            message = nil
+            tellWaiting()
         }
     }
 }
