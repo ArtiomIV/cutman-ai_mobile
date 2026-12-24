@@ -28,6 +28,10 @@ public final class ToastCenter {
 
     public private(set) var current: Toast?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    /// Announcements still to show (`announce`).
+    @ObservationIgnored private var waiting: [String] = []
+    /// The announcement on screen, and since when.
+    @ObservationIgnored private var announced: (id: UUID, since: ContinuousClock.Instant)?
 
     public init(current: Toast? = nil) {
         self.current = current
@@ -36,19 +40,46 @@ public final class ToastCenter {
     /// Shows `text`, replacing the message on screen. «Working» stays until
     /// the next message; the others go away by themselves.
     public func show(_ text: String, _ kind: Kind) {
+        if let announced, let current, current.id == announced.id,
+            ContinuousClock.now - announced.since < .seconds(Self.seconds(current) / 2)
+        {
+            // Covered before it could be read: shown again after this one.
+            waiting.insert(current.text, at: 0)
+        }
+        announced = nil
         let toast = Toast(id: UUID(), text: text, kind: kind)
         current = toast
         hideTask?.cancel()
         guard kind != .working else { return }
-        let seconds: Double = kind == .refused ? 6 : 3.5
         hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(Self.seconds(toast)))
             guard !Task.isCancelled, self?.current?.id == toast.id else { return }
             self?.current = nil
+            self?.showNextAnnouncement()
         }
     }
 
+    /// Something that happened by itself and is said once: it waits for the
+    /// message on screen to go, and comes back if another one covers it.
+    public func announce(_ text: String) {
+        waiting.append(text)
+        if current == nil { showNextAnnouncement() }
+    }
+
+    private func showNextAnnouncement() {
+        guard !waiting.isEmpty else { return }
+        show(waiting.removeFirst(), .done)
+        announced = current.map { ($0.id, ContinuousClock.now) }
+    }
+
+    /// Long enough to read it.
+    private static func seconds(_ toast: Toast) -> Double {
+        max(toast.kind == .refused ? 6 : 3.5, Double(toast.text.count) / 14)
+    }
+
     public func clear() {
+        waiting = []
+        announced = nil
         hideTask?.cancel()
         current = nil
     }

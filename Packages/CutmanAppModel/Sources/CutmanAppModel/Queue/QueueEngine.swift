@@ -58,6 +58,10 @@ public protocol QueueEngine: Sendable {
     /// Cancels a live item (on the regia too when an upload is open), and
     /// says what the regia did.
     func cancel(_ id: UUID) async throws -> CancelOutcome
+    /// Cancels a live item without asking the regia (no wait for the
+    /// network): what travels is stopped, an open upload comes back as
+    /// `notReached`. May be called before `start`.
+    func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome
     /// Ends this queue for good (its pairing is replaced or gone): nothing
     /// more is sent, no scheduled step runs, no late answer is written.
     func shutdown() async
@@ -124,6 +128,10 @@ public struct CoordinatorEngine: QueueEngine {
         try await coordinator.cancelReporting(id)
     }
 
+    public func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome {
+        try await coordinator.cancelOnPhone(id)
+    }
+
     public func shutdown() async {
         await coordinator.shutdown()
     }
@@ -164,6 +172,10 @@ public struct OfflineEngine: QueueEngine {
 
     public func resendHere(_ id: UUID) async throws -> TransferItem {
         throw QueueActionError.notPaired
+    }
+
+    public func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome {
+        try await cancel(id)
     }
 
     /// Only on the phone: without a session the regia cannot be told now;

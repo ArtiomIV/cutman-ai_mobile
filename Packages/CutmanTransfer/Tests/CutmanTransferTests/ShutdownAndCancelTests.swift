@@ -143,6 +143,25 @@ struct ShutdownAndCancelTests {
         }
     }
 
+    @Test("cancel on the phone, before the queue started: the parts on their way stop, the regia is not asked")
+    func cancelOnPhone() async throws {
+        let env = TestEnvironment()
+        let (coordinator, transport) = try await env.launch()
+        let ready = try await prepared(env, coordinator, data: testBytes(count: fileSize))
+        let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
+        #expect(await !transport.pending().isEmpty)
+        // A new process that iOS's session still holds the parts of; never attached.
+        let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: env.storeURL))
+        let fresh = env.makeCoordinator(store: store, transport: transport)
+        let outcome = try await fresh.cancelOnPhone(ready.id)
+        #expect(outcome.regia == .notReached(uploadID: uploadID))
+        #expect(outcome.item.state == .cancelled && outcome.item.uploadID == nil)
+        #expect(await transport.pending().isEmpty, "nothing left travelling")
+        #expect(await env.regia.cancelCalls == 0)
+        #expect(env.staging.itemIDsOnDisk().isEmpty && env.secrets.keys.isEmpty)
+        #expect(try await fresh.cancelOnPhone(ready.id).regia == .nothingOpen)
+    }
+
     @Test("cancel outcome: already delivered on the regia: kept as delivered, said so")
     func cancelAlreadyDelivered() async throws {
         var env = TestEnvironment()

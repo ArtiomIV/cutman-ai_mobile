@@ -56,12 +56,17 @@ public final class AppModel {
     public var cameraState: CameraState
 
     // Video (N5, first phone).
-    public private(set) var autoSendSince: Date?
+    /// «Invio automatico» (AppModel+AutoSend.swift); every change is saved.
+    var autoSend: AutoSendState {
+        didSet { deps.preferences.autoSend = autoSend }
+    }
     public var libraryNotice: LibraryNotice?
 
     // Trasferimenti.
     /// «Togli» on a row with an upload open on the regia: the question shown.
     public var pendingRemoval: RemovalQuestion?
+    /// «Togli dalla coda» (every automatic video at once): the question shown.
+    public var pendingAutomaticRemoval: AutomaticRemovalQuestion?
 
     // Impostazioni (N6).
     public var isEveningMode = false
@@ -85,18 +90,18 @@ public final class AppModel {
     @ObservationIgnored private var scanAfterRecording: String?
 
     /// Rows with an action running (their buttons wait).
-    public private(set) var busy: Set<UUID> = []
+    public internal(set) var busy: Set<UUID> = []
 
     // MARK: Plumbing
-    @ObservationIgnored private let deps: AppDependencies
-    @ObservationIgnored private var runtime: PairedRuntime?
+    @ObservationIgnored let deps: AppDependencies
+    @ObservationIgnored private(set) var runtime: PairedRuntime?
     /// Changes with every runtime: an answer asked by an older one is ignored.
     @ObservationIgnored private var runtimeID = UUID()
     @ObservationIgnored private let offline: OfflineEngine
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
-    @ObservationIgnored private var watch: Task<Void, Never>?
+    @ObservationIgnored var watch: Task<Void, Never>?
     @ObservationIgnored private var debouncer = ScanDebouncer()
-    @ObservationIgnored private var isActive = true
+    @ObservationIgnored private(set) var isActive = true
     @ObservationIgnored private var started = false
     /// The saved pairing could not be read (Keychain locked): asked again.
     @ObservationIgnored private var recordUnreadable = false
@@ -122,11 +127,21 @@ public final class AppModel {
     /// The heat pause reaching the transports: one change after the other.
     @ObservationIgnored private var pauseChange: Task<Void, Never>?
 
+    /// The regia's evening as `/me` last said it, and when it was asked.
+    @ObservationIgnored var evening: String?
+    @ObservationIgnored var eveningIsKnown = false
+    @ObservationIgnored var eveningAskedAt: Date?
+    /// The `/me` a catch-up waits for (`confirmEvening`).
+    @ObservationIgnored var eveningCheck: Task<Void, Never>?
+    /// Changes at every touch of the switch: iOS's question about the library
+    /// may be answered after another touch.
+    @ObservationIgnored var autoSendChoice = 0
+
     static let failoverAfter = 3
     static let cancelFlushInterval: TimeInterval = 60
 
     private var records: PairingRecordStore { PairingRecordStore(store: deps.secrets) }
-    private var engine: any QueueEngine { runtime?.engine ?? (offline as any QueueEngine) }
+    var engine: any QueueEngine { runtime?.engine ?? (offline as any QueueEngine) }
 
     /// - Parameters:
     ///   - tab: the first tab; by default «Connessione» until paired (N4),
@@ -148,7 +163,7 @@ public final class AppModel {
         connection = saved == nil && !recordUnreadable ? .notPaired : .checking
         selectedTab = tab ?? (saved == nil && !recordUnreadable ? .connection : .camera)
         eventNames = dependencies.preferences.eventNames
-        autoSendSince = dependencies.preferences.autoSendSince
+        autoSend = dependencies.preferences.autoSend ?? AutoSendState()
         toast = ToastCenter()
         self.cameraState = cameraState
         let makeService = dependencies.makePairingService
@@ -195,21 +210,24 @@ public final class AppModel {
     public func start(loop: Bool = true, timing: LoopTiming = .standard) async {
         guard !started else { return }
         started = true
+        endAutoSendIfOver()
         if let record {
             await openRuntime(record)
+        } else if !recordUnreadable {
+            await cleanOldQueue(using: offline)
         }
         await queueCameraRecordings()
+        // Also asks the regia its evening, before anything is queued by itself.
         await refresh()
         // PROTOCOL.md § 11.5: an unpairing still to tell the regia, at every launch.
         await retryUnpairings(force: true)
         // After the first read of the list: what the watcher finds at start
         // is compared with the queue as it is, not with an empty one.
-        if autoSendSince != nil {
-            startWatching()
-        }
+        startWatching()
         if loop {
             startLoops(timing)
         }
+        sayWaiting()
     }
 
     /// Stops the loops and the watcher (tests; the app never stops).
@@ -229,6 +247,9 @@ public final class AppModel {
         if !active { changeHeatPause(to: false) }
         if active && !wasActive {
             pairing.networkMayHaveChanged()
+            endAutoSendIfOver()
+            // Not started yet: `start` says it, after the old queue is cleaned.
+            if started { sayWaiting() }
             Task {
                 await engine.foreground()
                 await catchUpRecordings()
@@ -326,30 +347,6 @@ public final class AppModel {
     /// Under «Invio automatico»: iOS never wakes an app the user swiped
     /// away (T16.13).
     public static let autoSendKeepOpenHint = "Non chiudere l'app scorrendola via: in background continua a inviare."
-
-    /// «Invio automatico» catching up: every video recorded since it was
-    /// switched on that is not in the queue (nor taken out by the user) is
-    /// queued now. The library is looked at whole (not only its changes):
-    /// what was recorded while the app was suspended or killed is found.
-    /// - Returns: how many were queued.
-    @discardableResult
-    public func catchUpRecordings() async -> Int {
-        await queueCameraRecordings()
-        guard let since = autoSendSince, deps.videos.access() == .full else { return 0 }
-        // The store read ONCE per catch-up (not once per recording).
-        var present = await recordingsInTheStore()
-        var queued = 0
-        for new in deps.videos.recordings(since: since) {
-            // The rule itself, not only the source's fetch: never older.
-            guard let created = new.creationDate, created >= since else { continue }
-            if await autoEnqueue(new, present: present) {
-                queued += 1
-                present.insert(new.recordingID)
-            }
-        }
-        if queued > 0 { await reloadItems() }
-        return queued
-    }
 
     /// Queues what the camera recorded, paired or not and whatever
     /// «Invio automatico» says (that one is about the gallery). Called when a
@@ -569,7 +566,8 @@ public final class AppModel {
 
     /// `GET /me`: the connection status; it is also what makes the phone
     /// appear on the regia as «chiede di partecipare».
-    private func checkRegia() async {
+    func checkRegia() async {
+        endAutoSendIfOver()
         if recordUnreadable {
             await readRecordAgain()
         }
@@ -589,6 +587,7 @@ public final class AppModel {
         }
         // A pairing replaced while asking: its answer is old, it changes nothing.
         guard askedBy == runtimeID, record == asked else { return }
+        if case .failure = result { regiaDidNotSay() }
         switch result {
         case .success(let me):
             unreachableInARow = 0
@@ -598,6 +597,7 @@ public final class AppModel {
                 eventNames = deps.preferences.eventNames
             }
             connection = ConnectionStatus(me: result)
+            regiaSaid(eventID: me.event?.eventID)
             await flushPendingCancels(runtime, asked)
         case .failure(.api(let api)) where api.code == .deviceRevoked || api.code == .deviceUnknown:
             // PROTOCOL.md § 5: the regia removed or forgot this phone.
@@ -632,6 +632,7 @@ public final class AppModel {
             connection = .checking
             await openRuntime(saved)
         } else {
+            await cleanOldQueue(using: offline)
             connection = .notPaired
         }
     }
@@ -642,6 +643,8 @@ public final class AppModel {
             runtimeID = UUID()
             self.runtime = runtime
             runtimePending = false
+            // Before `start`: it resumes and sends what is in the queue.
+            await cleanOldQueue(using: runtime.engine)
             await runtime.engine.start()
         } catch is SecretStoreError {
             // The Keychain could not be read now (locked): built again later.
@@ -651,6 +654,7 @@ public final class AppModel {
         } catch {
             runtime = nil
             runtimePending = false
+            await cleanOldQueue(using: offline)
             connection = .pairingLost
             toast.show("Il collegamento salvato non si può usare: inquadra di nuovo il QR della regia.", .refused)
         }
@@ -929,7 +933,7 @@ public final class AppModel {
         // Recording: the operator stays where they are, the messages say it.
         if !isCameraRecording { selectedTab = .connection }
         await reloadItems()
-        if autoSendSince != nil { startWatching() }
+        startWatching()
         isUnpairing = false
         guard failed.isEmpty else {
             toast.show(Self.wipeLeftMessage(failed, videosLeft: videosLeft), .refused)
@@ -1163,11 +1167,6 @@ public final class AppModel {
         PendingUnpairStore(store: deps.secrets).all()
     }
 
-    private func stopWatching() {
-        watch?.cancel()
-        watch = nil
-    }
-
     /// How many videos «Scollega» would cancel.
     public var liveItemCount: Int {
         items.filter { !$0.state.isFinal }.count
@@ -1261,88 +1260,6 @@ public final class AppModel {
         return parts.isEmpty ? "Nessun video aggiunto." : parts.joined(separator: " · ")
     }
 
-    /// «Invio automatico»: on only with full library access.
-    public func setAutoSend(_ on: Bool) async {
-        guard on else {
-            deps.preferences.autoSendSince = nil
-            autoSendSince = nil
-            stopWatching()
-            toast.show("Invio automatico spento.", .done)
-            return
-        }
-        var access = deps.videos.access()
-        if access == .notDetermined {
-            access = await deps.videos.requestAccess()
-        }
-        guard access == .full else {
-            libraryNotice = access == .limited ? .needsFullAccess : .denied
-            toast.show("Invio automatico non acceso: manca l'accesso completo alla galleria.", .refused)
-            return
-        }
-        libraryNotice = nil
-        let since = deps.now()
-        deps.preferences.autoSendSince = since
-        autoSendSince = since
-        startWatching()
-        toast.show("Invio automatico acceso: partono solo i video registrati da adesso.", .done)
-    }
-
-    private func startWatching() {
-        watch?.cancel()
-        guard let since = autoSendSince else { return }
-        let stream = deps.videos.newRecordings(since: since)
-        watch = Task { [weak self] in
-            for await new in stream {
-                guard let self, !Task.isCancelled else { return }
-                await self.autoEnqueue(new)
-            }
-        }
-    }
-
-    /// One new recording from the watcher.
-    private func autoEnqueue(_ new: NewTransfer) async {
-        // Asked of the store itself, not of `items` (read a second ago):
-        // a video already in the queue is never announced again.
-        let present = await recordingsInTheStore()
-        guard await autoEnqueue(new, present: present) else { return }
-        await reloadItems()
-    }
-
-    /// Every recording the store has a row for, in ANY state: a cancelled
-    /// row (taken out, its removal not finished) counts too, so «Invio
-    /// automatico» never brings it back by itself.
-    private func recordingsInTheStore() async -> Set<String> {
-        Set(((try? await deps.store.items()) ?? []).map(\.recordingID))
-    }
-
-    /// Queues `new` unless it is in `present` or taken out by the user.
-    /// The «taken out» list is read again right before queueing (a removal
-    /// may have happened during the awaits before).
-    /// - Returns: whether the video was queued now.
-    private func autoEnqueue(_ new: NewTransfer, present: Set<String>) async -> Bool {
-        guard !present.contains(new.recordingID),
-            !deps.preferences.dismissedRecordings.contains(new.recordingID)
-        else { return false }
-        do {
-            _ = try await engine.enqueue(new)
-        } catch {
-            toast.show("Nuovo video non messo in coda: \(new.originalName)", .refused)
-            return false
-        }
-        if deps.preferences.dismissedRecordings.contains(new.recordingID) {
-            // Taken out while it was being queued: it goes again.
-            if let row = try? await deps.store.items().first(where: {
-                $0.recordingID == new.recordingID && $0.state != .cancelled
-            }) {
-                _ = try? await engine.cancel(row.id)
-                try? await deps.store.remove(row.id)
-            }
-            return false
-        }
-        toast.show("Nuovo video in coda: \(new.originalName)", .done)
-        return true
-    }
-
     // MARK: - Trasferimenti
 
     /// «Togli» (the ✕ or the button): a video with an upload open on the
@@ -1416,10 +1333,7 @@ public final class AppModel {
                 if !item.state.isFinal {
                     regia = try await engine.cancel(id).regia
                 }
-                if case .notReached(let uploadID) = regia, let record {
-                    deps.preferences.addPendingCancel(
-                        PendingCancel(uploadID: uploadID, registration: record.sessionTokenKey, since: deps.now()))
-                }
+                if case .notReached(let uploadID) = regia { tellLater(uploadID) }
                 try await deps.store.remove(id)
                 if CameraRecordingID.isCamera(item.recordingID) {
                     deps.camera.removed(recordingID: item.recordingID, deletingVideo: deletesVideo)

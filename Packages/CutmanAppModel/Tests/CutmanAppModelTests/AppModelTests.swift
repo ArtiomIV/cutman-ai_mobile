@@ -152,6 +152,7 @@ actor FakeEngine: QueueEngine {
 
     func enqueue(_ new: NewTransfer) async throws -> TransferItem {
         note("enqueue")
+        if let enqueueGate { await enqueueGate.wait() }
         return try await offline.enqueue(new)
     }
 
@@ -164,6 +165,15 @@ actor FakeEngine: QueueEngine {
         note("resendHere")
         return try await offline.store.update(id, event: .retry)
     }
+
+    func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome {
+        note("cancelOnPhone")
+        return try await offline.cancelOnPhone(id)
+    }
+
+    /// `enqueue` waits for this gate BEFORE queueing.
+    var enqueueGate: TestGate?
+    func set(enqueueGate: TestGate?) { self.enqueueGate = enqueueGate }
 
     func cancel(_ id: UUID) async throws -> CancelOutcome {
         note("cancel")
@@ -304,6 +314,8 @@ struct Harness {
     let regia: FakeRegia
     let prefs = AppPreferences(store: InMemoryKeyValueStore())
     let staging: StagingArea
+    /// The phone's clock.
+    var now: @Sendable () -> Date = Date.init
 
     init(access: LibraryAccess = .full, afterRequest: LibraryAccess? = nil, secrets: any SecretStore = InMemorySecretStore())
         throws
@@ -334,7 +346,12 @@ struct Harness {
         return AppDependencies(
             secrets: secrets, store: seeds.store, staging: staging, videos: videos, preferences: prefs,
             makePairingService: { service },
-            makeRuntime: { _ in PairedRuntime(regia: regia, engine: engine) })
+            makeRuntime: { _ in PairedRuntime(regia: regia, engine: engine) }, now: now)
+    }
+
+    /// «Invio automatico» left on by an earlier run, in the evening of `Harness.me`.
+    func leaveAutoSendOn(since: Date, eventID: String? = Harness.event.eventID) {
+        prefs.autoSend = AutoSendState(session: AutoSendSession(since: since, eventID: eventID))
     }
 
     func model(
@@ -554,7 +571,7 @@ struct AppModelTests {
         let model = h.model()
         await model.start(loop: false)
         await model.setAutoSend(true)
-        #expect(model.autoSendSince != nil && h.prefs.autoSendSince != nil)
+        #expect(model.autoSendSince != nil && h.prefs.autoSend?.session != nil)
         let new = NewTransfer(
             recordingID: "pk1-new", assetID: "new", originalName: "IMG_9.MOV", creationDate: Date(), expectedSize: 10,
             automatic: true)
@@ -573,7 +590,7 @@ struct AppModelTests {
         #expect(model.items.isEmpty, "a removed recording is never queued again by itself")
 
         await model.setAutoSend(false)
-        #expect(model.autoSendSince == nil && h.prefs.autoSendSince == nil)
+        #expect(model.autoSendSince == nil && h.prefs.autoSend == AutoSendState())
     }
 
     @Test("Riprova without a regia says to pair first")

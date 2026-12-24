@@ -431,14 +431,8 @@ public actor TransferCoordinator: PartEventSink {
     /// videomaker, and keeps an upload the regia could not be told about to
     /// cancel it there later).
     public func cancelReporting(_ id: UUID) async throws -> CancelOutcome {
-        cancelsWaiting[id, default: 0] += 1
-        await enterLane(id)
+        await enterLaneToCancel(id)
         defer { leaveLane(id) }
-        if let waiting = cancelsWaiting[id], waiting > 1 {
-            cancelsWaiting[id] = waiting - 1
-        } else {
-            cancelsWaiting[id] = nil
-        }
         guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
         guard !item.state.isFinal else {
             return CancelOutcome(item: item, regia: item.state == .delivered ? .alreadyDelivered : .nothingOpen)
@@ -470,13 +464,48 @@ public actor TransferCoordinator: PartEventSink {
             }
             tokens.remove(for: uploadID)
         }
+        return CancelOutcome(item: try await dropFromPhone(id), regia: regia)
+    }
+
+    /// The same without the regia: its open upload is left for the caller to
+    /// cancel later. Nothing here waits for the network, and it needs no
+    /// `attach` (the queue may not have started yet).
+    public func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome {
+        await enterLaneToCancel(id)
+        defer { leaveLane(id) }
+        guard let item = try await store.item(id) else { throw TransferStoreError.notFound(id) }
+        guard !item.state.isFinal else {
+            return CancelOutcome(item: item, regia: item.state == .delivered ? .alreadyDelivered : .nothingOpen)
+        }
+        if let uploadID = item.uploadID {
+            await transport.cancel(uploadID: uploadID)
+            tokens.remove(for: uploadID)
+        }
+        return CancelOutcome(
+            item: try await dropFromPhone(id), regia: item.uploadID.map { .notReached(uploadID: $0) } ?? .nothingOpen)
+    }
+
+    /// The lane, for a cancel: while it waits, the preparation holding the
+    /// lane sees it and stops.
+    private func enterLaneToCancel(_ id: UUID) async {
+        cancelsWaiting[id, default: 0] += 1
+        await enterLane(id)
+        if let waiting = cancelsWaiting[id], waiting > 1 {
+            cancelsWaiting[id] = waiting - 1
+        } else {
+            cancelsWaiting[id] = nil
+        }
+    }
+
+    /// Cancelled on the phone, its parts deleted (lane held).
+    private func dropFromPhone(_ id: UUID) async throws -> TransferItem {
         forgetRuntime(of: id)
         staging.removeAll(for: id)
         // The upload id is dropped: an ended item never names a live upload.
         var patch = TransferPatch()
         patch.uploadID = .some(nil)
         patch.eventID = .some(nil)
-        return CancelOutcome(item: try await store.update(id, event: .cancel, patch), regia: regia)
+        return try await store.update(id, event: .cancel, patch)
     }
 
     /// «Riprova» on a stopped item: resume with the parts on the phone, or

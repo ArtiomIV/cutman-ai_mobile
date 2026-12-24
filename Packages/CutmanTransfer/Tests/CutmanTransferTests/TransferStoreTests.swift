@@ -30,6 +30,20 @@ struct TransferStoreTests {
         #expect(try await store.item(item.id) == item)
     }
 
+    @Test("an automatic one picked by hand is no longer automatic; never the other way")
+    func pickedByHand() async throws {
+        let store = try TransferStore(modelContainer: TransferStore.makeContainer(url: nil))
+        var new = NewTransfer(
+            recordingID: "pk1-a", assetID: "a", originalName: "A.MOV", creationDate: nil, expectedSize: 1, automatic: true)
+        let first = try await store.enqueue(new)
+        #expect(first.automatic)
+        new.automatic = false
+        let picked = try await store.enqueue(new)
+        #expect(picked.id == first.id && !picked.automatic)
+        new.automatic = true
+        #expect(try await store.enqueue(new).automatic == false)
+    }
+
     @Test("the same recording is queued once; after a cancel it can be queued again")
     func enqueueIsIdempotent() async throws {
         let store = try memoryStore()

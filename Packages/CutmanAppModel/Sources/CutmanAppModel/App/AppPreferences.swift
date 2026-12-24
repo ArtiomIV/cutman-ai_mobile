@@ -60,11 +60,28 @@ public struct AppPreferences: Sendable {
         store.set(value.flatMap { try? JSONEncoder().encode($0) }, forKey: key)
     }
 
-    /// When «Invio automatico» was turned on; `nil` when off. Only videos
-    /// recorded from then on leave by themselves (ARCHITETTURA § 5.3).
-    public var autoSendSince: Date? {
+    /// «Invio automatico» (ARCHITETTURA § 5.3).
+    public var autoSend: AutoSendState? {
+        get { read("autoSend", as: AutoSendState.self) }
+        nonmutating set { write(newValue, "autoSend") }
+    }
+
+    /// What the older version kept: a date with no evening. Never on again.
+    var oldAutoSendSince: Date? {
         get { read("autoSendSince", as: Date.self) }
         nonmutating set { write(newValue, "autoSendSince") }
+    }
+
+    /// Never written by the older version: missing, the cleaning is to do.
+    var oldQueueCleanup: OldQueueCleanup? {
+        get { read("oldQueueCleanup", as: OldQueueCleanup.self) }
+        nonmutating set { write(newValue, "oldQueueCleanup") }
+    }
+
+    /// What happened while nobody was looking, still to say.
+    var unsaid: [String] {
+        get { read("unsaid", as: [String].self) ?? [] }
+        nonmutating set { write(newValue, "unsaid") }
     }
 
     /// Recordings the videomaker took off the list: «Invio automatico» never
@@ -107,7 +124,7 @@ public struct AppPreferences: Sendable {
         nonmutating set { write(newValue, "pendingCancels") }
     }
 
-    public static let maxPendingCancels = 50
+    public static let maxPendingCancels = 200
     public static let pendingCancelLifetime: TimeInterval = 14 * 24 * 3600
 
     public func addPendingCancel(_ cancel: PendingCancel) {

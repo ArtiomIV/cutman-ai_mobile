@@ -308,7 +308,8 @@ struct AppModelReviewTests {
     @Test("at launch with «Invio automatico» on, a video already in the queue is not announced again")
     func noLaunchToastSpam() async throws {
         let h = try Harness()
-        h.prefs.autoSendSince = Date().addingTimeInterval(-3600)
+        h.prefs.oldQueueCleanup = OldQueueCleanup(found: 0, isDone: true)
+        h.leaveAutoSendOn(since: Date().addingTimeInterval(-3600))
         let existing = NewTransfer(
             recordingID: "pk1-old", assetID: "old", originalName: "IMG_OLD.MOV", creationDate: Date(), expectedSize: 10,
             automatic: true)

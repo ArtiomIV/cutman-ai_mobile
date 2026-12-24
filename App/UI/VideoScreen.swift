@@ -23,7 +23,7 @@ struct VideoScreen: View {
             Card {
                 SwitchRow(
                     title: "Invio automatico",
-                    detail: "Solo i video registrati da adesso. Quelli già in galleria non partono mai da soli.",
+                    detail: model.autoSendDetail,
                     isOn: Binding(
                         get: { model.autoSendSince != nil },
                         set: { on in Task { await model.setAutoSend(on) } }))

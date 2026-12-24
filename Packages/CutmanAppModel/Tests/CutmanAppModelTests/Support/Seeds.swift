@@ -14,21 +14,26 @@ struct Seeds {
         store = TransferStore(modelContainer: try TransferStore.makeContainer(url: nil))
     }
 
-    func toPrepare(_ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000) async throws -> TransferItem {
+    /// A recording of the app's own camera (automatic too).
+    func camera() async throws -> TransferItem { try await toPrepare(automatic: true, prefix: "cam1-") }
+
+    func toPrepare(
+        _ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000, automatic: Bool = false, prefix: String = "pk1-"
+    ) async throws -> TransferItem {
         try await store.enqueue(
             NewTransfer(
-                recordingID: "pk1-" + UUID().uuidString, assetID: "asset-" + UUID().uuidString, originalName: name,
-                creationDate: Date(), expectedSize: size, automatic: false),
+                recordingID: prefix + UUID().uuidString, assetID: "asset-" + UUID().uuidString, originalName: name,
+                creationDate: Date(), expectedSize: size, automatic: automatic),
             partSize: Self.partSize)
     }
 
-    func preparing(_ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000) async throws -> TransferItem {
-        let item = try await toPrepare(name, size: size)
+    func preparing(_ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000, automatic: Bool = false) async throws -> TransferItem {
+        let item = try await toPrepare(name, size: size, automatic: automatic)
         return try await store.update(item.id, event: .startPreparation)
     }
 
-    func queued(_ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000) async throws -> TransferItem {
-        let item = try await preparing(name, size: size)
+    func queued(_ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000, automatic: Bool = false) async throws -> TransferItem {
+        let item = try await preparing(name, size: size, automatic: automatic)
         let plan = try PartPlan(fileSize: size, partSize: Self.partSize)
         var patch = TransferPatch()
         patch.size = size
@@ -39,9 +44,10 @@ struct Seeds {
 
     /// Sending, with the first `confirmed` parts confirmed by the regia.
     func sending(
-        _ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000, confirmed: Int, eventID: String = "evening-1"
+        _ name: String = "IMG_0412.MOV", size: Int64 = 1_800_000_000, confirmed: Int, eventID: String = "evening-1",
+        automatic: Bool = false
     ) async throws -> TransferItem {
-        let item = try await queued(name, size: size)
+        let item = try await queued(name, size: size, automatic: automatic)
         var patch = TransferPatch()
         patch.uploadID = "U" + String(UUID().uuidString.prefix(21))
         patch.eventID = eventID
@@ -55,19 +61,20 @@ struct Seeds {
         return try await sending(name, size: size, confirmed: plan.partCount)
     }
 
-    func delivered(_ name: String = "IMG_0410.MOV", size: Int64 = 1_100_000_000, already: Bool = false) async throws
+    func delivered(_ name: String = "IMG_0410.MOV", size: Int64 = 1_100_000_000, already: Bool = false, automatic: Bool = false) async throws
         -> TransferItem
     {
-        let item = try await sending(name, size: size, confirmed: 1)
+        let item = try await sending(name, size: size, confirmed: 1, automatic: automatic)
         var patch = TransferPatch()
         patch.alreadyReceived = already
         return try await store.update(item.id, event: .delivered, patch)
     }
 
     func stopped(
-        _ reason: StopReason, name: String = "IMG_0414.MOV", eventID: String? = nil, message: String? = nil
+        _ reason: StopReason, name: String = "IMG_0414.MOV", eventID: String? = nil, message: String? = nil,
+        automatic: Bool = false
     ) async throws -> TransferItem {
-        let item = try await queued(name, size: 2_400_000_000)
+        let item = try await queued(name, size: 2_400_000_000, automatic: automatic)
         var patch = TransferPatch()
         if let eventID {
             patch.uploadID = "U" + String(UUID().uuidString.prefix(21))

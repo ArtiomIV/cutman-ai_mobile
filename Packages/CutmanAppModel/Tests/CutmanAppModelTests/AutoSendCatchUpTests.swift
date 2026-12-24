@@ -11,6 +11,14 @@ import Testing
 struct AutoSendCatchUpTests {
     let since = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// An hour into the evening.
+    private func harness(_ access: LibraryAccess = .full) throws -> Harness {
+        var h = try Harness(access: access)
+        let now = since.addingTimeInterval(3600)
+        h.now = { now }
+        return h
+    }
+
     private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         for _ in 0..<300 {
             if await condition() { return }
@@ -27,9 +35,9 @@ struct AutoSendCatchUpTests {
 
     @Test("recorded while suspended or killed: queued once; older, undated or taken out: never")
     func catchUp() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         h.prefs.dismissedRecordings = ["pk1-gone"]
         for new in [
             video("old", at: -1), video("first", at: 0), video("later", at: 20), video("nodate", at: nil),
@@ -50,15 +58,15 @@ struct AutoSendCatchUpTests {
 
     @Test("«Invio automatico» off, or without full access: the catch-up queues nothing")
     func catchUpNeedsTheSwitchAndFullAccess() async throws {
-        let off = try Harness(access: .full)
+        let off = try harness()
         off.videos.save(video("a", at: 5))
         let offModel = off.model()
         await offModel.start(loop: false)
         #expect(await offModel.catchUpRecordings() == 0)
         #expect(off.videos.looks == 0, "the library is not even looked at")
 
-        let limited = try Harness(access: .limited)
-        limited.prefs.autoSendSince = since
+        let limited = try harness(.limited)
+        limited.leaveAutoSendOn(since: since)
         limited.videos.save(video("a", at: 5))
         let limitedModel = limited.model()
         await limitedModel.start(loop: false)
@@ -68,9 +76,9 @@ struct AutoSendCatchUpTests {
 
     @Test("a background wake: the queue opens, the new recording is queued, one pass of the queue, then the uploads in flight are followed")
     func backgroundWake() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         h.videos.save(video("night", at: 60))
         let model = h.model()
         model.setActive(false)
@@ -90,9 +98,9 @@ struct AutoSendCatchUpTests {
 
     @Test("two wakes in a row: the second only runs the queue again")
     func secondWake() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         h.videos.save(video("one", at: 1))
         let model = h.model()
         model.setActive(false)
@@ -109,9 +117,9 @@ struct AutoSendCatchUpTests {
 
     @Test("back in the foreground: what was recorded meanwhile is queued")
     func foregroundCatchesUp() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         let model = h.model()
         await model.start(loop: false)
         model.setActive(false)
@@ -122,9 +130,9 @@ struct AutoSendCatchUpTests {
 
     @Test("«Togli» while a catch-up runs: the video is never queued again (taken out is written first)")
     func removalRace() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         h.videos.save(video("race", at: 5))
         let model = h.model()
         await model.start(loop: false)
@@ -145,9 +153,9 @@ struct AutoSendCatchUpTests {
 
     @Test("a cancelled row left in the store counts as present for the catch-up")
     func cancelledRowCounts() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         let new = video("left", at: 5)
         let row = try await h.seeds.store.enqueue(new)
         _ = try await OfflineEngine(store: h.seeds.store, staging: h.staging).cancel(row.id)
@@ -159,9 +167,9 @@ struct AutoSendCatchUpTests {
 
     @Test("«Scollega»: every video of the list is taken out for good, the catch-up brings none back")
     func unpairDismisses() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
-        h.prefs.autoSendSince = since
+        h.leaveAutoSendOn(since: since)
         h.videos.save(video("one", at: 5))
         h.videos.save(video("two", at: 6))
         let model = h.model()
@@ -174,7 +182,7 @@ struct AutoSendCatchUpTests {
 
     @Test("two wakes at once (the session and a refresh): one runs, the other joins it")
     func wakesCoalesce() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
         let gate = TestGate()
         await h.engine.set(runGate: gate)
@@ -193,7 +201,7 @@ struct AutoSendCatchUpTests {
 
     @Test("iOS ends the wake: the cancel reaches the pass (the preparation stops, keeping its parts), and the next wake runs anew")
     func expiryCancelsTheRun() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
         await h.engine.set(runUntilCancelled: true)
         let model = h.model()
@@ -216,7 +224,7 @@ struct AutoSendCatchUpTests {
 
     @Test("a joiner cancelled cancels the shared run")
     func joinerCancelForwarded() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
         await h.engine.set(runUntilCancelled: true)
         let model = h.model()
@@ -234,7 +242,7 @@ struct AutoSendCatchUpTests {
 
     @Test("the catch-up keeps to what is left of iOS's grant, its floor included")
     func catchUpWithinTheGrant() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
         let model = h.model()
         model.setActive(false)
@@ -250,7 +258,7 @@ struct AutoSendCatchUpTests {
 
     @Test("a run older than any grant (its cancel never came) is not joined: cancelled, then a new run")
     func staleRunNotJoined() async throws {
-        let h = try Harness(access: .full)
+        let h = try harness()
         try h.savePairing()
         let clock = TestClock(Date(timeIntervalSince1970: 2_000_000_000))
         var deps = h.dependencies()

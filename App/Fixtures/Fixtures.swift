@@ -27,8 +27,11 @@
         case videos
         case videosNotice
         case videosEmpty
+        case videosAutoEnded
         case transfers
         case transfersStopped
+        case transfersAutomatic
+        case transfersAutomaticConfirm
         case transfersLongName
         case settings
         case confirmUnpair
@@ -113,8 +116,9 @@
 
         private var tab: AppTab {
             switch self {
-            case .videos, .videosNotice, .videosEmpty, .toastRefused: .videos
-            case .transfers, .transfersStopped, .transfersLongName, .removeConfirm: .transfers
+            case .videos, .videosNotice, .videosEmpty, .videosAutoEnded, .toastRefused: .videos
+            case .transfers, .transfersStopped, .transfersLongName, .transfersAutomatic, .transfersAutomaticConfirm,
+                .removeConfirm: .transfers
             case .settings, .confirmUnpair, .eveningMode, .toastWorking, .unpairing: .settings
             default: isCamera ? .camera : .connection
             }
@@ -150,7 +154,10 @@
                 root: FileManager.default.temporaryDirectory.appendingPathComponent("fixture-staging-\(UUID().uuidString)"))
             let preferences = AppPreferences(store: InMemoryKeyValueStore())
             preferences.remember(eventID: "evening-0", name: "Mestre 18/12")
-            if self == .videos { preferences.autoSendSince = Date() }
+            if self == .videos {
+                preferences.autoSend = AutoSendState(session: AutoSendSession(since: Date(), eventID: "evening-1"))
+            }
+            if self == .videosAutoEnded { preferences.autoSend = AutoSendState(ended: .eveningChanged) }
             if [.settings, .confirmUnpair, .toastWorking, .unpairing].contains(self) {
                 Self.fillStaging(staging, bytes: 3_200_000_000)
             }
@@ -210,6 +217,10 @@
                     try? await Task.sleep(for: .milliseconds(800))
                     await model.requestRemove(sending.id)
                 }
+                if fixture == .transfersAutomaticConfirm {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    model.askToRemoveAutomatic()
+                }
                 if fixture == .unpairing {
                     await model.start(loop: false)
                     try? await Task.sleep(for: .milliseconds(800))
@@ -223,7 +234,7 @@
         /// newest first).
         private func seed(_ seeds: FixtureSeeder) async throws {
             switch self {
-            case .videos, .eveningMode, .videosNotice, .toastRefused:
+            case .videos, .eveningMode, .videosNotice, .videosAutoEnded, .toastRefused:
                 _ = try await seeds.delivered("IMG_0405.MOV", size: 820_000_000)
                 _ = try await seeds.queued("IMG_0406.MOV", size: 410_000_000)
                 _ = try await seeds.queued("IMG_0407.MOV", size: 1_200_000_000)
@@ -239,6 +250,13 @@
                 _ = try await seeds.stopped(.eventChanged, name: "IMG_0399.MOV", size: 900_000_000, eventID: "evening-0")
                 _ = try await seeds.stopped(.regiaDiskFull, name: "IMG_0415.MOV", size: 3_000_000_000, eventID: "evening-1")
                 _ = try await seeds.stopped(.notAssigned, name: "IMG_0414.MOV", size: 2_400_000_000)
+            case .transfersAutomatic, .transfersAutomaticConfirm:
+                _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
+                _ = try await seeds.sending("CUT_20261219_211402.MOV", size: 900_000_000, fraction: 0.4)
+                _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
+                for name in ["IMG_0420.MOV", "IMG_0421.MOV", "IMG_0422.MOV"] {
+                    _ = try await seeds.toPrepare(name, size: 300_000_000, automatic: true)
+                }
             case .transfersLongName:
                 _ = try await seeds.stopped(
                     .originalInICloud, name: "Riprese ingresso pugile angolo rosso, seconda camera.MOV",
@@ -283,11 +301,11 @@
         let store: TransferStore
         static let partSize: Int64 = 64 * 1024 * 1024
 
-        func toPrepare(_ name: String, size: Int64) async throws -> TransferItem {
+        func toPrepare(_ name: String, size: Int64, automatic: Bool = false) async throws -> TransferItem {
             try await store.enqueue(
                 NewTransfer(
                     recordingID: "pk1-" + UUID().uuidString, assetID: "fixture-" + UUID().uuidString,
-                    originalName: name, creationDate: Date(), expectedSize: size, automatic: false),
+                    originalName: name, creationDate: Date(), expectedSize: size, automatic: automatic),
                 partSize: Self.partSize)
         }
 
@@ -392,6 +410,10 @@
 
         func cancel(_ id: UUID) async throws -> CancelOutcome {
             try await OfflineEngine(store: store, staging: staging).cancel(id)
+        }
+
+        func cancelOnPhone(_ id: UUID) async throws -> CancelOutcome {
+            try await cancel(id)
         }
 
         private func current(_ id: UUID) async throws -> TransferItem {

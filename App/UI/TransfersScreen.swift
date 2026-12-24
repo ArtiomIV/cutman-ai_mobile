@@ -21,6 +21,7 @@ struct TransfersScreen: View {
                 }
                 .accessibilityIdentifier("transfers.heat")
             }
+            if !model.automaticVideos.isEmpty { automaticCard }
             if model.items.isEmpty {
                 Text("Nessun video in lista. Sceglili nella scheda Video.")
                     .font(.subheadline)
@@ -56,6 +57,35 @@ struct TransfersScreen: View {
 }
 
 extension TransfersScreen {
+    /// The videos «Invio automatico» queued, all taken out at once.
+    private var automaticCard: some View {
+        let count = model.automaticVideos.count
+        return Card {
+            Text(count == 1 ? "1 video messo in coda in automatico." : "\(count) video messi in coda in automatico.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Togli dalla coda") { model.askToRemoveAutomatic() }
+                .buttonStyle(.small)
+                .disabled(!model.busy.isEmpty)
+                .accessibilityIdentifier("transfers.removeAutomatic")
+        }
+        .confirmationDialog(
+            model.pendingAutomaticRemoval?.text ?? "",
+            isPresented: Binding(
+                get: { model.pendingAutomaticRemoval != nil },
+                set: { if !$0 { model.pendingAutomaticRemoval = nil } }),
+            titleVisibility: .visible, presenting: model.pendingAutomaticRemoval
+        ) { question in
+            Button("Togli dalla coda", role: .destructive) { Task { await model.removeAutomatic(question) } }
+            Button("Annulla", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "Restano nella galleria del telefono. I video della camera di CutManAI e quelli scelti a mano non si toccano."
+            )
+        }
+    }
+
     /// The question of «Togli» is shown on its own row only.
     fileprivate func removalAsked(for id: UUID) -> Binding<Bool> {
         Binding(

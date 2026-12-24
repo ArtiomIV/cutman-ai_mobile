@@ -97,7 +97,7 @@ public actor TransferStore: ModelActor {
 
     /// Puts a video in the queue, or returns the item that already holds the
     /// same recording (any state but `cancelled`): the queue never holds a
-    /// recording twice.
+    /// recording twice. One picked by hand is no longer automatic.
     public func enqueue(_ new: NewTransfer, partSize: Int64 = PartPlan.defaultPartSize) throws -> TransferItem {
         let wanted = new.recordingID
         let cancelled = TransferState.cancelled.rawValue
@@ -105,6 +105,10 @@ public actor TransferStore: ModelActor {
             FetchDescriptor<TransferRecord>(
                 predicate: #Predicate { $0.recordingID == wanted && $0.stateRaw != cancelled }))
         if let first = existing.first {
+            if first.automatic, !new.automatic {
+                first.automatic = false
+                try modelContext.save()
+            }
             return TransferItem(first)
         }
         let record = TransferRecord(
