@@ -124,10 +124,6 @@ public final class RecordingStore: @unchecked Sendable {
     /// Those the operator keeps and the regia does not get.
     public var originals: [StoredRecording] { sorted { !$0.kind.isForRegia } }
 
-    /// For the callers of before there were two kinds.
-    @available(*, deprecated, message: "forRegia, or everything")
-    public var all: [StoredRecording] { forRegia }
-
     /// Files cut on a drive before they could be found again: `recover` says
     /// their names, and nothing else can be done with them.
     public var lostOnDrive: [StoredRecording] { lock.withLock { lost } }
