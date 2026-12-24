@@ -1,7 +1,7 @@
 import CutmanProtocol
 import Foundation
 
-/// The phone and the regia, as «Connessione» and the pill on «Video» tell it.
+/// The phone and the regia, as «Connessioni» tells it.
 /// Read from `GET /me` (PROTOCOL.md § 7), which is also what makes the phone
 /// appear on the regia as «chiede di partecipare».
 public enum ConnectionStatus: Sendable, Hashable {
@@ -59,7 +59,7 @@ public enum ConnectionStatus: Sendable, Hashable {
         }
     }
 
-    /// The pill's text on «Connessione».
+    /// The pill's text on «Connessioni».
     public var pillText: String {
         switch self {
         case .off: "Regia non in uso"
@@ -72,14 +72,6 @@ public enum ConnectionStatus: Sendable, Hashable {
         case .regiaProblem: "La regia ha un problema"
         case .pairingLost: "Non più collegato"
         case .identityChanged: "Risponde un altro computer"
-        }
-    }
-
-    /// The pill on «Video»: `CAM2 · Mestre 19/12 · collegato` when all is well.
-    public var shortText: String {
-        switch self {
-        case .connected(let label, let eventName): "\(label) · \(eventName) · collegato"
-        default: pillText
         }
     }
 

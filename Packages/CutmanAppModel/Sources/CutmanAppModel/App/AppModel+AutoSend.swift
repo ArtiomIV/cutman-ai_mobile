@@ -11,7 +11,7 @@ extension AppModel {
 
     /// Under the switch.
     public var autoSendDetail: String {
-        if !usesRegia { return "Per usarlo accendi «Usa la regia», nella scheda Connessione." }
+        if !usesRegia { return "Per usarlo accendi «Usa la regia»." }
         if autoSend.session == nil, let ended = autoSend.ended { return ended.detail }
         return "Solo i video registrati da quando lo accendi. Si spegne da solo quando cambia la serata, o dopo 18 ore."
     }

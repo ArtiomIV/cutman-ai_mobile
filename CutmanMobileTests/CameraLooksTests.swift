@@ -212,7 +212,7 @@ struct CameraLooksTests {
     func list() async throws {
         let rig = try await Self.opened()
         let item = try await rig.controller.saveLUT(LUTRecipe().table(), named: "Il mio 1", origin: .created)
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         #expect(await rig.host.rename(lut: item, to: "Freddo") == "C'è già un LUT «Freddo». Scegli un altro nome.")
         #expect(await rig.host.rename(lut: item, to: "Palazzetto") == nil)
         #expect(rig.model.toast.current?.text == "LUT rinominato")
@@ -272,11 +272,11 @@ struct CameraLooksTests {
         #expect(rig.host.lutWarning == nil && rig.host.lutInUse == "Caldo")
         // Under the settings nobody reads it: it waits.
         await Self.until("clear") { rig.host.message == nil }
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         await rig.host.change { $0.lutID = "gone" }
         try? await Task.sleep(for: .milliseconds(500))
         #expect(rig.host.message == nil)
-        rig.host.sheet = nil
+        rig.model.sheet = nil
         await Self.until("on the camera") { rig.host.notice?.title == "Il LUT scelto non c'è più" }
     }
 
@@ -502,14 +502,14 @@ struct CameraLooksTests {
     @Test("the settings with the camera closed: the ISO can be fixed, and is the one of the panel")
     func isoFromTheSettings() async throws {
         let rig = try await Self.opened()
-        rig.model.selectedTab = .settings
+        rig.model.isEveningMode = true
         await Self.until("closed") { !rig.host.isOpen }
         #expect(rig.host.limits != nil)
         await rig.host.setFixed(.iso, true)
         #expect(rig.settings.iso.value.map { abs($0 - 640) < 40 } == true, "\(rig.settings.iso)")
         rig.host.slide("iso") { $0.iso = .fixed(1250) }
         await rig.host.slid()
-        rig.model.selectedTab = .camera
+        rig.model.isEveningMode = false
         await Self.until("open") { rig.controller.state == .ready }
         #expect(rig.controller.text(.iso) == "1250")
     }
@@ -522,7 +522,8 @@ struct CameraLooksTests {
         await rig.host.change { $0.wantedFPS = 60 }
         #expect(rig.controller.refusal != nil)
         await rig.host.toggleRecording()
-        rig.model.selectedTab = .settings
+        rig.model.isEveningMode = true
+        rig.model.sheet = .settings
         await Self.until("closed") { !rig.host.isOpen && rig.controller.state == .off }
         await rig.host.setFixed(.focus, true)
         #expect(rig.settings.focus == .auto)
@@ -558,9 +559,9 @@ struct CameraLooksTests {
     @Test("«Crea il tuo LUT»: the picture follows the sliders; a refused name stays; saved, it is in use")
     func create() async throws {
         let rig = try await Self.opened()
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         rig.host.createLUT()
-        #expect(rig.host.sheet == nil, "it is made on the camera")
+        #expect(rig.model.sheet == nil, "it is made on the camera")
         guard case .creating(let draft) = rig.host.card else { throw TestFailure() }
         #expect(draft.name == "Il mio 1")
         rig.host.adjust(draft, .contrast, to: 30)
@@ -741,7 +742,7 @@ struct CameraLooksTests {
     func presetList() async throws {
         let rig = try await Self.opened()
         _ = await rig.host.createPreset(named: "Uno")
-        rig.host.sheet = .settings
+        rig.model.sheet = .settings
         let one = rig.controller.book.presets[0]
         #expect(await rig.host.rename(preset: one, to: "") == "Scrivi un nome.")
         #expect(await rig.host.rename(preset: one, to: "Sala") == nil)

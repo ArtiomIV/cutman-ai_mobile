@@ -139,12 +139,12 @@ public struct StopPresentation: Sendable, Hashable {
             actions = [.retry, .remove]
         case .pairingLost:
             headline = "Fermo: telefono scollegato"
-            advice = "La regia non riconosce più questo telefono. In Connessione inquadra un QR nuovo: poi riparte."
+            advice = "La regia non riconosce più questo telefono. In Connessioni inquadra un QR nuovo: poi riparte."
             actions = [.remove]
         case .serverIdentityChanged:
             headline = "Fermo: risponde un altro computer"
             advice =
-                "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata, in Connessione inquadra il suo QR."
+                "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata, in Connessioni inquadra il suo QR."
             actions = [.remove]
         case .refused:
             headline = "Fermo: la regia ha rifiutato l'invio"
@@ -158,7 +158,7 @@ public struct StopPresentation: Sendable, Hashable {
     }
 }
 
-/// One row of «Trasferimenti».
+/// One row of «Invii».
 public struct TransferRow: Sendable, Hashable, Identifiable {
     public let id: UUID
     public let assetID: String
@@ -199,14 +199,6 @@ public struct TransferRow: Sendable, Hashable, Identifiable {
         if let advice { parts.append(advice) }
         return parts.joined(separator: ", ")
     }
-}
-
-/// The badge on a thumbnail of the «Video» grid.
-public struct VideoBadge: Sendable, Hashable {
-    public let text: String
-    public let role: ColorRole
-    /// What VoiceOver says (the badge may be a sign).
-    public let accessibilityText: String
 }
 
 /// The queue's items, as the screens show them. Pure: every text and colour
@@ -258,25 +250,7 @@ public enum TransferPresenter {
         }
     }
 
-    /// The thumbnail badge of the «Video» grid.
-    public static func badge(_ item: TransferItem, isHeld: Bool = false) -> VideoBadge {
-        switch TransferPhase(item, isHeld: isHeld) {
-        case .toPrepare, .queued: VideoBadge(text: "in coda", role: .neutral, accessibilityText: "in coda")
-        case .preparing: VideoBadge(text: "prepara", role: .sending, accessibilityText: "in preparazione")
-        case .sending(let progress):
-            VideoBadge(
-                text: ItalianFormat.percent(progress), role: .sending,
-                accessibilityText: "in invio, " + ItalianFormat.percent(progress))
-        case .verifying: VideoBadge(text: "verifica", role: .verifying, accessibilityText: "in verifica sulla regia")
-        case .delivered: VideoBadge(text: "✓", role: .delivered, accessibilityText: "consegnato")
-        case .waitingForItsEvening:
-            VideoBadge(text: "attesa", role: .neutral, accessibilityText: "aspetta la sua serata")
-        case .stopped: VideoBadge(text: "fermo", role: .stopped, accessibilityText: "fermo")
-        case .cancelled: VideoBadge(text: "annullato", role: .neutral, accessibilityText: "annullato")
-        }
-    }
-
-    /// The pill on top of «Trasferimenti»: `2 in invio · 1 in coda · 3 consegnati`.
+    /// The pill on top of «Invii»: `2 in invio · 1 in coda · 3 consegnati`.
     public static func summary(_ items: [TransferItem], isHeld: Bool = false) -> (text: String, role: ColorRole) {
         var sending = 0
         var queued = 0
@@ -334,7 +308,7 @@ public enum TransferPresenter {
                 + ItalianFormat.percent(fraction), fraction)
         }
         if stopped > 0 {
-            return (ItalianFormat.count(stopped, "video fermo", "video fermi") + ": guarda Trasferimenti", nil)
+            return (ItalianFormat.count(stopped, "video fermo", "video fermi") + ": guarda Invii", nil)
         }
         if queued > 0 {
             return (ItalianFormat.count(queued, "video in coda", "video in coda"), nil)

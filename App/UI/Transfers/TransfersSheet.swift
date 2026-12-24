@@ -1,19 +1,17 @@
 import CutmanAppModel
 import SwiftUI
 
-/// «Trasferimenti» (N5, second and third phone): one row per video, with its
-/// state, and for a stopped one the reason, what to do and the buttons.
-struct TransfersScreen: View {
+/// «Invii»: one row per video, with its state, and for a stopped one the
+/// reason, what to do and the buttons.
+struct TransfersSheet: View {
     let model: AppModel
-    /// Shown as a sheet over the camera: how to leave it.
-    var close: (() -> Void)?
 
     var body: some View {
-        Screen(tab: .transfers, close: close) {
+        Group {
             let summary = model.summary
             StatusPill(text: summary.text, role: summary.role)
             if !model.usesRegia {
-                note("La regia non è in uso: l'invio aspetta. Si riaccende in Connessione.", Palette.border)
+                note("La regia non è in uso: l'invio aspetta. Si riaccende in Connessioni.", Palette.border)
                     .accessibilityIdentifier("transfers.off")
             } else if model.isSendingPausedForHeat {
                 note(
@@ -23,10 +21,11 @@ struct TransfersScreen: View {
             }
             if !model.automaticVideos.isEmpty { automaticCard }
             if model.items.isEmpty {
-                Text("Nessun video in lista. Sceglili nella scheda Video.")
+                Text("Nessun video in lista.")
                     .font(.subheadline)
                     .foregroundStyle(Palette.muted)
             }
+            PickFromGallery(model: model)
             ForEach(model.rows) { row in
                 TransferRowView(row: row, isBusy: model.busy.contains(row.id)) { action in
                     if action == .remove {
@@ -56,7 +55,7 @@ struct TransfersScreen: View {
     }
 }
 
-extension TransfersScreen {
+extension TransfersSheet {
     private func note(_ text: String, _ border: Color) -> some View {
         Card(border: border) {
             Text(text)
@@ -102,92 +101,5 @@ extension TransfersScreen {
             set: { shown in
                 if !shown, model.pendingRemoval?.id == id { model.pendingRemoval = nil }
             })
-    }
-}
-
-struct TransferRowView: View {
-    let row: TransferRow
-    let isBusy: Bool
-    let perform: (TransferAction) -> Void
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        Card(border: row.highlighted ? row.role.color : Palette.border) {
-            HStack(alignment: .top, spacing: 4) {
-                summary
-                if row.quietRemove { removeButton }
-            }
-            if let advice = row.advice {
-                Text(advice)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
-            }
-            if !row.buttons.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(row.buttons, id: \.self) { action in
-                        Button(action.title) { perform(action) }
-                            .buttonStyle(.small)
-                            .accessibilityLabel("\(action.title) \(row.name)")
-                    }
-                }
-                .disabled(isBusy)
-                .padding(.top, 2)
-            }
-        }
-    }
-
-    /// Thumbnail, name, size, state: one element for VoiceOver.
-    private var summary: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                Thumbnail(assetID: row.assetID)
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                    .truncationMode(.middle)
-                if let size = row.sizeText {
-                    Text(size)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                }
-                Text(row.statusText)
-                    .font(.subheadline)
-                    .foregroundStyle(row.role.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let progress = row.progress {
-                    ProgressView(value: progress)
-                        .tint(row.progressRole.color)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityText)
-    }
-
-    /// «Togli» on an ordinary row (N5: no buttons under it).
-    private var removeButton: some View {
-        Button {
-            perform(.remove)
-        } label: {
-            Image(systemName: "xmark")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .disabled(isBusy)
-        .padding(.top, -12)
-        .padding(.trailing, -12)
-        .accessibilityLabel("Togli \(row.name)")
     }
 }

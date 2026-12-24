@@ -121,13 +121,12 @@
             }
         }
 
-        private var tab: AppTab {
+        private var sheet: AppSheet? {
             switch self {
-            case .videos, .videosNotice, .videosEmpty, .videosAutoEnded, .toastRefused: .videos
-            case .transfers, .transfersStopped, .transfersLongName, .transfersAutomatic, .transfersAutomaticConfirm,
-                .removeConfirm: .transfers
+            case .videosEmpty, .transfers, .transfersStopped, .transfersLongName, .transfersAutomatic,
+                .transfersAutomaticConfirm, .removeConfirm: .transfers
             case .settings, .confirmUnpair, .eveningMode, .toastWorking, .unpairing: .settings
-            default: isCamera ? .camera : .connection
+            default: isCamera ? nil : .connections
             }
         }
 
@@ -191,7 +190,7 @@
             if let camera { dependencies.camera = camera }
             // `-cutmanRegiaOff YES`: any fixture, with «Usa la regia» off.
             if UserDefaults.standard.bool(forKey: "cutmanRegiaOff") { preferences.usesRegia = false }
-            let model = AppModel(dependencies: dependencies, tab: tab, pairingPhase: pairingPhase, cameraState: cameraState)
+            let model = AppModel(dependencies: dependencies, sheet: sheet, pairingPhase: pairingPhase, cameraState: cameraState)
             switch self {
             case .scanner: model.openScanner()
             case .cameraDenied:

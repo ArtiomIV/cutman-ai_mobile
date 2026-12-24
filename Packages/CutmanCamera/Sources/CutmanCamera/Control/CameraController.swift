@@ -124,6 +124,8 @@ public final class CameraController {
     public private(set) var frameRateLimit: FrameRateLimit?
     public private(set) var heat = HeatLevel.normal
     public private(set) var space = SpaceBudget.Level.enough
+    /// How long it can still record with the format in use; `nil` = not known.
+    public private(set) var minutesLeft: Int?
     public private(set) var recordingSince: Date?
     public private(set) var zoom = 1.0
     public private(set) var isFocusLocked = false
@@ -696,6 +698,7 @@ public final class CameraController {
         showPreview()
         frameRateLimit = recording == nil ? rate.limit : frameRateLimit
         await readStabilization()
+        checkSpace()
         return true
     }
 
@@ -712,8 +715,10 @@ public final class CameraController {
         let rate = active.flatMap { memory.measured[Self.rateKey($0)] } ?? active.map(Self.estimate) ?? 1
         // What this recording has written still needs its other copies.
         let pending = recordingSince.map { Int64(Double(rate) * max(0, environment.now().timeIntervalSince($0)) / 60) }
-        space = SpaceBudget(freeBytes: free, bytesPerMinute: rate, galleryCopy: copiesToGallery)
-            .level(pendingBytes: pending ?? 0)
+        let budget = SpaceBudget(freeBytes: free, bytesPerMinute: rate, galleryCopy: copiesToGallery)
+        space = budget.level(pendingBytes: pending ?? 0)
+        let minutes = active == nil ? nil : Int(budget.minutesLeft(pendingBytes: pending ?? 0))
+        if minutes != minutesLeft { minutesLeft = minutes }
     }
 
     static func rateKey(_ active: ActiveCapture) -> String { "\(active.resolution.rawValue)-\(active.fps)" }

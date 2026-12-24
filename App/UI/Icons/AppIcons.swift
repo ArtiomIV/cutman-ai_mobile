@@ -8,7 +8,7 @@ struct SendIcon: View {
         IconStack {
             IconLine(path: Path(svg: "M4 14.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.5"))
             if isSending {
-                LoopingLine(line: IconLine(path: Self.arrow, width: 2, ink: IconInk.yellow), motion: .rise)
+                LoopingLine(line: IconLine(path: Self.arrow, width: 2, ink: Palette.yellow), motion: .rise)
             } else {
                 IconLine(path: Self.arrow, width: 2)
             }

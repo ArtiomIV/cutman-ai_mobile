@@ -1,12 +1,9 @@
 import CutmanCamera
 import SwiftUI
-import UIKit
 
-/// «Impostazioni › Camera» (O6): pushed from the settings, or a sheet over
-/// the camera (`CameraSettingsSheet`). Every choice is kept at once.
+/// «Impostazioni › Camera» (O6). Every choice is kept at once.
 struct CameraSettingsScreen: View {
     let host: CameraHost
-    @Environment(\.openURL) private var openURL
     /// The movies the open question is about.
     @State private var toFree: [UUID] = []
     @State private var isAskingToFree = false
@@ -24,7 +21,7 @@ struct CameraSettingsScreen: View {
                     light(controller)
                 }
             } else if host.failure != nil {
-                note("La fotocamera non si è accesa: apri la scheda Camera per riprovare.")
+                note("La fotocamera non si è accesa: chiudi le impostazioni e riprova.")
             } else {
                 ProgressView().tint(Palette.yellow).frame(maxWidth: .infinity).padding(40)
             }
@@ -210,10 +207,7 @@ struct CameraSettingsScreen: View {
                         ? "Senza il permesso Foto i video restano solo nell'app. Quando lo dai, li copio in galleria."
                         : "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio. "
                         + "Dai il permesso, o spegni la copia.")
-                Button("Apri Impostazioni") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .buttonStyle(.small)
+                IOSSettingsButton(isRecording: host.isRecording)
             }
             if !host.waitingForCopy.isEmpty, isBlocked || !controller.copiesToGallery {
                 Button(CameraWords.freeButton(host.waitingForCopy.count)) { askToFree() }
@@ -245,22 +239,5 @@ struct CameraSettingsScreen: View {
 extension FormatCapability {
     fileprivate func fitted(_ settings: CameraSettings, fps: Int) -> StabilizationMode {
         settings.fitted(to: self, fps: fps).stabilization
-    }
-}
-
-/// The gear: the same page over the camera, which stays on.
-struct CameraSettingsSheet: View {
-    let host: CameraHost
-
-    var body: some View {
-        NavigationStack {
-            CameraSettingsScreen(host: host)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fatto") { host.sheet = nil }
-                    }
-                }
-        }
-        .tint(Palette.yellow)
     }
 }

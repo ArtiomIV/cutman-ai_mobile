@@ -80,7 +80,7 @@ struct AidsIcon: View {
         .iconAnimation(.easeOut(duration: 0.25), value: isOn)
     }
 
-    private var ink: Color? { isOn ? IconInk.yellow : nil }
+    private var ink: Color? { isOn ? Palette.yellow : nil }
     private static let lids = Path(
         svg: "M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z")
 }

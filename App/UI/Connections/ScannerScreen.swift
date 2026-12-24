@@ -11,7 +11,6 @@ struct ScannerScreen: View {
     var checksCamera = true
     /// The camera screen gives the camera back first: one session at a time.
     var cameraIsFree: @MainActor () async -> Void = {}
-    @Environment(\.openURL) private var openURL
     @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
@@ -111,10 +110,7 @@ struct ScannerScreen: View {
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
             if model.cameraState == .denied {
-                Button("Apri Impostazioni") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                .buttonStyle(.primary)
+                IOSSettingsButton(kind: .primary)
             }
         }
         .padding(.horizontal, 32)

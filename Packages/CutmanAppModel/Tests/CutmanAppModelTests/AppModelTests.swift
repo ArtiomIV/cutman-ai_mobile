@@ -386,22 +386,22 @@ struct Harness {
 @MainActor
 @Suite("App model", .serialized)
 struct AppModelTests {
-    @Test("never paired: opens on Connessione, the regia not in use, nothing runs")
+    @Test("never paired: opens on the camera alone, the regia not in use, nothing runs")
     func notPaired() async throws {
         let h = try Harness()
         let model = h.model()
-        #expect(model.selectedTab == .connection)
+        #expect(model.sheet == nil)
         await model.start(loop: false)
         #expect(model.connection == .off)
         #expect(await h.engine.calls.isEmpty)
     }
 
-    @Test("paired: opens on Camera, the queue starts, /me gives the label")
+    @Test("paired: opens on the camera, the queue starts, /me gives the label")
     func paired() async throws {
         let h = try Harness()
         try h.savePairing()
         let model = h.model()
-        #expect(model.selectedTab == .camera)
+        #expect(model.sheet == nil)
         #expect(model.connection == .checking)
         await model.start(loop: false)
         #expect(model.connection == .connected(label: "CAM2", eventName: "Mestre 19/12"))
@@ -475,13 +475,12 @@ struct AppModelTests {
         try h.savePairing()
         let model = h.model()
         await model.start(loop: false)
-        model.selectedTab = .camera
         model.isCameraRecording = true
         await model.unpair()
-        #expect(model.connection == .notPaired && model.selectedTab == .camera)
+        #expect(model.connection == .notPaired && model.sheet == nil)
         #expect(model.toast.current?.text.contains("collegato") == true)
         model.isCameraRecording = false
-        #expect(model.selectedTab == .camera)
+        #expect(model.sheet == nil)
     }
 
     @Test("Scollega: DELETE /me told, tokens, session, key and record gone; delivered stay")
@@ -499,7 +498,7 @@ struct AppModelTests {
         await model.unpair()
         #expect(h.memorySecrets.keys.isEmpty, "every secret of the pairing is gone")
         #expect(model.record == nil && model.connection == .notPaired)
-        #expect(model.selectedTab == .connection)
+        #expect(model.sheet == .connections)
         #expect(await h.engine.calls.contains("shutdown"), "the old queue stops first")
         #expect(h.regia.unpairCalls == 1, "DELETE /me with the session held (PROTOCOL.md § 11)")
         #expect(h.regia.cancelCalls.isEmpty, "the regia cancels the open uploads itself")
@@ -528,7 +527,7 @@ struct AppModelTests {
         await model.addPicked(["a"])
         #expect(model.toast.current?.text == "1 era già in lista")
         await model.addPicked(["c"])
-        #expect(model.toast.current?.text == "1 non accettato: vedi Trasferimenti")
+        #expect(model.toast.current?.text == "1 non accettato: vedi Invii")
         #expect(model.toast.current?.kind == .refused)
         let heic = try #require(model.items.first { $0.originalName == "foto.HEIC" })
         #expect(heic.state == .stopped && heic.stopReason == .formatNotAllowed)
@@ -544,11 +543,11 @@ struct AppModelTests {
         #expect(await model.prepareToPick())
         await model.addPicked(["a", "not-allowed"])
         #expect(model.toast.current?.text
-            == "1 video in coda: parte dopo il collegamento · 1 non è tra i video consentiti all'app: vedi Video")
+            == "1 video in coda: parte dopo il collegamento · 1 non è tra i video consentiti all'app: vedi Invii")
         #expect(model.libraryNotice == .outsideSelection)
         #expect(LibraryNotice.outsideSelection.message.contains("Accesso completo"))
         await model.addPicked(["x", "y"])
-        #expect(model.toast.current?.text == "2 non sono tra i video consentiti all'app: vedi Video")
+        #expect(model.toast.current?.text == "2 non sono tra i video consentiti all'app: vedi Invii")
         #expect(model.toast.current?.kind == .refused)
     }
 
@@ -605,7 +604,7 @@ struct AppModelTests {
         let model = h.model()
         await model.start(loop: false)
         await model.perform(.retry, on: item.id)
-        #expect(model.toast.current?.text == "Collega prima il telefono alla regia, nella scheda Connessione.")
+        #expect(model.toast.current?.text == "Collega prima il telefono alla regia, in Connessioni.")
         #expect(model.toast.current?.kind == .refused)
     }
 

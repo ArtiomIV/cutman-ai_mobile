@@ -74,10 +74,11 @@ struct UseRegiaTests {
         await first.start(loop: false)
         #expect(!first.usesRegia && first.connection == .off)
         #expect(fresh.prefs.usesRegia == nil, "nobody has chosen yet")
-        #expect(first.selectedTab == .connection, "the switch is there")
+        #expect(first.sheet == nil, "only a camera")
         await first.setUsesRegia(true)
+        #expect(model(fresh).sheet == .connections, "wanted, and not paired yet: the QR is there")
         await first.setUsesRegia(false)
-        #expect(model(fresh).selectedTab == .camera, "chosen: it opens as a camera")
+        #expect(model(fresh).sheet == nil)
 
         let paired = try Harness()
         try paired.savePairing()
@@ -174,7 +175,7 @@ struct UseRegiaTests {
         await model.start(loop: false)
         #expect(await h.engine.calls == ["shutdown"])
         #expect(h.regia.closed && log.all == ["runtime"])
-        #expect(model.connection == .off && model.selectedTab == .camera)
+        #expect(model.connection == .off && model.sheet == nil)
     }
 
     @Test("unpairings still to tell the regia wait too")
@@ -237,7 +238,7 @@ struct UseRegiaTests {
         await model.start(loop: false)
         await model.setUsesRegia(false)
         await model.perform(.retry, on: item.id)
-        #expect(model.toast.current?.text == "Accendi prima «Usa la regia», nella scheda Connessione.")
+        #expect(model.toast.current?.text == "Accendi prima «Usa la regia», in Connessioni.")
         #expect(await !h.engine.calls.contains("retry"))
     }
 
@@ -275,7 +276,7 @@ struct UseRegiaTests {
         await model.setUsesRegia(false)
         #expect(model.autoSendSince == nil)
         #expect(model.items.map(\.originalName) == ["A"])
-        #expect(model.autoSendDetail == "Per usarlo accendi «Usa la regia», nella scheda Connessione.")
+        #expect(model.autoSendDetail == "Per usarlo accendi «Usa la regia».")
         await model.setAutoSend(true)
         #expect(model.autoSendSince == nil && model.toast.current?.kind == .refused)
         try await Task.sleep(for: .milliseconds(20))

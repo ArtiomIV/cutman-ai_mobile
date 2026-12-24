@@ -46,12 +46,12 @@ struct ConnectionStatusTests {
 
     @Test("every status has its pill, colour and (but connected) an explanation", arguments: Self.all)
     func texts(status: ConnectionStatus) {
-        #expect(!status.pillText.isEmpty && !status.shortText.isEmpty)
+        #expect(!status.pillText.isEmpty)
         switch status {
         case .connected:
             #expect(status.role == .delivered && status.explanation == nil)
             #expect(status.pillText == "Collegato · Wi-Fi")
-            #expect(status.shortText == "CAM2 · Mestre 19/12 · collegato")
+            #expect(status.eventName == "Mestre 19/12")
             #expect(status.label == "CAM2")
         case .off:
             #expect(status.pillText == "Regia non in uso" && status.role == .neutral && status.explanation == nil)

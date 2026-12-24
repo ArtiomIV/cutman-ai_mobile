@@ -87,7 +87,7 @@ struct TransferPresenterTests {
     func verifyingPhase() async throws {
         let seeds = try Seeds()
         #expect(TransferPhase(try await seeds.verifying()) == .verifying)
-        #expect(TransferPresenter.badge(try await seeds.verifying()).role == .verifying)
+        #expect(TransferPresenter.row(try await seeds.verifying()).role == .verifying)
     }
 
     @Test("every stop reason: a «Fermo» headline, advice, red, and «Togli»", arguments: StopReason.allCases)
@@ -121,7 +121,7 @@ struct TransferPresenterTests {
             .serverIdentityChanged,
         ]
         #expect(stop.actions.contains(.retry) == !noRetry.contains(reason))
-        #expect(TransferPresenter.badge(try await seeds.stopped(reason)).role == (reason == .eventChanged ? .neutral : .stopped))
+        #expect(TransferPresenter.row(try await seeds.stopped(reason)).role == (reason == .eventChanged ? .neutral : .stopped))
     }
 
     @Test("the mockup's stops say exactly what N5 says")
@@ -178,16 +178,6 @@ struct TransferPresenterTests {
         #expect(TransferAction.allCases.map(\.title) == ["Riprova", "Manda in questa serata", "Togli"])
     }
 
-    @Test("grid badges")
-    func badges() async throws {
-        let seeds = try Seeds()
-        #expect(TransferPresenter.badge(try await seeds.delivered()) == VideoBadge(text: "✓", role: .delivered, accessibilityText: "consegnato"))
-        #expect(TransferPresenter.badge(try await seeds.queued()).text == "in coda")
-        #expect(TransferPresenter.badge(try await seeds.sending(confirmed: 17)).text == "63 %")
-        #expect(TransferPresenter.badge(try await seeds.sending(confirmed: 17)).role == .sending)
-        #expect(TransferPresenter.badge(try await seeds.stopped(.notAssigned)).text == "fermo")
-    }
-
     @Test("summary pill: counts, and the colour of the worst")
     func summary() async throws {
         let seeds = try Seeds()
@@ -221,7 +211,7 @@ struct TransferPresenterTests {
         #expect(line.text == "2 video in invio · " + ItalianFormat.percent(fraction))
         #expect(line.progress == fraction)
         #expect(TransferPresenter.eveningLine([try await seeds.stopped(.regiaUnreachable)]).text
-            == "1 video fermo: guarda Trasferimenti")
+            == "1 video fermo: guarda Invii")
         #expect(TransferPresenter.eveningLine([try await seeds.queued()]).text == "1 video in coda")
         #expect(TransferPresenter.eveningLine([try await seeds.delivered()]).text == "Tutto consegnato")
     }

@@ -16,10 +16,10 @@ struct LUTColors: Equatable {
         guard let lutID else { return .none }
         return switch BuiltInLUT(rawValue: lutID) {
         case .contrast: LUTColors(first: Palette.red, second: Palette.green, third: Palette.blue)
-        case .warm: LUTColors(first: Color(hex: 0xFFB057), second: Palette.red, third: IconInk.yellow)
+        case .warm: LUTColors(first: Color(hex: 0xFFB057), second: Palette.red, third: Palette.yellow)
         case .cold: LUTColors(first: Color(hex: 0xA9C8FF), second: Palette.blue, third: Color(hex: 0x4FB7B0))
         case .blackAndWhite: LUTColors(first: Palette.text, second: Color(hex: 0x8D897E), third: Color(hex: 0x55565F))
-        case nil: LUTColors(first: IconInk.yellow, second: Color(hex: 0xC65BB0), third: Palette.blue)
+        case nil: LUTColors(first: Palette.yellow, second: Color(hex: 0xC65BB0), third: Palette.blue)
         }
     }
 }

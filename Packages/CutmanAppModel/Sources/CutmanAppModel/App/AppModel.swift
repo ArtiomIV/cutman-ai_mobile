@@ -38,7 +38,8 @@ public struct RemovalQuestion: Sendable, Hashable, Identifiable {
 @Observable
 public final class AppModel {
     // MARK: Screens
-    public var selectedTab: AppTab
+    /// Over the camera; `nil` = the camera alone.
+    public var sheet: AppSheet?
     public private(set) var record: PairingRecord?
     public internal(set) var connection: ConnectionStatus
     /// «Usa la regia» (AppModel+Regia.swift); every change is saved.
@@ -66,7 +67,7 @@ public final class AppModel {
     }
     public var libraryNotice: LibraryNotice?
 
-    // Trasferimenti.
+    // Invii.
     /// «Togli» on a row with an upload open on the regia: the question shown.
     public var pendingRemoval: RemovalQuestion?
     /// «Togli dalla coda» (every automatic video at once): the question shown.
@@ -151,10 +152,10 @@ public final class AppModel {
     var engine: any QueueEngine { runtime?.engine ?? (offline as any QueueEngine) }
 
     /// - Parameters:
-    ///   - tab: the first tab; by default «Connessione» until paired (N4),
-    ///     then «Camera».
+    ///   - sheet: the one open at launch; by default none, unless «Usa la
+    ///     regia» is on and there is no regia yet.
     public init(
-        dependencies: AppDependencies, tab: AppTab? = nil, pairingPhase: PairingPhase = .idle,
+        dependencies: AppDependencies, sheet: AppSheet? = nil, pairingPhase: PairingPhase = .idle,
         cameraState: CameraState = .checking
     ) {
         deps = dependencies
@@ -176,7 +177,7 @@ public final class AppModel {
         if wasPaired { dependencies.preferences.usesRegia = uses }
         usesRegia = uses
         connection = !uses ? .off : saved == nil && !recordUnreadable ? .notPaired : .checking
-        selectedTab = tab ?? (saved == nil && !recordUnreadable && chosen != false ? .connection : .camera)
+        self.sheet = sheet ?? (saved == nil && !recordUnreadable && uses ? .connections : nil)
         eventNames = dependencies.preferences.eventNames
         autoSend = dependencies.preferences.autoSend ?? AutoSendState()
         toast = ToastCenter()
@@ -481,7 +482,7 @@ public final class AppModel {
         await copy(pairing.passwordToJoinByHand)
     }
 
-    /// «Copia password» on «Connessione»: the paired regia's hotspot.
+    /// «Copia password» on «Connessioni»: the paired regia's hotspot.
     public func copyRegiaHotspotPassword() async {
         await copy(regiaHotspot?.passphrase)
     }
@@ -738,7 +739,7 @@ public final class AppModel {
         await openRuntime(moved)
     }
 
-    // MARK: - Connessione
+    // MARK: - Connessioni
 
     /// The regia wants a new QR (`PairingFlow.onScanAgain`).
     private func scanAgain(_ message: String) {
@@ -751,13 +752,29 @@ public final class AppModel {
         scannerMessage = message
     }
 
+    /// Refused while recording: the scanner needs the camera, and would end it.
     public func openScanner() {
+        guard !isCameraRecording else {
+            toast.show(Self.notWhileRecording, .refused)
+            return
+        }
         scanAfterRecording = nil
         // Asked again every time: the camera screen may still have the camera.
         cameraState = .checking
         scannerMessage = nil
         debouncer = ScanDebouncer()
         isScannerOpen = true
+    }
+
+    static let notWhileRecording = "Mentre registri non si può: ferma la ripresa e riprova."
+
+    /// «Modalità serata». Refused while recording: it closes the camera.
+    public func setEveningMode(_ on: Bool) {
+        guard !on || !isCameraRecording else {
+            toast.show(Self.notWhileRecording, .refused)
+            return
+        }
+        isEveningMode = on
     }
 
     public func closeScanner() {
@@ -775,7 +792,7 @@ public final class AppModel {
         case .invite(let invite):
             isScannerOpen = false
             scannerMessage = nil
-            selectedTab = .connection
+            sheet = .connections
             pairing.begin(invite)
         }
     }
@@ -983,7 +1000,7 @@ public final class AppModel {
         pairing.cancel()
         scanAfterRecording = nil
         // Recording: the operator stays where they are, the messages say it.
-        if !isCameraRecording { selectedTab = .connection }
+        if !isCameraRecording { sheet = .connections }
         await reloadItems()
         startWatching()
         isUnpairing = false
@@ -1227,6 +1244,12 @@ public final class AppModel {
         items.filter { !$0.state.isFinal }.count
     }
 
+    /// Something is on its way to the regia right now.
+    public var isSending: Bool {
+        guard usesRegia, !isSendingPausedForHeat, case .connected = connection else { return false }
+        return items.contains { $0.state == .preparing || $0.state == .sending }
+    }
+
     // MARK: - Video
 
     /// Before the picker opens: asks for the library once; refuses with the
@@ -1303,20 +1326,20 @@ public final class AppModel {
         }
         if already > 0 { parts.append(already == 1 ? "1 era già in lista" : "\(already) erano già in lista") }
         if refused > 0 {
-            parts.append(refused == 1 ? "1 non accettato: vedi Trasferimenti" : "\(refused) non accettati: vedi Trasferimenti")
+            parts.append(refused == 1 ? "1 non accettato: vedi Invii" : "\(refused) non accettati: vedi Invii")
         }
         if unreadable > 0 && outsideSelection {
             parts.append(
                 unreadable == 1
-                    ? "1 non è tra i video consentiti all'app: vedi Video"
-                    : "\(unreadable) non sono tra i video consentiti all'app: vedi Video")
+                    ? "1 non è tra i video consentiti all'app: vedi Invii"
+                    : "\(unreadable) non sono tra i video consentiti all'app: vedi Invii")
         } else if unreadable > 0 {
             parts.append(unreadable == 1 ? "1 non si può leggere" : "\(unreadable) non si possono leggere")
         }
         return parts.isEmpty ? "Nessun video aggiunto." : parts.joined(separator: " · ")
     }
 
-    // MARK: - Trasferimenti
+    // MARK: - Invii
 
     /// «Togli» (the ✕ or the button): a video with an upload open on the
     /// regia asks first; any other goes at once.
@@ -1361,7 +1384,7 @@ public final class AppModel {
                 return
             }
             guard runtime != nil else {
-                toast.show("Collega prima il telefono alla regia, nella scheda Connessione.", .refused)
+                toast.show("Collega prima il telefono alla regia, in Connessioni.", .refused)
                 return
             }
             toast.show(action == .retry ? "Riprovo…" : "Lo mando nella serata aperta…", .working)
@@ -1434,6 +1457,6 @@ public final class AppModel {
         TransferPresenter.eveningLine(items, isHeld: !usesRegia)
     }
 
-    /// The label for «Modalità serata» and «Connessione».
+    /// The label for «Modalità serata».
     public var label: String? { connection.label }
 }

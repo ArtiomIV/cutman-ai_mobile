@@ -27,7 +27,7 @@ extension CameraHost {
 
     /// The button next to the eye.
     func hideControls() {
-        guard let controller, isOpen, card == nil, cut == nil, sheet == nil, !troubles.contains(.noCamera) else { return }
+        guard let controller, isOpen, card == nil, cut == nil, model.sheet == nil, !troubles.contains(.noCamera) else { return }
         knownTroubles = troubles
         holding?.cancel()
         controller.showOnlyPicture(true)

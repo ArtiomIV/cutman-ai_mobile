@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// The two colours the approved icons have of their own: lighter than the
-/// ones of `Palette`, to be read on a small line over the picture.
-enum IconInk {
-    static let yellow = Color(red: 0xF1 / 255, green: 0xCB / 255, blue: 0x55 / 255)
-    static let green = Color(red: 0x5C / 255, green: 0xC9 / 255, blue: 0x8A / 255)
-}
-
 /// The sheet a drawing is made on; it scales with the frame, lines included.
 struct IconGrid: Equatable {
     let size: CGSize

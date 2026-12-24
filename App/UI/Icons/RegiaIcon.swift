@@ -42,15 +42,15 @@ private struct RopeDrawing: View {
             IconLine(path: art.posts, width: art.postWidth, grid: art.grid)
             switch state {
             case .connected:
-                IconLine(path: art.taut, width: art.ropeWidth, ink: IconInk.green, grid: art.grid)
+                IconLine(path: art.taut, width: art.ropeWidth, ink: Palette.green, grid: art.grid)
                 if hasJustConnected, iconsMove {
                     LoopingLine(
-                        line: IconLine(path: art.signal, width: art.signalWidth, ink: IconInk.green, grid: art.grid),
+                        line: IconLine(path: art.signal, width: art.signalWidth, ink: Palette.green, grid: art.grid),
                         motion: .run(distance: art.signalRun, passes: 3))
                 }
             case .searching:
                 LoopingLine(
-                    line: IconLine(path: art.slack, width: art.ropeWidth, ink: IconInk.yellow, grid: art.grid),
+                    line: IconLine(path: art.slack, width: art.ropeWidth, ink: Palette.yellow, grid: art.grid),
                     motion: .swing(to: art.slackUp))
             case .off:
                 IconLine(path: art.cut, width: art.cutWidth, ink: Palette.muted, grid: art.grid)

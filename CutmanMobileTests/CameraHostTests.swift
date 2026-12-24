@@ -176,7 +176,7 @@ struct CameraHostTests {
 
     // MARK: - Life
 
-    @Test("open only on its tab, on screen, with no cover; the background closes it, Control Centre does not")
+    @Test("open while on screen, also under a sheet, never under a cover; the background closes it, Control Centre does not")
     func life() async throws {
         let rig = try rig()
         await rig.host.settled()
@@ -198,10 +198,13 @@ struct CameraHostTests {
         await rig.host.settled()
         #expect(rig.host.isOpen)
 
-        rig.model.selectedTab = .settings
-        await until("another tab closes it") { !rig.host.isOpen }
-        rig.model.selectedTab = .camera
-        await until("and its own opens it") { rig.host.isOpen }
+        for sheet in AppSheet.allCases {
+            rig.model.sheet = sheet
+            try? await Task.sleep(for: .milliseconds(30))
+            await rig.host.settled()
+            #expect(rig.host.isOpen, "a sheet is over it: the picture stays")
+        }
+        rig.model.sheet = nil
         rig.host.scanner(isShown: true)
         await rig.host.settled()
         #expect(!rig.host.isOpen, "the scanner has its own session")
@@ -248,6 +251,45 @@ struct CameraHostTests {
         #expect(rig.host.controller?.state == .recording)
         await rig.host.toggleRecording()
         #expect(rig.store.all.first?.state == .finished)
+    }
+
+    // MARK: - Under a sheet
+
+    @Test("a sheet over a recording: it goes on; what comes meanwhile waits, what lasts is in the sheet")
+    func recordingUnderASheet() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        rig.model.sheet = .transfers
+        await rig.host.settled()
+        #expect(rig.host.isOpen && rig.host.controller?.state == .recording)
+        #expect(rig.host.sheetNotice == nil)
+        rig.host.tell(CameraNotice(tone: .warning, title: "Una cosa"))
+        #expect(rig.host.message == nil, "nobody would read it")
+        rig.camera.happen(.pressure(.serious))
+        await until("hot") { rig.host.sheetNotice?.title == "Telefono caldo: invio in pausa" }
+        rig.model.sheet = nil
+        await until("its turn") { rig.host.message?.title == "Una cosa" }
+        await rig.host.toggleRecording()
+    }
+
+    @Test("a cut takes the sheet away: its card is on the camera")
+    func cutUnderASheet() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        rig.model.sheet = .settings
+        rig.camera.happen(.interrupted(.phoneCall))
+        await until("the card") { rig.host.cut != nil }
+        #expect(rig.model.sheet == nil)
+    }
+
+    @Test("minutes left: from the free space, and others with another format")
+    func minutesLeft() async throws {
+        let rig = try await opened()
+        await rig.host.change { $0.resolution = .uhd4K }
+        let large = try #require(rig.host.controller?.minutesLeft)
+        await rig.host.change { $0.resolution = .hd1080 }
+        let small = try #require(rig.host.controller?.minutesLeft)
+        #expect(large > 0 && small > large, "\(small) \(large)")
     }
 
     // MARK: - Recording
@@ -316,7 +358,7 @@ struct CameraHostTests {
         withObservationTracking {
             _ = model.isCameraRecording
         } onChange: {
-            MainActor.assumeIsolated { model.openScanner() }
+            MainActor.assumeIsolated { model.isScannerOpen = true }
         }
         await rig.host.toggleRecording()
         await until("the scanner") { rig.model.isScannerOpen }
@@ -333,12 +375,12 @@ struct CameraHostTests {
         let rig = try await opened()
         rig.outside.holdsCopies = true
         await rig.host.record()
-        rig.model.selectedTab = .videos
+        rig.model.isEveningMode = true
         await until("closed") { !rig.host.isOpen && rig.store.all.first?.state == .finished }
         // What the scanner and the background wake wait for.
         let settled = Task { await rig.host.settled() }
         await until("the camera is free") { rig.host.controller?.state == .off }
-        rig.model.selectedTab = .camera
+        rig.model.isEveningMode = false
         await until("open again") { rig.host.controller?.state == .ready }
         #expect(rig.outside.copies.isEmpty, "still being made")
         rig.outside.holdsCopies = false
@@ -470,7 +512,7 @@ struct CameraHostTests {
         await until("resumed") { !rig.model.isSendingPausedForHeat }
         rig.camera.happen(.pressure(.serious))
         await until("paused again") { rig.model.isSendingPausedForHeat }
-        rig.model.selectedTab = .videos
+        rig.model.isEveningMode = true
         await until("the camera closed") { !rig.host.isOpen && !rig.model.isSendingPausedForHeat }
     }
 
@@ -641,8 +683,9 @@ struct CameraWordsTests {
     @Test("numbers as the Italian screens write them")
     func numbers() {
         #expect([0.5, 1, 1.44, 2, 5].map(CameraWords.lens) == ["0,5x", "1x", "1,4x", "2x", "5x"])
-        #expect(CameraWords.timer(84.9) == "00:01:24")
-        #expect(CameraWords.timer(3_661) == "01:01:01")
+        #expect([1, 42, 99, 100, 200].map(CameraWords.minutes) == ["1 min", "42 min", "99 min", "1 h 40", "3 h 20"])
+        #expect(CameraWords.timer(84.9) == "01:24")
+        #expect(CameraWords.timer(3_661) == "1:01:01")
     }
 
     @Test("a point of the sensor is drawn where it was touched", arguments: [0, 90, 180, 270])
@@ -681,7 +724,10 @@ struct CameraWordsTests {
             if insets.top > 20 { #expect(video == layout.video) }
         }
         clean(portrait, screen)
-        #expect(portrait.controls.maxY <= size.height - insets.bottom - 48, "above the tab bar")
+        #expect(portrait.controls.maxY == size.height && portrait.controls.height >= CameraLayout.band)
+        #expect(portrait.isBandOverPicture == (insets.top <= 20), "only a small phone has no room under the picture")
+        #expect(portrait.overlay.maxY <= portrait.controls.minY + 0.01, "nothing of the picture lies under the buttons")
+        #expect(portrait.sheet().minY > portrait.topBar.maxY && portrait.sheet().maxY == size.height)
 
         let side = insets.top > 20 ? insets.top : 0
         let wide = CGSize(width: size.height, height: size.width)
@@ -694,6 +740,13 @@ struct CameraWordsTests {
             #expect(layout.controls.width >= CameraLayout.recordSide + 8)
             clean(layout, CGRect(origin: .zero, size: wide))
             #expect(!layout.controls.insetBy(dx: 0.01, dy: 0).intersects(layout.video))
+            #expect(!layout.isBandOverPicture)
+            #expect(!layout.page.insetBy(dx: 0.01, dy: 0).intersects(layout.controls))
+            for wide in [false, true] {
+                let sheet = layout.sheet(wide: wide)
+                #expect(sheet.contains(layout.controls.insetBy(dx: 0.01, dy: 0.01)), "it comes from the side of the thumb")
+                #expect(CGRect(origin: .zero, size: layout.size).contains(sheet))
+            }
         }
         // The island is on the left in landscapeRight: the button opposite.
         #expect(right.controls.minX > right.video.midX && left.controls.maxX < left.video.midX)

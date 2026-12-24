@@ -1,7 +1,6 @@
 import CutmanAppModel
 import CutmanCamera
 import SwiftUI
-import UIKit
 
 /// Lens, resolution and rate together (O21, O22): what one allows depends on
 /// the others.
@@ -255,8 +254,6 @@ private struct CameraPage<Content: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .safeAreaPadding(.vertical, 60)
-        .background(Palette.background)
     }
 }
 
@@ -304,17 +301,12 @@ struct CameraPermissionsPanel: View {
 
 /// O14b. iOS restarts the app, or `CameraHost` asks again on the way back.
 struct CameraRefusedPanel: View {
-    @Environment(\.openURL) private var openURL
-
     var body: some View {
         CameraPage {
             title("CutManAI non può usare la fotocamera")
             detail(
                 "Apri le Impostazioni di iOS e accendi «Fotocamera» per CutManAI. Quando torni qui la camera riparte da sola.")
-            Button("Apri Impostazioni") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }
-            .buttonStyle(.primary)
+            IOSSettingsButton(kind: .primary)
         }
     }
 }

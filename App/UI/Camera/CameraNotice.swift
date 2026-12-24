@@ -147,18 +147,25 @@ enum CameraWords {
         }
     }
 
-    /// `00:01:24`.
-    static func timer(_ seconds: Double) -> String {
-        let whole = max(0, Int(seconds))
-        return String(format: "%02d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
-    }
+    /// Of the recording in progress: the second is counted when it is over.
+    static func timer(_ seconds: Double) -> String { clock(Int(max(0, seconds))) }
 
     /// `01:23`, or `1:02:03`.
-    static func length(_ seconds: Double) -> String {
-        let whole = max(0, Int(seconds.rounded()))
-        return whole < 3600
+    static func length(_ seconds: Double) -> String { clock(Int(max(0, seconds).rounded())) }
+
+    private static func clock(_ whole: Int) -> String {
+        whole < 3600
             ? String(format: "%02d:%02d", whole / 60, whole % 60)
             : String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
+    }
+
+    /// «42 min», «3 h 20»: how long it can still record.
+    static func minutes(_ left: Int) -> String {
+        left < 100 ? "\(left) min" : String(format: "%d h %02d", left / 60, left % 60)
+    }
+
+    static func minutesSpoken(_ left: Int) -> String {
+        left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
     }
 
     static func regia(_ connection: ConnectionStatus) -> String {

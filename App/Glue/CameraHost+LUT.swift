@@ -123,7 +123,7 @@ extension CameraHost {
     /// Why nothing new can be made now; `nil` = it can.
     var newLUTBlock: String? {
         if isRecording || isStarting { return "Mentre registri non si aggiungono LUT. Ferma la ripresa e riprova." }
-        if access != .ready { return "Serve il permesso Fotocamera: apri la scheda Camera." }
+        if access != .ready { return "Serve il permesso Fotocamera: chiudi le impostazioni e dallo." }
         return nil
     }
 
@@ -216,9 +216,8 @@ extension CameraHost {
 
     func goToCamera(with card: Card) {
         panel = nil
-        sheet = nil
+        model.sheet = nil
         self.card = card
-        model.selectedTab = .camera
     }
 
     /// «Annulla», «Chiudi»: the picture is whole again, nothing was saved.

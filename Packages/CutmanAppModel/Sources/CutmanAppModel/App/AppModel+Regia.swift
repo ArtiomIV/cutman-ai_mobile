@@ -24,7 +24,7 @@ extension AppModel {
         }
     }
 
-    static let regiaIsOff = "Accendi prima «Usa la regia», nella scheda Connessione."
+    static let regiaIsOff = "Accendi prima «Usa la regia», in Connessioni."
 
     /// The switch. Off also turns «Invio automatico» off; on does not turn it
     /// on again.

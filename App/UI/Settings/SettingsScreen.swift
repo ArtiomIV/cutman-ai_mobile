@@ -2,15 +2,36 @@ import CutmanAppModel
 import CutmanProtocol
 import SwiftUI
 
-/// «Impostazioni» (N6, second phone).
+/// «Impostazioni».
 struct SettingsScreen: View {
     @Bindable var model: AppModel
     let camera: CameraHost
+    let close: () -> Void
+    @State private var showsCamera = false
 
     var body: some View {
-        Screen(tab: .settings) {
-            NavigationLink {
-                CameraSettingsScreen(host: camera)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) { content }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle(AppSheet.settings.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi", action: close) } }
+            .accessibilityIdentifier(AppSheet.settings.screenIdentifier)
+            .navigationDestination(isPresented: $showsCamera) { CameraSettingsScreen(host: camera) }
+            // Fixtures: straight to a page of the camera.
+            .onAppear { if camera.firstPage != nil { showsCamera = true } }
+        }
+        .tint(Palette.yellow)
+    }
+
+    private var content: some View {
+        Group {
+            Button {
+                showsCamera = true
             } label: {
                 Card {
                     HStack {
@@ -29,12 +50,13 @@ struct SettingsScreen: View {
                     }
                 }
             }
+            .buttonStyle(.plain)
             .accessibilityIdentifier("settings.camera")
             Card {
                 SwitchRow(
                     title: "Modalità serata",
                     detail: "Schermo acceso e scurito, app aperta. Il modo più affidabile: tieni il telefono in carica.",
-                    isOn: $model.isEveningMode)
+                    isOn: Binding(get: { model.isEveningMode }, set: { model.setEveningMode($0) }))
             }
             Card {
                 InfoLine(title: "Copie temporanee", value: ItalianFormat.bytes(model.stagingBytes))
@@ -98,59 +120,5 @@ struct SettingsScreen: View {
             : (live == 1 ? "1 video non ancora consegnato viene tolto dalla lista. " : "\(live) video non ancora consegnati vengono tolti dalla lista. ")
         return videos
             + "Il telefono dimentica la regia e le sue chiavi, e lo dice alla regia, che libera la sua etichetta; per ricollegarlo serve un QR nuovo. I video in galleria restano."
-    }
-}
-
-/// «Modalità serata» (N6, third phone): all black, the label big and dim,
-/// how the sending goes. Any tap leaves.
-struct EveningModeView: View {
-    let model: AppModel
-
-    var body: some View {
-        // Landscape or a big text: it scrolls instead of being cut.
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
-        .contentShape(Rectangle())
-        .onTapGesture { model.isEveningMode = false }
-        .accessibilityIdentifier("screen.evening")
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
-    }
-
-    private var content: some View {
-        let line = model.eveningLine
-        return VStack(spacing: 18) {
-            Spacer()
-            Text(model.label ?? "—")
-                .font(.system(size: 96, weight: .bold, design: .rounded))
-                .foregroundStyle(Palette.dim)
-                .lineLimit(1)
-                .minimumScaleFactor(0.3)
-                .padding(.horizontal, 24)
-            Text(line.text)
-                .font(.title3)
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-            if let progress = line.progress {
-                ProgressView(value: progress)
-                    .tint(Palette.dim)
-                    .frame(width: 220)
-                    .accessibilityHidden(true)
-            }
-            Text("Tieni l'app aperta e il telefono in carica.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.dim)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-            Spacer()
-            Button("Tocca per uscire") { model.isEveningMode = false }
-                .buttonStyle(CapsuleButtonStyle(foreground: Palette.dim, fill: .clear, border: Palette.border))
-                .padding(.bottom, 24)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
