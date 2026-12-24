@@ -143,8 +143,9 @@
             for _ in 0..<50 {
                 let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                 if let scene = scenes.first(where: { $0.activationState == .foregroundActive }) {
+                    if scene.effectiveGeometry.interfaceOrientation.isLandscape { return }
+                    // Again until it turns: lost while a cover is opening.
                     scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
-                    return
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }

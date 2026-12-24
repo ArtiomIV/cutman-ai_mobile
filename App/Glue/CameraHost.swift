@@ -130,6 +130,7 @@ final class CameraHost {
     /// Why «Riprendi» does not work now; `nil` = it does.
     var resumeBlock: String? {
         guard let controller, !canRecord else { return nil }
+        if controller.isUnavailable { return "La fotocamera non si è accesa: tocca «Chiudi», poi «Riprova»." }
         if controller.isSessionInterrupted { return "La fotocamera è ancora occupata: «Riprendi» si accende da solo." }
         if controller.isTooHotForRate { return CameraWords.tooHot(fps: controller.active?.fps ?? 0) }
         if controller.space == .stop { return "Libera spazio sul telefono per riprendere." }

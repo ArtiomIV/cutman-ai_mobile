@@ -60,12 +60,16 @@ struct CameraScreen: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .accessibilityHidden(host.cut != nil)
-            if let cut = host.cut {
-                CameraCutCard(host: host, cut: cut, layout: layout)
-            }
         } else {
-            CameraStartPanel(host: host)
-            if layout.isLandscape { BackButton(model: model, layout: layout) }
+            Group {
+                CameraStartPanel(host: host)
+                if layout.isLandscape { BackButton(model: model, layout: layout) }
+            }
+            .accessibilityHidden(host.cut != nil)
+        }
+        // Also over a camera that did not come back: the video is safe.
+        if let cut = host.cut {
+            CameraCutCard(host: host, cut: cut, layout: layout)
         }
     }
 }
@@ -153,7 +157,7 @@ private struct CameraOverlay: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                if let notice = host.notice {
+                if let notice = host.notice, host.cut == nil {
                     CameraNoticeView(notice: notice) { host.model.selectedTab = .connection }
                         .frame(maxWidth: 520)
                         .padding(.horizontal, 12)

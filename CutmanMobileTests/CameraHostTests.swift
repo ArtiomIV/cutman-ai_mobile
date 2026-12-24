@@ -208,6 +208,24 @@ struct CameraHostTests {
         await rig.host.toggleRecording()
     }
 
+    @Test("the camera does not come back after a cut recording: the card stays and says what to do")
+    func brokenAfterCut() async throws {
+        let rig = try await opened()
+        await rig.host.record()
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        rig.camera.happen(.sessionFailed("test"))
+        await until("failed") { rig.host.controller?.isUnavailable == true }
+        #expect(rig.host.cut?.files == 1 && !rig.host.canRecord)
+        #expect(rig.host.resumeBlock?.contains("Riprova") == true)
+        rig.host.dismissCut()
+        rig.host.reopen()
+        await until("open again") { rig.host.controller?.state == .ready }
+        #expect(rig.host.cut == nil && rig.host.canRecord)
+    }
+
     @Test("leaving the app while recording: the file is closed, and it is said on the way back")
     func background() async throws {
         let rig = try await opened()

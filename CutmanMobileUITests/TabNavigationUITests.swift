@@ -124,6 +124,14 @@ final class TabNavigationUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["Inquadra il QR sullo schermo della regia"].exists)
         keepScreenshot(of: app, named: "scanner")
+        // T16.18.E: it turns with the phone, and the way out stays.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let screen = app.windows.firstMatch
+        let turned = expectation(
+            for: NSPredicate { _, _ in screen.frame.width > screen.frame.height }, evaluatedWith: nil)
+        wait(for: [turned], timeout: 10)
+        XCTAssertTrue(app.buttons["Annulla"].isHittable, "«Annulla» missing in landscape")
+        keepScreenshot(of: app, named: "scanner-orizzontale")
 
         app.buttons["Annulla"].tap()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element(app, "screen.scanner"))
