@@ -3,8 +3,8 @@ import Foundation
 
 /// «Invio automatico» (ARCHITETTURA § 5.3). It is for the evening it was
 /// turned on in, and it always starts from zero: only what is filmed while it
-/// is on is queued by itself. Turning it off queues nothing more; what is in
-/// the queue goes on.
+/// is on, in the gallery or with the app's camera, is queued by itself.
+/// Turning it off queues nothing more; what is in the queue goes on.
 extension AppModel {
     /// When it was turned on; `nil` when off.
     public var autoSendSince: Date? { autoSend.session?.since }
@@ -13,8 +13,15 @@ extension AppModel {
     public var autoSendDetail: String {
         if !usesRegia { return "Per usarlo accendi «Usa la regia», nella scheda Connessione." }
         if autoSend.session == nil, let ended = autoSend.ended { return ended.detail }
-        return "Solo i video registrati da quando lo accendi. Si spegne da solo quando cambia la serata, o dopo 18 ore."
+        let end = "Si spegne da solo quando cambia la serata, o dopo 18 ore."
+        return seesGallery || deps.videos.access() == .notDetermined
+            ? "Solo i video registrati da quando lo accendi, dall'app e dalla galleria. \(end)"
+            : "Solo i video registrati con l'app da quando lo accendi: per la galleria serve l'accesso completo. \(end)"
     }
+
+    /// With less than full access the gallery's new videos are not seen: only
+    /// the app's recordings go by themselves.
+    private var seesGallery: Bool { deps.videos.access() == .full }
 
     /// How long the regia is waited for before the phone queues by itself.
     static let eveningWait: Duration = .seconds(4)
@@ -23,7 +30,7 @@ extension AppModel {
 
     // MARK: - The switch
 
-    /// On only with full library access.
+    /// On also without the gallery: the app's recordings go by themselves.
     public func setAutoSend(_ on: Bool) async {
         endAutoSendIfOver()
         autoSendChoice += 1
@@ -44,19 +51,17 @@ extension AppModel {
         }
         // Turned off (or on again) while iOS was asking.
         guard choice == autoSendChoice, usesRegia else { return }
-        guard access == .full else {
-            libraryNotice = access == .limited ? .needsFullAccess : .denied
-            toast.show("Invio automatico non acceso: manca l'accesso completo alla galleria.", .refused)
-            return
-        }
-        libraryNotice = nil
+        libraryNotice = access == .full ? nil : .onlyTheApp
         let now = deps.now()
         var next = autoSend
         next.session = AutoSendSession(since: now, eventID: isEveningFresh(at: now) ? evening : nil)
         next.ended = nil
         autoSend = next
         startWatching()
-        toast.show("Invio automatico acceso: partono solo i video registrati da adesso.", .done)
+        toast.show(
+            access == .full
+                ? "Invio automatico acceso: partono solo i video registrati da adesso."
+                : "Invio automatico acceso: partono solo i video registrati con l'app da adesso.", .done)
     }
 
     private func turnAutoSendOff() async {
@@ -178,9 +183,9 @@ extension AppModel {
     // MARK: - What it queues
 
     /// Whether a gallery video may be queued by itself, now.
-    func isFilmedWhileOn(_ new: NewTransfer) -> Bool {
+    func isFilmedWhileOn(_ created: Date?) -> Bool {
         endAutoSendIfOver()
-        guard let created = new.creationDate else { return false }
+        guard let created else { return false }
         if let session = autoSend.session, created >= session.since { return true }
         return autoSend.closing.contains { $0.since <= created && created <= $0.until }
     }
@@ -193,7 +198,7 @@ extension AppModel {
     @discardableResult
     public func catchUpRecordings() async -> Int {
         await queueCameraRecordings()
-        guard autoSend.session != nil || !autoSend.closing.isEmpty, deps.videos.access() == .full else { return 0 }
+        guard autoSend.session != nil || !autoSend.closing.isEmpty, seesGallery else { return 0 }
         await confirmEvening()
         // A cancelled wake did not wait for the regia: the next one looks.
         guard !Task.isCancelled else { return 0 }
@@ -215,7 +220,7 @@ extension AppModel {
 
     func startWatching() {
         watch?.cancel()
-        guard let since = autoSend.session?.since else { return }
+        guard let since = autoSend.session?.since, seesGallery else { return }
         let stream = deps.videos.newRecordings(since: since)
         watch = Task { [weak self] in
             for await new in stream {
@@ -247,14 +252,15 @@ extension AppModel {
         Set(((try? await deps.store.items()) ?? []).map(\.recordingID))
     }
 
-    /// Queues `new` unless it is in `present` or taken out by the user; a
-    /// gallery video only if it was filmed while the switch was on. Decided
+    /// Queues `new` unless it is in `present` or taken out by the user, and
+    /// only if it was filmed while the switch was on. Decided
     /// here, right before queueing: the switch or the list may have changed
     /// during the awaits before.
     /// - Returns: whether the video was queued now.
     func autoEnqueue(_ new: NewTransfer, present: Set<String>) async -> Bool {
         guard !present.contains(new.recordingID),
-            CameraRecordingID.isCamera(new.recordingID) || isFilmedWhileOn(new),
+            CameraRecordingID.isCamera(new.recordingID)
+                ? isRecordedWhileOn(startedAt: new.creationDate) : isFilmedWhileOn(new.creationDate),
             !deps.preferences.dismissedRecordings.contains(new.recordingID)
         else { return false }
         do {

@@ -100,6 +100,8 @@ struct CameraHostTests {
         #expect(rig.outside.copies == rig.store.all.map(\.id))
         #expect(rig.host.message?.title == "Video salvato")
         await rig.model.setUsesRegia(true)
+        #expect(controller.copiesToGallery, "«Invio automatico» went off with it")
+        await rig.model.setAutoSend(true)
         #expect(!controller.copiesToGallery)
         await rig.host.record()
         await rig.host.toggleRecording()
@@ -164,6 +166,86 @@ struct CameraHostTests {
         await rig.model.setUsesRegia(false)
         await until("over") { !rig.model.isSendingPausedForHeat }
         #expect(rig.host.notice == nil)
+    }
+
+    // MARK: - «Invio automatico» off
+
+    /// Over a model that sees the recordings, as the app's does.
+    private func notSending(_ outside: Outside = Outside()) async throws -> Rig {
+        let store = try RecordingStore(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)"))
+        let model = Fixture.cameraNotSending.makeModel(camera: CameraArchive(store: store))
+        let rig = try rig(outside, model: model, store: store)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        return rig
+    }
+
+    @Test("«Invio automatico» off: the gallery gets it, whatever «Copia in galleria» says; said only when it is there")
+    func notSent() async throws {
+        let rig = try await notSending()
+        rig.host.setGalleryCopy(false)
+        #expect(rig.host.controller?.copiesToGallery == true)
+        #expect(rig.host.notice == nil, "nothing over the picture")
+        #expect(CameraWords.regiaShort(rig.model, isLandscape: false) == "Non invia")
+        rig.outside.holdsCopies = true
+        await rig.host.record()
+        #expect(rig.store.all.first?.gallery == .wanted)
+        await rig.host.toggleRecording()
+        await until("closed") { rig.host.message?.title == "Video salvato" }
+        #expect(rig.host.message?.detail?.hasSuffix("va in galleria") == true)
+        rig.outside.holdsCopies = false
+        await rig.host.copied()
+        await until("said") { rig.host.message == CameraWords.onlyInGallery }
+        #expect(rig.outside.copies == rig.store.all.map(\.id))
+        #expect(rig.model.items.isEmpty)
+        let id = try #require(rig.store.all.first?.id)
+        #expect(rig.store.hasMovie(id), "the false copy is not in the gallery: the only one there is")
+    }
+
+    @Test("off, and the copy fails: never «in galleria»; it is only in the app, and said")
+    func notSentNorCopied() async throws {
+        let rig = try await notSending()
+        rig.outside.canCopy = false
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await until("said") { rig.host.message?.title == "Video salvato solo nell'app" }
+        #expect(rig.host.onlyInApp == 1)
+    }
+
+    @Test("off while recording: it goes, as it was begun; the next one does not")
+    func offMeanwhile() async throws {
+        let store = try RecordingStore(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)"))
+        let model = Fixture.cameraReady.makeModel(camera: CameraArchive(store: store))
+        let rig = try rig(model: model, store: store)
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        await rig.host.record()
+        await model.setAutoSend(false)
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        let first = try #require(store.all.first)
+        #expect(model.items.contains { $0.recordingID == first.recordingID })
+        #expect(rig.host.message != CameraWords.onlyInGallery)
+        #expect(rig.host.message?.title.hasPrefix("Video salvato, in") == true)
+        await rig.host.record()
+        await model.setAutoSend(true)
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        await until("said") { rig.host.message == CameraWords.onlyInGallery }
+        let second = try #require(store.all.first { $0.id != first.id })
+        #expect(!model.items.contains { $0.recordingID == second.recordingID })
+    }
+
+    @Test("a recording found after a crash says that it was not sent, only when the regia is in use")
+    func recoveredWords() {
+        let sent = "Registrazione recuperata dopo un'interruzione: CUT_1.MOV."
+        #expect(CameraWords.recovered("CUT_1.MOV", isLeftOut: false, usesRegia: true) == sent)
+        #expect(CameraWords.recovered("CUT_1.MOV", isLeftOut: true, usesRegia: false) == sent)
+        #expect(
+            CameraWords.recovered("CUT_1.MOV", isLeftOut: true, usesRegia: true)
+                == sent + " Non inviata: invio automatico spento.")
     }
 
     private func opened(_ outside: Outside = Outside()) async throws -> Rig {
@@ -608,9 +690,9 @@ struct CameraWordsTests {
             }
         }
         for hasPhotos in [true, false] {
-            all.append(CameraWords.copyFailed(usesRegia: false, hasPhotos: hasPhotos).spoken)
+            all.append(CameraWords.copyFailed(isSent: false, hasPhotos: hasPhotos).spoken)
         }
-        all.append(CameraWords.noPhotos(usesRegia: false).spoken)
+        all.append(CameraWords.noPhotos(isSent: false).spoken)
         for text in all {
             #expect(!text.lowercased().contains("regia") && !text.contains("coda") && !text.contains("invi"), "\(text)")
         }

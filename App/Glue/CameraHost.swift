@@ -330,7 +330,7 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            mustCopyToGallery: { [model] in !model.usesRegia })
+            mustCopyToGallery: { [model] in !model.sendsCameraVideos })
     }
 
     private func readPermissions() {
@@ -396,7 +396,7 @@ final class CameraHost {
         startPulse()
         if !hasPhotos, controller.copiesToGallery, !saidNoPhotos {
             saidNoPhotos = true
-            tell(CameraWords.noPhotos(usesRegia: model.usesRegia))
+            tell(CameraWords.noPhotos(isSent: model.sendsCameraVideos))
         }
         changed()
     }
@@ -436,6 +436,7 @@ final class CameraHost {
         isPickingLUT = false
         // Before the first wait: from here nothing takes the screen away.
         model.isCameraRecording = true
+        model.cameraStarts(at: parts.now())
         ScreenOrientation.lock(to: place.orientation)
         let level = await driver.captureRotation()
         await controller.record(rotation: level ?? rotation)
@@ -455,13 +456,9 @@ final class CameraHost {
     /// not hold the camera: a new recording may already be running.
     private func handOver(_ items: [StoredRecording]) async {
         await model.queueCameraRecordings()
-        // The regia is not in use: only the gallery gets them. Written down
-        // before the copy, also for one begun while it was: tried again at
-        // the next launch if the app dies here.
-        if !model.usesRegia {
-            for item in items where item.gallery == .off { try? parts.store?.setGallery(item.id, .wanted) }
-        }
-        let wanted = items.filter { $0.gallery != .off || !model.usesRegia }.map(\.id)
+        let left = items.filter { !model.sendsRecording(startedAt: $0.startedAt) }
+        wantCopies(of: left)
+        let wanted = items.filter { $0.gallery != .off || left.contains($0) }.map(\.id)
         guard !wanted.isEmpty else { return }
         let previous = copying
         let save = parts.saveCopy
@@ -472,8 +469,8 @@ final class CameraHost {
             guard let self else { return }
             await model.freeLeftOutRecordings()
             countWaitingForCopy()
-            guard failed > 0 else { return }
-            later = CameraWords.copyFailed(usesRegia: model.usesRegia, hasPhotos: hasPhotos)
+            guard let notice = copyNotice(leftOut: !left.isEmpty, failed: failed > 0) else { return }
+            later = notice
             isLaterAnAnswer = false
             showLater()
         }
@@ -500,6 +497,7 @@ final class CameraHost {
 
     /// At launch, and when the Photos permission comes back.
     func finishCopies() async {
+        wantCopies(of: leftOutMovies)
         await parts.finishCopies()
         await model.freeLeftOutRecordings()
         countWaitingForCopy()
@@ -507,10 +505,7 @@ final class CameraHost {
 
     private func countWaitingForCopy() {
         guard let store = parts.store else { return }
-        onlyInApp = store.all.count { item in
-            guard item.state == .finished, model.isLeftOut(recordingID: item.recordingID), store.hasMovie(item.id) else {
-                return false
-            }
+        onlyInApp = leftOutMovies.count { item in
             if case .saved = item.gallery { return false }
             return true
         }
@@ -695,7 +690,7 @@ final class CameraHost {
         guard let closed = seenClosed else { return }
         if closed.cause == nil {
             later = CameraWords.saved(
-                closed, connection: model.connection, isHot: isTooHotToSend, copy: controller.copiesToGallery && hasPhotos)
+                closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: isLastTakeCopied)
             isLaterAnAnswer = true
             showLater()
         } else {

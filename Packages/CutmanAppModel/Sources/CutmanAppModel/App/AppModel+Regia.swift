@@ -80,30 +80,4 @@ extension AppModel {
         guard !usesRegia else { return }
         toast.show(["Regia non in uso.", Self.waitText(waitingCount)].compactMap { $0 }.joined(separator: " "), .done)
     }
-
-    // MARK: - Recorded while it is off
-
-    /// What the camera recorded while the regia was not in use: never queued
-    /// by itself later. Picking its gallery copy by hand queues it.
-    func leaveOutCameraRecordings() async {
-        let present = await recordingsInTheStore()
-        let dismissed = deps.preferences.dismissedRecordings
-        let new = deps.camera.toSend().map(\.recordingID).filter { !present.contains($0) && !dismissed.contains($0) }
-        if !new.isEmpty { deps.preferences.dismissedRecordings = dismissed.union(new) }
-        await freeLeftOutRecordings()
-    }
-
-    public func isLeftOut(recordingID: String) -> Bool {
-        deps.preferences.dismissedRecordings.contains(recordingID)
-    }
-
-    /// The movies nobody will send, once the gallery really has them: the
-    /// phone does not keep two copies.
-    public func freeLeftOutRecordings() async {
-        let present = await recordingsInTheStore()
-        let dismissed = deps.preferences.dismissedRecordings
-        for new in deps.camera.toSend() where dismissed.contains(new.recordingID) && !present.contains(new.recordingID) {
-            deps.camera.removed(recordingID: new.recordingID, deletingVideo: false)
-        }
-    }
 }

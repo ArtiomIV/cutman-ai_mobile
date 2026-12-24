@@ -364,6 +364,10 @@
                 if self == .cameraRecording { await host.focus(at: SIMD2(0.5, 0.45), locked: true) }
                 if self == .cameraHeat { camera?.happen(.pressure(.serious)) }
                 if self == .cameraInterrupted { camera?.happen(.interrupted(.phoneCall)) }
+            case .cameraNotSending:
+                await host.record()
+                try? await Task.sleep(for: .milliseconds(1200))
+                await host.toggleRecording()
             case .cameraFormat:
                 host.isFormatOpen = true
                 await host.select(lens: "tele")

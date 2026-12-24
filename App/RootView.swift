@@ -72,7 +72,9 @@ struct RootView: View {
                 let recovered = await camera.store.recover()
                 await model.start(loop: true)
                 if let last = recovered.last {
-                    model.toast.show("Registrazione recuperata dopo un'interruzione: \(last.originalName)", .done)
+                    let isLeftOut = model.isLeftOut(recordingID: last.recordingID)
+                    model.toast.show(
+                        CameraWords.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia), .done)
                 }
                 await self.camera.finishCopies()
                 return
