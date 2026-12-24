@@ -1,3 +1,4 @@
+import Metal
 import Testing
 
 @testable import CutmanCamera
@@ -47,35 +48,34 @@ struct AppleLogTests {
         #expect((0.85...0.95).contains(grey(1).x), "white paper is under white: \(grey(1).x)")
     }
 
-    /// The greys up to the brightest, and the colours Rec.709 has. At its
-    /// edge, where a channel is cut to zero, the table is only near: it cannot
-    /// have a corner between two of its points.
-    private var samples: [SIMD3<Float>] {
-        let steps = stride(from: Float(0.21), through: 0.69, by: 0.04)
+    /// The one of the GPU is this one, for every colour a frame can have.
+    @Test func theShaderIsTheFormula() throws {
+        let steps = (0...24).map { Float($0) / 24 }
         let colours = steps.flatMap { r in steps.flatMap { g in steps.map { SIMD3(r, g, $0) } } }
-            .filter { AppleLog.rec709($0).min() > 0.15 }
-        #expect(colours.count > 200)
-        return colours + (13...99).map { SIMD3(repeating: Float($0) / 100) }
-    }
-
-    @Test func theTableIsTheFormula() {
-        let table = AppleLog.table()
-        for log in samples {
-            let difference = abs(table.color(for: log) - AppleLog.rec709(log)).max()
-            #expect(difference <= 3.0 / 255, "\(log): \(difference * 255)")
-        }
-    }
-
-    /// Log → Rec.709 → LUT in one table, as in two.
-    @Test(arguments: [Float(1), 0.4]) func withALUT(intensity: Float) {
-        let lut = BuiltInLUT.contrast.table
-        let table = AppleLog.table(lut: lut, intensity: intensity)
-        for log in samples {
-            let plain = AppleLog.rec709(log)
-            let wanted = plain + (lut.color(for: plain) - plain) * intensity
-            let difference = abs(table.color(for: log) - wanted).max()
-            #expect(difference <= 3.0 / 255, "\(log): \(difference * 255)")
-        }
-        #expect(AppleLog.table(lut: lut, intensity: 0) == AppleLog.table())
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            \(AppleLog.shader)
+            kernel void convert(device float3 *colours [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+                colours[i] = appleLogToRec709(colours[i]);
+            }
+            """
+        let function = try #require(try device.makeLibrary(source: source, options: nil).makeFunction(name: "convert"))
+        let length = colours.count * MemoryLayout<SIMD3<Float>>.stride
+        let buffer = try #require(device.makeBuffer(bytes: colours, length: length, options: .storageModeShared))
+        let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try #require(commands.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(try device.makeComputePipelineState(function: function))
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.dispatchThreads(
+            MTLSize(width: colours.count, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let made = buffer.contents().assumingMemoryBound(to: SIMD3<Float>.self)
+        let worst = colours.indices.map { abs(made[$0] - AppleLog.rec709(colours[$0])).max() }.max() ?? 1
+        #expect(worst < 0.5 / 255, "\(worst * 255) levels")
     }
 }

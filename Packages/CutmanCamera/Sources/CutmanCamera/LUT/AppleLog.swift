@@ -41,7 +41,8 @@ public enum AppleLog {
         return SIMD3(Float(shown(narrow.x)), Float(shown(narrow.y)), Float(shown(narrow.z)))
     }
 
-    private static let brightest = curve709(light(1))
+    /// The brightest light of the format, in the measure of `over`.
+    private static let top = (curve709(light(1)) - knee) / (1 - knee)
 
     private static func curve709(_ light: Double) -> Double {
         light < 0.018 ? 4.5 * max(0, light) : 1.099 * pow(light, 0.45) - 0.099
@@ -52,22 +53,23 @@ public enum AppleLog {
         guard value > knee else { return value }
         // Slope 1 at the knee, 1 at the brightest light of the format.
         let over = (value - knee) / (1 - knee)
-        let top = (brightest - knee) / (1 - knee)
         return min(1, knee + (1 - knee) * over * (1 + over / (top * top)) / (1 + over))
     }
 
-    /// Conversion and LUT in one table: one pass on the GPU, as without Log.
-    /// The intensity is inside it: the renderer must be given 1.
-    public static func table(lut: CubeLUT? = nil, intensity: Float = 1) -> CubeLUT {
-        let amount = intensity.clamped(to: 0...1)
-        guard let lut, amount > 0 else { return plain }
-        return CubeLUT(
-            size: size, domainMin: .zero, domainMax: .one,
-            entries: plain.entries.map { $0 + (lut.color(for: $0) - $0) * amount })
-    }
-
-    /// The most a `CubeLUT` holds: the curve is steep near black, and at the
-    /// edge of Rec.709.
-    private static let size = CubeLUT.sizes.upperBound
-    private static let plain = CubeLUT(size: size, rec709)
+    /// The same for the GPU: `float3 appleLogToRec709(float3)`, before a kernel.
+    /// Not a table: near the edge of Rec.709, in coloured lights, the 65 points
+    /// a table may have are wrong by up to 32 levels of 255.
+    static let shader = """
+        static float3 appleLogToRec709(float3 v) {
+            float3 dark = select(float3(\(r0)), sqrt(max(v, 0.0) / \(c)) + \(r0), v >= 0.0);
+            float3 wide = select(dark, exp2((v - \(delta)) / \(gamma)) - \(beta), v >= \(c * (rt - r0) * (rt - r0)));
+            float3 light = max(float3(
+                dot(wide, float3(1.6605, -0.5876, -0.0728)), dot(wide, float3(-0.1246, 1.1329, -0.0083)),
+                dot(wide, float3(-0.0182, -0.1006, 1.1187))), 0.0);
+            float3 value = select(1.099 * pow(light, 0.45) - 0.099, 4.5 * light, light < 0.018);
+            float3 over = (value - \(knee)) / \(1 - knee);
+            float3 bent = \(knee) + \(1 - knee) * over * (1.0 + over / \(top * top)) / (1.0 + over);
+            return min(select(value, bent, value > \(knee)), 1.0);
+        }
+        """
 }
