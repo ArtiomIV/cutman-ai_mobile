@@ -110,6 +110,29 @@ import Testing
         #expect(router.composer?.passes == 0)
     }
 
+    /// The frames it drew on are given back, once, when nothing is drawn.
+    @Test func plainGivesTheMemoryBack() async throws {
+        let router = try FrameRouter()
+        let composer = try #require(router.composer)
+        router.setPreview(setup { $0.split = .frozen })
+        _ = try await picture(router, frame(red))
+        #expect(composer.holdsMemory && composer.flushes == 0)
+        router.setPreview(setup { _ in })
+        for _ in 0..<3 { _ = try await picture(router, frame(red)) }
+        #expect(!composer.holdsMemory && composer.flushes == 1)
+        // Not under a pass that is still running: at the first frame after it.
+        composer.delay = 0.2
+        router.setPreview(setup { $0.zebra = true })
+        let screen = screen
+        _ = router.route(try frame(red), isRecording: false, write: { _ in }, deliver: { screen.show($0.value) })
+        router.setPreview(setup { _ in })
+        _ = router.route(try frame(red), isRecording: false, write: { _ in }, deliver: { _ in })
+        #expect(composer.holdsMemory && composer.flushes == 1)
+        try await settle(router, passes: 2)
+        _ = try await picture(router, frame(red))
+        #expect(!composer.holdsMemory && composer.flushes == 2)
+    }
+
     // MARK: - The halves
 
     /// Left on the SCREEN, whichever way the phone is held.
