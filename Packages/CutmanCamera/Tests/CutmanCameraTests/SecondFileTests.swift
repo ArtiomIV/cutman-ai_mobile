@@ -39,6 +39,19 @@ private func until(_ isTrue: () -> Bool) async throws {
 
     private func time(_ index: Int) -> CMTime { CMTime(value: CMTimeValue(index), timescale: 30) }
 
+    /// Faster than the encoder, until so many frames are lost: how many it
+    /// takes depends on how busy the computer is.
+    /// - Returns: how many were given in all.
+    private func feed(_ second: SecondFile, _ picture: CVPixelBuffer, from first: Int, untilLost lost: Int) -> Int {
+        var next = first
+        while second.dropped < lost, next < 5000 {
+            second.append(picture, at: time(next))
+            next += 1
+        }
+        #expect(second.dropped >= lost)
+        return next
+    }
+
     /// Two seconds to open, one frame lost at the wrong moment: the file goes
     /// on, and begins with the frames of when it opened.
     @Test func aFileThatOpensLateBeginsLate() async throws {
@@ -49,14 +62,12 @@ private func until(_ isTrue: () -> Bool) async throws {
         #expect(second.skipped == 60 && second.dropped == 0)
         gate.signal()
         try await until { second.isOpen }
-        // Faster than any encoder.
-        for index in 63..<83 { second.append(picture, at: time(index)) }
-        #expect(second.dropped > 0)
+        let given = feed(second, picture, from: 63, untilLost: 1)
         let outcomes = try #require(await second.finish(within: 20))
         let made = try #require(outcomes.first).result.get()
         #expect(told.stops.isEmpty)
-        #expect(made.frames + second.dropped + second.skipped == 83)
-        #expect(made.seconds < 23.5 / 30, "from the first of the three that waited")
+        #expect(made.frames + second.dropped + second.skipped == given)
+        #expect(made.seconds < (Double(given) - 59.5) / 30, "from the first of the three that waited")
     }
 
     /// They may be the camera's own, and it has few.
@@ -93,10 +104,10 @@ private func until(_ isTrue: () -> Bool) async throws {
         for index in 0..<200 { second.append(picture, at: time(index)) }
         gate.signal()
         try await until { second.isOpen }
-        for index in 200..<400 { second.append(picture, at: time(index)) }
-        #expect(second.dropped > 30 && second.stopped == nil)
+        let given = feed(second, picture, from: 200, untilLost: 31)
+        #expect(second.stopped == nil)
         let made = try #require(await second.finish(within: 20)?.first).result.get()
-        #expect(told.stops.isEmpty && made.frames + second.dropped + second.skipped == 400)
+        #expect(told.stops.isEmpty && made.frames + second.dropped + second.skipped == given)
     }
 
     /// Too slow to write may be too slow to close: only what is safe is
