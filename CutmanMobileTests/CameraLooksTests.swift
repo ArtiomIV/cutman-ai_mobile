@@ -462,6 +462,25 @@ struct CameraLooksTests {
         #expect(rig.model.toast.current?.text == "Non cambiato. Il preset non c'è più.")
     }
 
+    // MARK: - Aids
+
+    @Test("the aids: on one by one, remembered, also while recording; the levels stop with the aid")
+    func aids() async throws {
+        let rig = try await Self.opened()
+        rig.host.panel = .aids
+        rig.controller.setAids { $0.zebra = true }
+        #expect(rig.camera.preview.zebra && !rig.camera.preview.peaking)
+        await rig.host.record()
+        #expect(rig.host.panel == .aids, "it works while recording")
+        rig.controller.setAids { $0.audio = true }
+        await Self.until("levels") { rig.controller.live.audio.count == 2 }
+        await rig.host.toggleRecording()
+        rig.controller.setAids { $0.audio = false }
+        await Self.until("none") { rig.controller.live.audio.isEmpty }
+        await rig.host.change { $0.wantedFPS = 120 }
+        #expect(rig.controller.aidsOffText != nil && !rig.camera.preview.zebra && rig.controller.aids.zebra)
+    }
+
     @Test(
         "the keyboard: the whole card over it when it fits, the field at least",
         arguments: [

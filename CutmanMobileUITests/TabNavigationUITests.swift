@@ -427,6 +427,23 @@ final class TabNavigationUITests: XCTestCase {
         keepScreenshot(of: app, named: "crea-in-uso")
     }
 
+    /// O20: each aid says whether it is on; too loud is written.
+    func testAids() throws {
+        continueAfterFailure = false
+        let app = launch("cameraAidsLoud")
+        let bars = element(app, "camera.audio")
+        XCTAssertTrue(bars.waitForExistence(timeout: 60))
+        waitFor("value == 'Troppo forte'", bars, 20)
+        let audio = app.buttons["camera.aids.audio"]
+        XCTAssertEqual(audio.value as? String, "Acceso")
+        audio.tap()
+        waitFor("exists == false", bars)
+        XCTAssertEqual(audio.value as? String, "Spento")
+        XCTAssertEqual(app.buttons["camera.aids.zebra"].value as? String, "Acceso")
+        app.buttons["camera.pill.aids"].tap()
+        waitFor("exists == false", audio)
+    }
+
     private func keepScreenshot(of app: XCUIApplication, named name: String) {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = name

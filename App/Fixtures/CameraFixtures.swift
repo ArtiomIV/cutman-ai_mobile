@@ -325,6 +325,18 @@
             case .cameraImport, .cameraImportBad:
                 await host.choose(lut: BuiltInLUT.contrast.rawValue)
                 host.importLUT(Self.cubeFile(isWhole: self == .cameraImport))
+            case .cameraAids, .cameraAidsLoud:
+                await host.choose(lut: BuiltInLUT.contrast.rawValue)
+                host.controller?.setAids {
+                    $0.peaking = true
+                    $0.zebra = true
+                    $0.audio = true
+                }
+                if self == .cameraAidsLoud {
+                    camera?.levels = [AudioLevel(decibels: -0.2, isClipping: true)]
+                    host.panel = .aids
+                    host.show(CameraNotice(tone: .good, title: "Regia collegata", detail: "I video partono da soli."))
+                }
             case .cameraCreate:
                 host.createLUT()
                 guard case .creating(let draft) = host.card else { return }

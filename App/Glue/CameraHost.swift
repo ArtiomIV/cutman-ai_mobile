@@ -38,7 +38,7 @@ final class CameraHost {
 
     /// Over the picture, one at a time.
     enum Panel: Equatable {
-        case format, lut, pro, presets
+        case format, lut, pro, presets, aids
     }
 
     /// In front of the whole camera. Never while recording.

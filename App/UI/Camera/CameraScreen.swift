@@ -56,7 +56,7 @@ struct CameraScreen: View {
         if let controller = host.controller, !controller.isUnavailable {
             // One picture, live: a card that shows it takes it (over the card).
             let place = host.card == nil ? nil : slot
-            CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), isInCard: place != nil)
+            CameraPicture(host: host, controller: controller, size: layout.video.size.filling(place?.size), room: place?.size)
                 .frame(width: (place ?? layout.video).width, height: (place ?? layout.video).height)
                 .clipShape(RoundedRectangle(cornerRadius: place == nil ? 0 : 12))
                 .position(x: (place ?? layout.video).midX, y: (place ?? layout.video).midY)
@@ -105,7 +105,8 @@ private struct CameraPicture: View {
     let host: CameraHost
     let controller: CameraController
     let size: CGSize
-    let isInCard: Bool
+    /// What a card shows of it; `nil` = all, over the screen.
+    let room: CGSize?
     @State private var pinchStart = 1.0
 
     var body: some View {
@@ -122,7 +123,7 @@ private struct CameraPicture: View {
             PreviewTouches(
                 tapped: { focus($0, locked: false) }, held: { focus($0, locked: true) },
                 pinchBegan: { pinchStart = controller.zoom }, pinched: { host.zoom(to: pinchStart * $0) })
-            if let mark = host.focusMark, !isInCard { focusSquare(mark) }
+            if let mark = host.focusMark, room == nil { focusSquare(mark) }
             if let comparison = controller.comparison { split(comparison) }
         }
         .frame(width: size.width, height: size.height)
@@ -133,7 +134,7 @@ private struct CameraPicture: View {
     private func split(_ comparison: Comparison) -> some View {
         ZStack {
             Rectangle().fill(Palette.text).frame(width: 2)
-            if isInCard {
+            if let room {
                 HStack {
                     Text(comparison.left)
                     Spacer()
@@ -143,7 +144,7 @@ private struct CameraPicture: View {
                 .foregroundStyle(Palette.text)
                 .shadow(color: .black, radius: 2)
                 .padding(10)
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(width: room.width, height: room.height, alignment: .top)
             }
         }
         .allowsHitTesting(false)
@@ -201,20 +202,32 @@ private struct CameraOverlay: View {
     let controller: CameraController
     let layout: CameraLayout
 
+    private var hasBars: Bool { controller.aids.audio && host.card == nil }
+
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
+            if hasBars, layout.isLandscape {
+                AudioBars(host: host, controller: controller, isVertical: true).padding(8)
+            }
             VStack(spacing: 0) {
+                if hasBars, !layout.isLandscape {
+                    AudioBars(host: host, controller: controller, isVertical: false)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                }
                 if let notice = host.notice, host.cut == nil {
                     CameraNoticeView(notice: notice, connect: { host.model.selectedTab = .connection }) {
                         Task { await host.undoPreset() }
                     }
                         .frame(maxWidth: 520)
-                        .padding(.horizontal, 12)
+                        // Not over the bars.
+                        .padding(.horizontal, hasBars && layout.isLandscape ? 68 : 12)
                         .padding(.top, 8)
                 }
                 if let comparison = controller.comparison, host.card == nil { labels(comparison) }
                 Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity)
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
                 switch host.panel {
@@ -226,6 +239,8 @@ private struct CameraOverlay: View {
                     ProPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 case .presets:
                     PresetPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
+                case .aids:
+                    AidsPanel(host: host, controller: controller, isLandscape: layout.isLandscape)
                 default:
                     if !layout.isLandscape { HStack { lenses; Spacer(minLength: 8); padlock }.padding(.horizontal, 12) }
                 }
@@ -309,21 +324,23 @@ struct CameraPills: View {
             pill("PRO", .pro, isOn: host.isAnythingFixed, id: "camera.pill.pro")
                 .fixedSize()
             pill(host.presetTitle, .presets, isOn: controller.book.active != nil, id: "camera.pill.preset")
+            pill("Aiuti", .aids, isOn: controller.aids != CameraAids(), id: "camera.pill.aids", icon: "eye")
+                .fixedSize()
         }
     }
 
     private func pill(
-        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String
+        _ title: String, _ panel: CameraHost.Panel, isOn: Bool, id: String, icon: String? = nil
     ) -> some View {
         let isOpen = host.panel == panel
         return Button {
             host.panel = isOpen ? nil : panel
         } label: {
-            Text(title)
+            Group { if let icon { Image(systemName: icon) } else { Text(title) } }
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .foregroundStyle(isOn ? Palette.yellow : Palette.text)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, icon == nil ? 14 : 0)
                 .frame(minWidth: 44, minHeight: 44)
                 .background(Color.black.opacity(0.7), in: Capsule())
                 .overlay(Capsule().strokeBorder(isOpen ? Palette.yellow : .clear))

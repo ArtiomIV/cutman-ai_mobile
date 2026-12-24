@@ -34,7 +34,13 @@ if [ $# -eq 0 ]; then
         cameraReady:land cameraRecording:land cameraFormat:land cameraInterrupted:land cameraHeat:land \
         cameraLowSpace:land cameraNoRegia:land cameraFast:land cameraPermissions:land cameraRefused:land \
         cameraSettings:land videos:land transfers:land paired:land settings:land scanner:land eveningMode:land \
-        cameraReady:big cameraInterrupted:big cameraPermissions:big cameraSettings:big
+        cameraReady:big cameraInterrupted:big cameraPermissions:big cameraSettings:big \
+        cameraLUT cameraCompare cameraPRO cameraPROFrozen cameraPresets cameraPresetNew cameraPresetUndo \
+        cameraCreate cameraImport cameraImportBad cameraAids cameraAidsLoud settingsLUT settingsPresets settingsLUTDelete \
+        cameraLUT:land cameraCompare:land cameraPRO:land cameraPROFrozen:land cameraPresets:land cameraPresetNew:land \
+        cameraPresetUndo:land cameraCreate:land cameraImport:land cameraImportBad:land cameraAids:land \
+        cameraAidsLoud:land settingsLUT:land settingsPresets:land settingsLUTDelete:land \
+        cameraLUT:big cameraPRO:big settingsPresets:big
 fi
 for fixture in "$@"; do
     [[ "$fixture" =~ ^[A-Za-z]+(:land)?(:big)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }
