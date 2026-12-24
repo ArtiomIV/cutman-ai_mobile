@@ -52,6 +52,22 @@ public struct StoredRecording: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+extension StoredRecording {
+    /// See `TolerantDecoding.swift`: a recording written by another version is
+    /// never hidden. What cannot be read falls on the side that deletes
+    /// nothing: an unknown state is kept and not sent, an unknown copy is one
+    /// still to make, an unknown delivery did not happen.
+    public init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        id = try saved.decode(UUID.self, forKey: .id)
+        originalName = saved.tolerant(.originalName, "CUT.MOV")
+        startedAt = saved.tolerant(.startedAt, .distantPast)
+        state = saved.tolerant(.state, .broken)
+        gallery = saved.tolerant(.gallery, .failed)
+        delivered = saved.tolerant(.delivered, false)
+    }
+}
+
 public enum RecordingStoreError: Error, Sendable, Equatable {
     case notFound
 }
