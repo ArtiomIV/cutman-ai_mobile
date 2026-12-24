@@ -10,6 +10,8 @@ enum Palette {
     /// Behind words over the picture: readable on white too.
     static let glass = background.opacity(0.74)
     static let border = Color(red: 0x2A / 255, green: 0x2B / 255, blue: 0x33 / 255)
+    /// What is left of a ring or of a slider.
+    static let track = Color(red: 0x33 / 255, green: 0x34 / 255, blue: 0x3D / 255)
     static let strongBorder = Color(red: 0x4A / 255, green: 0x4B / 255, blue: 0x55 / 255)
     static let text = Color(red: 0xEC / 255, green: 0xEA / 255, blue: 0xE4 / 255)
     static let muted = Color(red: 0xA3 / 255, green: 0xA1 / 255, blue: 0x99 / 255)

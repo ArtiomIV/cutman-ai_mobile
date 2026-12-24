@@ -39,6 +39,10 @@ class CutmanUITestCase: XCTestCase {
         wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: element)], timeout: seconds)
     }
 
+    func waitFor(_ format: String, all query: XCUIElementQuery, _ seconds: Double = 10) {
+        wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: query)], timeout: seconds)
+    }
+
     func turn(_ app: XCUIApplication, _ to: UIDeviceOrientation) {
         XCUIDevice.shared.orientation = to
         let window = app.windows.firstMatch

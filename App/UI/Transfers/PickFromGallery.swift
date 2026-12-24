@@ -20,8 +20,12 @@ struct PickFromGallery: View {
                 isPreparing = false
             }
         } label: {
-            HStack(spacing: 8) {
-                if isPreparing { ProgressView().tint(Palette.text) }
+            HStack(spacing: 10) {
+                if isPreparing {
+                    ProgressView().tint(Palette.text)
+                } else {
+                    PlainIcon(.gallery).frame(width: 22, height: 22)
+                }
                 Text("Scegli dalla galleria")
             }
         }

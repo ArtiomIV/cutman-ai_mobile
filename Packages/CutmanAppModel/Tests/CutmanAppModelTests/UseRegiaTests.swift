@@ -210,13 +210,12 @@ struct UseRegiaTests {
         #expect(model.toast.current?.text == "Regia non in uso. \(said)")
         #expect(model.regiaDetail.hasSuffix(said))
         #expect(model.rows.map(\.statusText) == ["In coda", "In coda"])
-        #expect(model.summary.text == "2 in coda" && model.eveningLine.text == "2 video in coda")
+        #expect(model.eveningLine.text == "2 video in coda")
         #expect(try await h.seeds.store.items().allSatisfy { $0.state != .cancelled }, "nothing is lost")
         await model.setUsesRegia(true)
         #expect(await h.engine.calls.filter { $0 == "start" }.count == 2)
         #expect(model.connection == .connected(label: "CAM2", eventName: "Mestre 19/12"))
         #expect(model.toast.current?.text == "Regia in uso: i 2 video in coda ripartono.")
-        #expect(model.summary.text != "2 in coda")
     }
 
     @Test("empty queue: nothing to say about it")

@@ -1442,10 +1442,6 @@ public final class AppModel {
         items.map { TransferPresenter.row($0, eventNames: eventNames, isHeld: !usesRegia) }
     }
 
-    public var summary: (text: String, role: ColorRole) {
-        TransferPresenter.summary(items, isHeld: !usesRegia)
-    }
-
     public var eveningLine: (text: String, progress: Double?) {
         TransferPresenter.eveningLine(items, isHeld: !usesRegia)
     }

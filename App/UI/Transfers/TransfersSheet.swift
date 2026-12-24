@@ -1,61 +1,38 @@
 import CutmanAppModel
 import SwiftUI
 
-/// «Invii»: one row per video, with its state, and for a stopped one the
-/// reason, what to do and the buttons.
+/// «Invii» (Q1inv, Q5inv): one row per video.
 struct TransfersSheet: View {
     let model: AppModel
 
     var body: some View {
-        Group {
-            let summary = model.summary
-            StatusPill(text: summary.text, role: summary.role)
-            if !model.usesRegia {
-                note("La regia non è in uso: l'invio aspetta. Si riaccende in Connessioni.", Palette.border)
-                    .accessibilityIdentifier("transfers.off")
-            } else if model.isSendingPausedForHeat {
-                note(
-                    "Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.", Palette.orange
-                )
+        if !model.usesRegia {
+            note("La regia non è in uso: l'invio aspetta.", Palette.border)
+                .accessibilityIdentifier("transfers.off")
+        } else if model.isSendingPausedForHeat {
+            note("Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.", Palette.orange)
                 .accessibilityIdentifier("transfers.heat")
-            }
-            if !model.automaticVideos.isEmpty { automaticCard }
-            if model.items.isEmpty {
-                Text("Nessun video in lista.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.muted)
-            }
-            PickFromGallery(model: model)
-            ForEach(model.rows) { row in
-                TransferRowView(row: row, isBusy: model.busy.contains(row.id)) { action in
-                    if action == .remove {
-                        Task { await model.requestRemove(row.id) }
-                    } else {
-                        Task { await model.perform(action, on: row.id) }
-                    }
-                }
-                // On the row: iOS 26 shows the dialog as a popover from it.
-                .confirmationDialog(
-                    model.pendingRemoval?.text ?? "", isPresented: removalAsked(for: row.id), titleVisibility: .visible
-                ) {
-                    // Read now: the dialog clears `pendingRemoval` as it closes.
-                    let deletes = model.pendingRemoval?.deletesVideo ?? false
-                    Button(deletes ? "Elimina il video" : "Togli", role: .destructive) {
-                        Task { await model.confirmRemoval(row.id, deletesVideo: deletes) }
-                    }
-                    Button("Annulla", role: .cancel) {}
-                } message: {
-                    Text(
-                        model.pendingRemoval?.deletesVideo ?? false
-                            ? "Non si può tornare indietro. Per tenerlo, permetti all'app di salvare in galleria e riprova."
-                            : "In regia l'invio a metà viene annullato. Il video resta in galleria.")
-                }
-            }
         }
+        if model.items.isEmpty {
+            Text("Nessun video in lista.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+        }
+        ForEach(model.rows) { row in
+            TransferRowView(row: row, isBusy: model.busy.contains(row.id)) { action in
+                Task {
+                    if action == .remove {
+                        await model.requestRemove(row.id)
+                    } else {
+                        await model.perform(action, on: row.id)
+                    }
+                }
+            }
+            .modifier(RemovalQuestion(model: model, id: row.id))
+        }
+        if !model.automaticVideos.isEmpty { AutomaticVideosCard(model: model) }
     }
-}
 
-extension TransfersSheet {
     private func note(_ text: String, _ border: Color) -> some View {
         Card(border: border) {
             Text(text)
@@ -64,11 +41,46 @@ extension TransfersSheet {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    /// The videos «Invio automatico» queued, all taken out at once.
-    private var automaticCard: some View {
+/// The question of «Togli», on its own row: iOS 26 shows the dialog as a
+/// popover from it.
+private struct RemovalQuestion: ViewModifier {
+    let model: AppModel
+    let id: UUID
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(model.pendingRemoval?.text ?? "", isPresented: isAsked, titleVisibility: .visible) {
+            // Read now: the dialog clears `pendingRemoval` as it closes.
+            let deletes = model.pendingRemoval?.deletesVideo ?? false
+            Button(deletes ? "Elimina il video" : "Togli", role: .destructive) {
+                Task { await model.confirmRemoval(id, deletesVideo: deletes) }
+            }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text(
+                model.pendingRemoval?.deletesVideo ?? false
+                    ? "Non si può tornare indietro. Per tenerlo, permetti all'app di salvare in galleria e riprova."
+                    : "In regia l'invio a metà viene annullato. Il video resta in galleria.")
+        }
+    }
+
+    private var isAsked: Binding<Bool> {
+        Binding(
+            get: { model.pendingRemoval?.id == id },
+            set: { shown in
+                if !shown, model.pendingRemoval?.id == id { model.pendingRemoval = nil }
+            })
+    }
+}
+
+/// The videos «Invio automatico» queued, all taken out at once.
+private struct AutomaticVideosCard: View {
+    let model: AppModel
+
+    var body: some View {
         let count = model.automaticVideos.count
-        return Card {
+        Card {
             Text(count == 1 ? "1 video messo in coda in automatico." : "\(count) video messi in coda in automatico.")
                 .font(.subheadline)
                 .foregroundStyle(Palette.text)
@@ -92,14 +104,5 @@ extension TransfersSheet {
                 "Restano nella galleria del telefono. I video della camera di CutManAI e quelli scelti a mano non si toccano."
             )
         }
-    }
-
-    /// The question of «Togli» is shown on its own row only.
-    fileprivate func removalAsked(for id: UUID) -> Binding<Bool> {
-        Binding(
-            get: { model.pendingRemoval?.id == id },
-            set: { shown in
-                if !shown, model.pendingRemoval?.id == id { model.pendingRemoval = nil }
-            })
     }
 }

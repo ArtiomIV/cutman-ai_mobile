@@ -19,7 +19,11 @@ struct SheetsOverCamera: View {
                     case .transfers:
                         SheetBody(
                             title: sheet.title, identifier: sheet.screenIdentifier, layout: layout, host: host, close: close
-                        ) { TransfersSheet(model: model) }
+                        ) {
+                            TransfersSheet(model: model)
+                        } footer: {
+                            PickFromGallery(model: model)
+                        }
                     case .settings:
                         SettingsScreen(model: model, camera: host, close: close)
                     }

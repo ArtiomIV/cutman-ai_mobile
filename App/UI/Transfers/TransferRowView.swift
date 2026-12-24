@@ -1,16 +1,16 @@
 import CutmanAppModel
 import SwiftUI
 
+/// A video of «Invii» (Q1inv): its frame in the ring of its progress, how far it
+/// is, and for a stopped one the reason, what to do and the buttons.
 struct TransferRowView: View {
     let row: TransferRow
     let isBusy: Bool
     let perform: (TransferAction) -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     var body: some View {
-        Card(border: row.highlighted ? row.role.color : Palette.border) {
-            HStack(alignment: .top, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
                 summary
                 if row.quietRemove { removeButton }
             }
@@ -30,42 +30,48 @@ struct TransferRowView: View {
                     }
                 }
                 .disabled(isBusy)
-                .padding(.top, 2)
             }
         }
+        .padding(.leading, 14)
+        .padding(.trailing, row.quietRemove ? 0 : 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .background(Palette.card, in: shape)
+        .overlay(shape.strokeBorder(row.highlighted ? row.role.color : .clear, lineWidth: 1.5))
     }
 
-    /// Thumbnail, name, size, state: one element for VoiceOver.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14) }
+
+    /// One element for VoiceOver.
     private var summary: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                Thumbnail(assetID: row.assetID)
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 12) {
+            ProgressRing(row: row)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(row.name)
                     .font(.body.weight(.semibold))
+                    .fontWidth(.condensed)
                     .foregroundStyle(Palette.text)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                    .lineLimit(1)
                     .truncationMode(.middle)
-                if let size = row.sizeText {
-                    Text(size)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.muted)
-                }
-                Text(row.statusText)
-                    .font(.subheadline)
-                    .foregroundStyle(row.role.color)
+                Text(row.line)
+                    .font(.caption)
+                    .foregroundStyle(row.highlighted ? row.role.color : Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if let progress = row.progress {
-                    ProgressView(value: progress)
-                        .tint(row.progressRole.color)
-                        .accessibilityHidden(true)
-                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let percent = row.percent {
+                Text(percent)
+                    .font(.title3.weight(.semibold))
+                    .fontWidth(.condensed)
+                    .monospacedDigit()
+                    .foregroundStyle(row.role.color)
+                    .fixedSize()
+            } else if row.role == .delivered {
+                PlainIcon(.check)
+                    .foregroundStyle(row.role.color)
+                    .frame(width: 24, height: 24)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityText)
     }
@@ -75,15 +81,37 @@ struct TransferRowView: View {
         Button {
             perform(.remove)
         } label: {
-            Image(systemName: "xmark")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+            PlainIcon(.close)
+                .foregroundStyle(Palette.dim)
+                .frame(width: 16, height: 16)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(isBusy)
-        .padding(.top, -12)
-        .padding(.trailing, -12)
+        .padding(.vertical, -4)
         .accessibilityLabel("Togli \(row.name)")
+    }
+}
+
+/// How much of it the regia has, around the video's first frame.
+private struct ProgressRing: View {
+    let row: TransferRow
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        ZStack {
+            Thumbnail(assetID: row.assetID)
+                .clipShape(Circle())
+                .padding(5)
+            Circle().stroke(Palette.track, lineWidth: 3.5)
+            Circle()
+                .trim(from: 0, to: row.ring)
+                .stroke(row.role.color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(isStill ? nil : .easeOut(duration: 0.4), value: row.ring)
+        }
+        .padding(1.75)
+        .frame(width: 40, height: 40)
     }
 }

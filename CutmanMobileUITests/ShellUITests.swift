@@ -135,6 +135,24 @@ final class ShellUITests: CutmanUITestCase {
         XCTAssertEqual(record.frame.midY, place.midY, accuracy: 0.5, "the button moved back")
     }
 
+    /// «Togli» asks when the regia has a part of it, and then the row goes.
+    func testAVideoIsTakenOffTheList() throws {
+        continueAfterFailure = false
+        let app = launch("removeConfirm")
+        let rows = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Togli '"))
+        let yes = app.buttons["Togli"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 60), "no question")
+        keepScreenshot(of: app, named: "invii-domanda")
+        yes.tap()
+        waitFor("exists == false", yes)
+        let count = rows.count
+        XCTAssertGreaterThan(count, 0)
+        XCTAssertTrue(app.buttons["transfers.pick"].isHittable, "the way to the gallery stays in sight")
+        rows.firstMatch.tap()
+        if yes.waitForExistence(timeout: 2) { yes.tap() }
+        waitFor("count == \(count - 1)", all: rows)
+    }
+
     /// Hot phone: the transfers, opened over a running recording, say why
     /// nothing moves; closed, it is still recording.
     func testTransfersSayThePhoneIsHot() throws {

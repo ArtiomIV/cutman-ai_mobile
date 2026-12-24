@@ -43,7 +43,7 @@ struct SheetPlace<Content: View>: View {
 }
 
 /// Title, ✕ and what scrolls under them. Upright, as tall as what it shows.
-struct SheetBody<Content: View>: View {
+struct SheetBody<Content: View, Footer: View>: View {
     let title: String
     let identifier: String
     let layout: CameraLayout
@@ -51,6 +51,8 @@ struct SheetBody<Content: View>: View {
     var back: (() -> Void)?
     let close: () -> Void
     @ViewBuilder let content: Content
+    /// Under what scrolls, always in sight.
+    @ViewBuilder let footer: Footer
     @State private var height = 0.0
 
     var body: some View {
@@ -66,6 +68,7 @@ struct SheetBody<Content: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: layout.isLandscape ? .infinity : height)
+            footer
         }
         .padding(.top, layout.isLandscape ? 10 : 14)
         .padding(.horizontal, 18)
@@ -74,6 +77,17 @@ struct SheetBody<Content: View>: View {
         .padding(.bottom, max(layout.isLandscape ? 12 : 18, host.place.insets.bottom - 8))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+extension SheetBody where Footer == EmptyView {
+    init(
+        title: String, identifier: String, layout: CameraLayout, host: CameraHost, back: (() -> Void)? = nil,
+        close: @escaping () -> Void, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: title, identifier: identifier, layout: layout, host: host, back: back, close: close, content: content,
+            footer: { EmptyView() })
     }
 }
 

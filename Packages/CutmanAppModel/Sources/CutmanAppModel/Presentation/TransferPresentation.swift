@@ -168,9 +168,10 @@ public struct TransferRow: Sendable, Hashable, Identifiable {
     /// The state in one line: `In invio · 64 %`, `Fermo: …`, `Consegnato alla regia`.
     public let statusText: String
     public let role: ColorRole
-    /// 0...1 for a bar, `nil` for none.
+    /// 0...1 while the parts travel or are checked, `nil` otherwise.
     public let progress: Double?
-    public let progressRole: ColorRole
+    /// Under the name: size and state, without what the ring already says.
+    public let line: String
     /// What to do or what will happen, under the row.
     public let advice: String?
     public let actions: [TransferAction]
@@ -190,6 +191,16 @@ public struct TransferRow: Sendable, Hashable, Identifiable {
 
     private var needsDecision: Bool {
         highlighted || actions.contains { $0 != .remove }
+    }
+
+    /// How much of the ring is drawn.
+    public var ring: Double {
+        progress ?? (role == .delivered ? 1 : 0)
+    }
+
+    /// `64 %`, only while it travels.
+    public var percent: String? {
+        role == .sending ? progress.map(ItalianFormat.percent) : nil
     }
 
     /// The whole row for VoiceOver.
@@ -214,12 +225,14 @@ public enum TransferPresenter {
         let phase = TransferPhase(item, isHeld: isHeld)
         let size = (item.size ?? item.expectedSize).map(ItalianFormat.bytes)
         func make(
-            _ status: String, _ role: ColorRole, progress: Double? = nil, progressRole: ColorRole? = nil,
+            _ status: String, _ role: ColorRole, progress: Double? = nil, short: String? = nil,
             advice: String? = nil, actions: [TransferAction] = [], highlighted: Bool = false
         ) -> TransferRow {
             TransferRow(
                 id: item.id, assetID: item.assetID, name: item.originalName, sizeText: size, statusText: status,
-                role: role, progress: progress, progressRole: progressRole ?? role, advice: advice, actions: actions,
+                role: role, progress: progress,
+                line: [size, short ?? status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                advice: advice, actions: actions,
                 highlighted: highlighted)
         }
         switch phase {
@@ -229,14 +242,15 @@ public enum TransferPresenter {
             return make("Preparo la copia da inviare…", .sending, actions: [.remove])
         case .sending(let progress):
             return make(
-                "In invio · " + ItalianFormat.percent(progress), .sending, progress: progress, actions: [.remove])
+                "In invio · " + ItalianFormat.percent(progress), .sending, progress: progress, short: "",
+                actions: [.remove])
         case .verifying:
             return make("In verifica sulla regia…", .verifying, progress: 1)
         case .delivered(let already):
             let when = item.deliveredAt.map { " alle " + ItalianFormat.time($0) } ?? ""
             return make(
                 already ? "Già in regia: consegnato" + when : "Consegnato alla regia" + when, .delivered,
-                actions: [.remove])
+                short: (already ? "già in regia" : "consegnato") + when, actions: [.remove])
         case .cancelled:
             return make("Annullato", .neutral, actions: [.remove])
         case .waitingForItsEvening(let eventID):
@@ -248,35 +262,6 @@ public enum TransferPresenter {
             let stop = StopPresentation(reason, regiaMessage: item.stopMessage)
             return make(stop.headline, .stopped, advice: stop.advice, actions: stop.actions, highlighted: true)
         }
-    }
-
-    /// The pill on top of «Invii»: `2 in invio · 1 in coda · 3 consegnati`.
-    public static func summary(_ items: [TransferItem], isHeld: Bool = false) -> (text: String, role: ColorRole) {
-        var sending = 0
-        var queued = 0
-        var stopped = 0
-        var waiting = 0
-        var delivered = 0
-        for item in items {
-            switch TransferPhase(item, isHeld: isHeld) {
-            case .preparing, .sending, .verifying: sending += 1
-            case .toPrepare, .queued: queued += 1
-            case .stopped: stopped += 1
-            case .waitingForItsEvening: waiting += 1
-            case .delivered: delivered += 1
-            case .cancelled: break
-            }
-        }
-        var parts: [String] = []
-        if stopped > 0 { parts.append(stopped == 1 ? "1 fermo" : "\(stopped) fermi") }
-        if sending > 0 { parts.append("\(sending) in invio") }
-        if queued > 0 { parts.append("\(queued) in coda") }
-        if waiting > 0 { parts.append("\(waiting) in attesa della serata") }
-        if delivered > 0 { parts.append(delivered == 1 ? "1 consegnato" : "\(delivered) consegnati") }
-        guard !parts.isEmpty else { return ("Nessun video", .neutral) }
-        let role: ColorRole =
-            stopped > 0 ? .stopped : sending > 0 ? .sending : (queued + waiting) > 0 ? .neutral : .delivered
-        return (parts.joined(separator: " · "), role)
     }
 
     /// The line of «Modalità serata»: `2 video in invio · 64 %`, and the bar.
