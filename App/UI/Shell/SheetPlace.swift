@@ -46,6 +46,8 @@ struct SheetPlace<Content: View>: View {
 struct SheetBody<Content: View, Footer: View>: View {
     let title: String
     let identifier: String
+    /// Of the title: which page of the sheet it is.
+    var page = ""
     let layout: CameraLayout
     let host: CameraHost
     var back: (() -> Void)?
@@ -57,7 +59,7 @@ struct SheetBody<Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            SheetHeader(title: title, back: back, close: close)
+            SheetHeader(title: title, page: page, back: back, close: close)
             if let notice = host.sheetNotice {
                 CameraNoticeView(notice: notice) {}
             }
@@ -82,17 +84,18 @@ struct SheetBody<Content: View, Footer: View>: View {
 
 extension SheetBody where Footer == EmptyView {
     init(
-        title: String, identifier: String, layout: CameraLayout, host: CameraHost, back: (() -> Void)? = nil,
-        close: @escaping () -> Void, @ViewBuilder content: () -> Content
+        title: String, identifier: String, page: String = "", layout: CameraLayout, host: CameraHost,
+        back: (() -> Void)? = nil, close: @escaping () -> Void, @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: title, identifier: identifier, layout: layout, host: host, back: back, close: close, content: content,
+            title: title, identifier: identifier, page: page, layout: layout, host: host, back: back, close: close, content: content,
             footer: { EmptyView() })
     }
 }
 
 struct SheetHeader: View {
     let title: String
+    var page = ""
     var back: (() -> Void)?
     let close: () -> Void
 
@@ -109,6 +112,7 @@ struct SheetHeader: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(page)
             Spacer(minLength: 0)
             RoundButton(name: "Chiudi", side: 44, action: close) { PlainIcon(.close).frame(width: 20, height: 20) }
                 .accessibilityIdentifier("sheet.close")

@@ -25,7 +25,7 @@ struct SheetsOverCamera: View {
                             PickFromGallery(model: model)
                         }
                     case .settings:
-                        SettingsScreen(model: model, camera: host, close: close)
+                        SettingsSheet(host: host, model: model, layout: layout, close: close)
                     }
                 }
                 .id(sheet)

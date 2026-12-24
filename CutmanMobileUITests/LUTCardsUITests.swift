@@ -105,16 +105,7 @@ final class LUTCardsUITests: CutmanUITestCase {
     }
 
     private func openLUTsAndCreate(_ app: XCUIApplication) {
-        let row = app.buttons["settings.camera"]
-        if row.waitForExistence(timeout: 5) {
-            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
-            row.tap()
-        }
-        let link = app.buttons["settings.lut"]
-        if link.waitForExistence(timeout: 5) {
-            for _ in 0..<6 where !link.isHittable { app.swipeUp() }
-        }
-        if link.exists { link.tap() }
+        app.buttons["settings.lut"].tap()
         let create = app.buttons["lut.create"]
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         for _ in 0..<6 where !create.isHittable { app.swipeUp() }

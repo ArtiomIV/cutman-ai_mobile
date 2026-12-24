@@ -63,9 +63,10 @@ final class ToolsUITests: CutmanUITestCase {
         // Whole again when the finger leaves.
         waitFor("exists == false", element(app, "camera.comparison"))
         open("settings", app)
-        app.buttons["settings.camera"].tap()
+        app.buttons["settings.light"].tap()
         // The panel under the sheet has the same names.
-        let page = element(app, "screen.cameraSettings")
+        XCTAssertTrue(element(app, "settings.page.light").waitForExistence(timeout: 10))
+        let page = element(app, "screen.settings")
         XCTAssertTrue(page.waitForExistence(timeout: 10))
         let same = page.descendants(matching: .any)["camera.slider.iso"].firstMatch
         XCTAssertTrue(same.waitForExistence(timeout: 10))
@@ -171,17 +172,16 @@ final class ToolsUITests: CutmanUITestCase {
         XCTAssertEqual(app.staticTexts["camera.preset.state"].label, "«Preset 1» modificato")
         keepScreenshot(of: app, named: "preset-modificato")
         open("settings", app)
-        app.buttons["settings.camera"].tap()
         let link = app.buttons["settings.preset"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
-        XCTAssertEqual(link.value as? String, "Preset 1 *")
+        XCTAssertEqual(link.value as? String, "Preset 1 · modificato")
         link.tap()
         let back = app.buttons["preset.revert"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["preset.now"].label, "Preset 1, modificato")
+        XCTAssertTrue(app.buttons["preset.Preset 1"].label.hasPrefix("Preset 1, modificato."))
         back.tap()
-        waitFor("label == 'Preset 1'", app.staticTexts["preset.now"])
-        waitFor("isEnabled == false", back)
+        waitFor("label BEGINSWITH 'Preset 1. '", app.buttons["preset.Preset 1"])
+        waitFor("exists == false", back)
         keepScreenshot(of: app, named: "preset-tornato")
     }
 

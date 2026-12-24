@@ -10,6 +10,10 @@ enum Palette {
     /// Behind words over the picture: readable on white too.
     static let glass = background.opacity(0.74)
     static let border = Color(red: 0x2A / 255, green: 0x2B / 255, blue: 0x33 / 255)
+    /// Of the list beside a page.
+    static let list = Color(red: 0x17 / 255, green: 0x18 / 255, blue: 0x1D / 255)
+    /// Words of what cannot be undone.
+    static let danger = Color(red: 0xFF / 255, green: 0x7A / 255, blue: 0x6E / 255)
     /// What is left of a ring or of a slider.
     static let track = Color(red: 0x33 / 255, green: 0x34 / 255, blue: 0x3D / 255)
     static let strongBorder = Color(red: 0x4A / 255, green: 0x4B / 255, blue: 0x55 / 255)
@@ -147,24 +151,6 @@ struct CapsuleButtonStyle: ButtonStyle {
             .overlay(Capsule().strokeBorder(border))
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
-/// A switch row inside a card (N5 «Invio automatico», N6 «Modalità serata»).
-struct SwitchRow: View {
-    let title: String
-    let detail: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundStyle(Palette.text)
-                Text(detail).font(.footnote).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Palette.switchOn)
     }
 }
 

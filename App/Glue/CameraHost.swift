@@ -25,12 +25,6 @@ final class CameraHost {
         case noEngine
     }
 
-    /// Under «Impostazioni › Camera».
-    enum CameraPage: String, Identifiable {
-        case lut, presets
-        var id: String { rawValue }
-    }
-
     /// Over the picture, one at a time.
     enum Panel: Equatable {
         case format, lut, pro, presets, aids
@@ -103,8 +97,8 @@ final class CameraHost {
     @ObservationIgnored var holding: Task<Void, Never>?
     /// See `CameraHost+LUT.swift`.
     var card: Card?
-    /// A page of the settings to open at once (fixtures).
-    @ObservationIgnored var firstPage: CameraPage?
+    /// The page of «Impostazioni» that is open.
+    var settingsPage: SettingsPage?
     /// The name of a LUT to ask about at once (fixtures).
     @ObservationIgnored var firstDelete: String?
     /// The file picker of iOS, over the camera.

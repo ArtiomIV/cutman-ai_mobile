@@ -40,11 +40,11 @@ extension CameraWords {
     static let onlyInGallery = CameraNotice(
         tone: .warning, title: "Salvato in galleria", detail: "Non inviato: invio automatico spento.")
 
-    /// Under «Copia in galleria», when it cannot be turned off.
+    /// Under «Dove salvare», when it is not a choice.
     static func forcedCopy(usesRegia: Bool) -> String {
         usesRegia
-            ? "Sempre accesa: l'invio automatico è spento, i video vanno in galleria."
-            : "Sempre accesa: la regia non è in uso, i video vanno in galleria."
+            ? "L'invio automatico è spento: i video vanno solo in galleria."
+            : "La regia non è in uso: i video vanno solo in galleria."
     }
 
     /// Found again after a crash.

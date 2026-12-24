@@ -3,27 +3,21 @@ import XCTest
 /// The pages of «Impostazioni».
 @MainActor
 final class SettingsUITests: CutmanUITestCase {
-    private func openCameraPage(_ app: XCUIApplication) {
-        let row = app.buttons["settings.camera"]
-        XCTAssertTrue(row.waitForExistence(timeout: 60))
-        row.tap()
-    }
-
     /// Without the Photos permission: said where it can be changed, and the
     /// movies that wait for a copy go only after a yes.
     func testMoviesWithoutACopyAreFreedAfterAYes() throws {
         continueAfterFailure = false
         let app = launch("cameraNoPhotos")
-        openCameraPage(app)
-        XCTAssertTrue(element(app, "screen.cameraSettings").waitForExistence(timeout: 60))
-        app.swipeUp()
+        XCTAssertTrue(element(app, "settings.page.file").waitForExistence(timeout: 60))
         let free = app.buttons["camera.free"]
         XCTAssertTrue(free.waitForExistence(timeout: 10))
         XCTAssertTrue(free.label.contains("3 video"), free.label)
         XCTAssertTrue(app.buttons["Apri Impostazioni"].exists)
         keepScreenshot(of: app, named: "copia-senza-permesso")
-        let copy = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Copia in galleria'")).firstMatch
-        copy.switches.firstMatch.tap()
+        let place = app.buttons["file.place"]
+        XCTAssertEqual(place.value as? String, "Galleria")
+        place.tap()
+        app.buttons["Solo regia"].tap()
         let yes = app.buttons["Cancella dal telefono"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10), "turning the copy off asks about the three")
         XCTAssertTrue(app.staticTexts["Cancellare 3 video dal telefono?"].exists)
@@ -32,21 +26,92 @@ final class SettingsUITests: CutmanUITestCase {
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: free)
         wait(for: [gone], timeout: 10)
         XCTAssertTrue(app.staticTexts["3 video cancellati dal telefono."].waitForExistence(timeout: 5))
+        XCTAssertEqual(place.value as? String, "Solo regia")
         keepScreenshot(of: app, named: "copia-liberati")
     }
 
-    /// The same page from «Impostazioni».
-    func testCameraSettingsPage() throws {
+    /// A tile opens its page, the page changes the camera, and back the tile
+    /// says it.
+    func testATileItsPageAndBack() throws {
         continueAfterFailure = false
-        let app = launch("settings")
-        openCameraPage(app)
-        XCTAssertTrue(element(app, "screen.cameraSettings").waitForExistence(timeout: 10))
+        let app = launch("cameraReady")
+        waitForCamera(app)
+        open("settings", app)
+        let tile = app.buttons["settings.format"]
+        XCTAssertEqual(tile.value as? String, "4K · 30 fps")
+        keepScreenshot(of: app, named: "impostazioni")
+        tile.tap()
         let hd = app.buttons["Risoluzione 1080p"]
-        XCTAssertTrue(hd.waitForExistence(timeout: 20))
+        XCTAssertTrue(hd.waitForExistence(timeout: 10))
+        let minutes = element(app, "settings.minutes")
+        XCTAssertTrue(minutes.label.contains("con 4K 30"), minutes.label)
         hd.tap()
-        let chosen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: hd)
-        wait(for: [chosen], timeout: 10)
-        keepScreenshot(of: app, named: "impostazioni-camera")
+        waitFor("isSelected == true", hd)
+        waitFor("label CONTAINS 'con 1080p 30'", minutes)
+        keepScreenshot(of: app, named: "impostazioni-formato")
+        app.buttons["sheet.back"].tap()
+        waitFor("value == '1080p · 30 fps'", tile)
+        for page in ["stabilization", "light", "lut", "preset", "file", "phone"] {
+            app.buttons["settings.\(page)"].tap()
+            XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
+            keepScreenshot(of: app, named: "impostazioni-\(page)")
+            app.buttons["sheet.back"].tap()
+        }
+        app.buttons["sheet.close"].tap()
+        XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["camera.format"].label.contains("1080p"), app.buttons["camera.format"].label)
+    }
+
+    /// Lying down the list stays: every page with one tap, no way back needed.
+    func testTheListLyingDown() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady", landscape: true)
+        waitForCamera(app)
+        open("settings", app)
+        XCTAssertTrue(element(app, "settings.page.format").exists)
+        XCTAssertFalse(app.buttons["sheet.back"].exists)
+        for page in ["stabilization", "light", "lut", "preset", "file", "phone", "format"] {
+            let row = app.buttons["settings.\(page)"]
+            XCTAssertTrue(row.isHittable, page)
+            row.tap()
+            XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
+            XCTAssertTrue(row.isSelected, page)
+            keepScreenshot(of: app, named: "impostazioni-\(page)-land")
+        }
+        XCTAssertTrue(app.switches["settings.evening"].exists)
+    }
+
+    /// The most stabilized one is chosen from its drawing.
+    func testStabilization() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        waitForCamera(app)
+        open("settings", app)
+        XCTAssertEqual(app.buttons["settings.stabilization"].value as? String, "Standard")
+        app.buttons["settings.stabilization"].tap()
+        let off = app.buttons["stabilization.off"]
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        off.tap()
+        waitFor("isSelected == true", off)
+        app.buttons["sheet.back"].tap()
+        waitFor("value == 'Spenta'", app.buttons["settings.stabilization"])
+    }
+
+    /// While it records «Modalità serata» would close the camera, and the
+    /// format is that of the file: off, and they say why.
+    func testWhatWaitsForTheEndOfTheRecording() throws {
+        continueAfterFailure = false
+        let app = launch("cameraRecording")
+        waitFor("label == 'Ferma'", app.buttons["camera.record"], 60)
+        open("settings", app)
+        let evening = app.switches["settings.evening"]
+        XCTAssertFalse(evening.isEnabled)
+        XCTAssertTrue(evening.label.contains("Dopo la ripresa"), evening.label)
+        app.buttons["settings.format"].tap()
+        XCTAssertTrue(app.staticTexts["Bloccato mentre registri."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Risoluzione 1080p"].isEnabled)
+        app.buttons["sheet.close"].tap()
+        waitFor("label == 'Ferma'", app.buttons["camera.record"])
     }
 
     func testDeleteALUTAPresetUses() throws {
@@ -73,20 +138,12 @@ final class SettingsUITests: CutmanUITestCase {
         continueAfterFailure = false
         for landscape in [false, true] {
             let app = launch("cameraNoPhotos", landscape: landscape, ["-cutmanRegiaOff", "YES"])
-            openCameraPage(app)
-            let gallery = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Copia in galleria'")).firstMatch
-            XCTAssertTrue(gallery.waitForExistence(timeout: 60))
-            let permission = app.buttons["Apri Impostazioni"]
-            let side = landscape ? 0.32 : 0.12
-            // By the words: a swipe that begins on a slider is the slider's.
-            for _ in 0..<8 where !permission.isHittable {
-                app.coordinate(withNormalizedOffset: CGVector(dx: side, dy: 0.85))
-                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: side, dy: 0.3)))
-            }
-            XCTAssertTrue(permission.isHittable, "the way to give the permission")
-            XCTAssertEqual(gallery.value as? String, "1")
-            XCTAssertFalse(gallery.isEnabled)
-            XCTAssertTrue(gallery.label.contains("la regia non è in uso"), gallery.label)
+            let place = app.buttons["file.place"]
+            XCTAssertTrue(place.waitForExistence(timeout: 60))
+            XCTAssertTrue(app.buttons["Apri Impostazioni"].isHittable, "the way to give the permission")
+            XCTAssertEqual(place.value as? String, "Galleria")
+            XCTAssertFalse(place.isEnabled)
+            XCTAssertTrue(app.staticTexts["file.explained"].label.contains("La regia non è in uso"))
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = landscape ? "galleria-senza-regia-land" : "galleria-senza-regia"
             screenshot.lifetime = .keepAlways
@@ -98,14 +155,14 @@ final class SettingsUITests: CutmanUITestCase {
     func testUndoAChangeOfPresetInTheSettings() throws {
         continueAfterFailure = false
         let app = launch("settingsPresets")
-        let now = app.staticTexts["preset.now"]
-        XCTAssertTrue(now.waitForExistence(timeout: 60))
-        waitFor("label == 'Interno, modificato'", now, 20)
-        app.buttons["preset.Ingressi"].tap()
-        waitFor("label == 'Ingressi'", now)
+        let first = app.buttons["preset.Interno"], second = app.buttons["preset.Ingressi"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60))
+        waitFor("label BEGINSWITH 'Interno, modificato'", first, 20)
+        second.tap()
+        waitFor("isSelected == true", second)
         keepScreenshot(of: app, named: "preset-annulla")
         app.buttons["camera.undo"].tap()
-        waitFor("label == 'Interno, modificato'", now)
+        waitFor("label BEGINSWITH 'Interno, modificato'", first)
         waitFor("exists == false", app.buttons["camera.undo"])
     }
 }
