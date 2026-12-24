@@ -591,7 +591,7 @@ struct AppModelReviewTests {
         flaky.failReads = true
         let model = h.model()
         #expect(model.connection == .checking)
-        #expect(model.selectedTab == .videos)
+        #expect(model.selectedTab == .camera)
         await model.start(loop: false)
         #expect(model.connection == .checking)
         #expect(model.record == nil)

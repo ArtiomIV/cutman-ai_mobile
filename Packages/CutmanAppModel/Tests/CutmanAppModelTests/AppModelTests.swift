@@ -379,12 +379,12 @@ struct AppModelTests {
         #expect(await h.engine.calls.isEmpty)
     }
 
-    @Test("paired: opens on Video, the queue starts, /me gives the label")
+    @Test("paired: opens on Camera, the queue starts, /me gives the label")
     func paired() async throws {
         let h = try Harness()
         try h.savePairing()
         let model = h.model()
-        #expect(model.selectedTab == .videos)
+        #expect(model.selectedTab == .camera)
         #expect(model.connection == .checking)
         await model.start(loop: false)
         #expect(model.connection == .connected(label: "CAM2", eventName: "Mestre 19/12"))

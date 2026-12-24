@@ -107,6 +107,11 @@ public final class AppModel {
     /// iOS is stale, never joined.
     @ObservationIgnored private var wakeStartedAt: Date?
 
+    /// The passes of the queue running now (`runPass`).
+    @ObservationIgnored private var passes: [UUID: Task<Void, Never>] = [:]
+    /// The heat pause reaching the transports: one change after the other.
+    @ObservationIgnored private var pauseChange: Task<Void, Never>?
+
     static let failoverAfter = 3
     static let cancelFlushInterval: TimeInterval = 60
 
@@ -115,7 +120,7 @@ public final class AppModel {
 
     /// - Parameters:
     ///   - tab: the first tab; by default «Connessione» until paired (N4),
-    ///     then «Video».
+    ///     then «Camera».
     public init(
         dependencies: AppDependencies, tab: AppTab? = nil, pairingPhase: PairingPhase = .idle,
         cameraState: CameraState = .checking
@@ -131,7 +136,7 @@ public final class AppModel {
         }
         record = saved
         connection = saved == nil && !recordUnreadable ? .notPaired : .checking
-        selectedTab = tab ?? (saved == nil && !recordUnreadable ? .connection : .videos)
+        selectedTab = tab ?? (saved == nil && !recordUnreadable ? .connection : .camera)
         eventNames = dependencies.preferences.eventNames
         autoSendSince = dependencies.preferences.autoSendSince
         toast = ToastCenter()
@@ -211,6 +216,9 @@ public final class AppModel {
     public func setActive(_ active: Bool) {
         let wasActive = isActive
         isActive = active
+        // In the background the camera is closed and says nothing more about
+        // the heat: a pause left on would hold the queue for good.
+        if !active { changeHeatPause(to: false) }
         if active && !wasActive {
             pairing.networkMayHaveChanged()
             Task {
@@ -287,11 +295,13 @@ public final class AppModel {
     private func oneBackgroundWake(timeLeft: (@MainActor @Sendable () -> Duration)?) async {
         let started = ContinuousClock.now
         await start(loop: true)
+        // The parts a pause held are given back to iOS within this time.
+        await pauseChange?.value
         await catchUpRecordings()
         if let runtime {
             // The waits that may have cleared (evening opened…), then the pass.
             await runtime.engine.retryWaiting()
-            await runtime.engine.runOnce(source: deps.videos)
+            await runPass()
             // The uploads iOS left with nothing travelling: asked, resent,
             // followed to «consegnato», in the time left; at least
             // `wakeCatchUpFloor` (a long pass must not skip it), but never
@@ -360,10 +370,49 @@ public final class AppModel {
 
     // MARK: - The camera's heat (T16.18)
 
-    /// The camera asks for it while the phone is hot, and takes it back.
+    /// The camera asks for it while the phone is hot, and takes it back. A
+    /// preparation stops too (the parts it wrote stay); recording and
+    /// choosing videos go on. Refused in the background: `setActive(false)`
+    /// ends a pause, so the camera asks again when it opens again.
     public func setSendingPausedForHeat(_ paused: Bool) async {
+        changeHeatPause(to: paused && isActive)
+        await pauseChange?.value
+    }
+
+    private func changeHeatPause(to paused: Bool) {
+        guard paused != isSendingPausedForHeat else { return }
         isSendingPausedForHeat = paused
-        await deps.sendingPause.set(paused)
+        if paused { passes.values.forEach { $0.cancel() } }
+        let previous = pauseChange
+        pauseChange = Task {
+            await previous?.value
+            // The value now, not then: a late step never brings back an old one.
+            await self.deps.sendingPause.set(self.isSendingPausedForHeat)
+        }
+        // Soon, not at the loop's next turn; in the background the wake does it.
+        if !paused, isActive, started { Task { await self.runPass() } }
+    }
+
+    /// One pass of the queue, unless the phone is hot. The caller's cancel
+    /// ends it, and so does a heat pause.
+    private func runPass() async {
+        // One cut short a moment ago would refuse this one until it has ended.
+        while !isSendingPausedForHeat, let ending = passes.values.first(where: \.isCancelled) {
+            await ending.value
+        }
+        guard !isSendingPausedForHeat, !Task.isCancelled, let runtime else { return }
+        let id = UUID()
+        let videos = deps.videos
+        let pass = Task {
+            await runtime.engine.runOnce(source: videos)
+            self.passes[id] = nil
+        }
+        passes[id] = pass
+        await withTaskCancellationHandler {
+            await pass.value
+        } onCancel: {
+            pass.cancel()
+        }
     }
 
     // MARK: - The regia's hotspot (T16.22)
@@ -473,10 +522,7 @@ public final class AppModel {
         loops.forEach { $0.cancel() }
         loops = [
             repeating(timing.reload) { await $0.reloadItems() },
-            repeating(timing.run) { model in
-                guard let runtime = model.runtime else { return }
-                await runtime.engine.runOnce(source: model.deps.videos)
-            },
+            repeating(timing.run) { await $0.runPass() },
             repeating(timing.check) { model in
                 await model.checkRegia()
                 await model.measureStaging()
