@@ -202,7 +202,7 @@
                 model.cameraState = .denied
             case .scannerRefused:
                 model.openScanner()
-                model.scannerMessage = "Questo non è un QR di CutManAI"
+                model.scannerMessage = QRScan.notCutman
             case .videosNotice: model.libraryNotice = .onlyTheApp
             case .toastRefused: model.libraryNotice = .denied
             case .eveningMode: model.isEveningMode = true
@@ -217,9 +217,10 @@
                 await model.reloadItems()
                 // The message of an action, as the action leaves it.
                 if fixture == .toastRefused {
-                    model.toast.show("Serve l'accesso alla galleria: vedi la spiegazione qui sotto.", .refused)
+                    model.toast.show(
+                        String(localized: "Serve l'accesso alla galleria: vedi la spiegazione qui sotto."), .refused)
                 }
-                if fixture == .toastWorking { model.toast.show("Scollego il telefono…", .working) }
+                if fixture == .toastWorking { model.toast.show(String(localized: "Scollego il telefono…"), .working) }
                 if fixture == .confirmUnpair {
                     // After the screen is laid out: the dialog anchors to its button.
                     try? await Task.sleep(for: .milliseconds(800))
