@@ -22,12 +22,6 @@ private func decoded(_ url: URL) async throws -> Int {
     return frames
 }
 
-private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(seconds)
-    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(isTrue())
-}
-
 @Suite(.serialized, .timeLimit(.minutes(3))) struct TakeTests {
     // MARK: - Two good files
 

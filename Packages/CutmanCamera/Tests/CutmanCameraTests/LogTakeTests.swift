@@ -56,12 +56,6 @@ struct LogTakeTests {
         return camera
     }
 
-    private func until(_ isTrue: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(20)
-        while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(isTrue())
-    }
-
     /// For the top bar: its own, next to `minutesLeft` that is of the take.
     @Test func howLongTheDriveLasts() async throws {
         defer { try? FileManager.default.removeItem(at: root) }

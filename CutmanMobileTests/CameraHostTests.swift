@@ -559,14 +559,51 @@ struct CameraHostTests {
         await rig.host.settled()
         rig.host.scene(isActive: true, isBackground: false)
         await rig.host.settled()
-        rig.camera.happen(.sessionFailed("test"))
+        rig.camera.failing = NSError(domain: "AVFoundationErrorDomain", code: -11819)
+        rig.camera.happen(.sessionFailed([]))
         await until("failed") { rig.host.controller?.isUnavailable == true }
         #expect(rig.host.cut?.files == 1 && !rig.host.canRecord)
         #expect(rig.host.resumeBlock?.contains("Riprova") == true)
+        #expect(rig.host.cameraFailure?.code == "AVFoundation -11819")
         rig.host.dismissCut()
+        rig.camera.failing = nil
         rig.host.reopen()
         await until("open again") { rig.host.controller?.state == .ready }
-        #expect(rig.host.cut == nil && rig.host.canRecord)
+        #expect(rig.host.cut == nil && rig.host.canRecord && rig.host.cameraFailure == nil)
+    }
+
+    @Test("the microphone fails: the picture comes back without it, it is said, and at the next opening it is there")
+    func withoutMicrophone() async throws {
+        let rig = try await opened()
+        #expect(rig.host.hasMicrophone)
+        rig.camera.happen(.sessionFailed([], isMicrophone: true))
+        await until("without it") { rig.host.controller?.state == .ready && !rig.host.hasMicrophone }
+        #expect(rig.host.notice?.title == "Video senza audio")
+        #expect(rig.host.notice?.detail?.contains("non si è acceso") == true, "the permission is there")
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        rig.host.scene(isActive: true, isBackground: false)
+        await rig.host.settled()
+        #expect(rig.host.controller?.state == .ready && rig.host.hasMicrophone)
+    }
+
+    @Test("the app's own part of the camera cannot be made: the reason is on the page and in the file")
+    func noEngine() async throws {
+        struct NoMetal: Error {}
+        let store = try RecordingStore(
+            root: FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)"))
+        let host = CameraHost(
+            model: Fixture.cameraReady.makeModel(),
+            parts: CameraParts(
+                makeDriver: { throw NoMetal() }, store: store, saveCopy: { _ in true },
+                permissions: CameraPermissions(answer: { _ in .granted }, ask: { _ in }),
+                memory: InMemoryKeyValueStore(), freeSpace: { 200_000_000_000 }, battery: { nil }))
+        host.scene(isActive: true, isBackground: false)
+        await host.settled()
+        #expect(host.failure == .noEngine)
+        #expect(host.cameraFailure?.stage == .engine && host.cameraFailure?.code.contains("NoMetal") == true)
+        let file = store.root.appendingPathComponent("camera-failures.json")
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("NoMetal"))
     }
 
     @Test("leaving the app while recording: the file is closed, and it is said on the way back")

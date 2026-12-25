@@ -10,7 +10,6 @@
     public final class CaptureEngine: NSObject, CaptureDriving, @unchecked Sendable {
         // @unchecked: every stored property belongs to one of the two queues,
         // as written next to it.
-        public let session = AVCaptureSession()
         public let events: AsyncStream<CaptureEvent>
 
         private let send: AsyncStream<CaptureEvent>.Continuation
@@ -23,6 +22,9 @@
         private let audioOutput = AVCaptureAudioDataOutput()
 
         // control
+        private var session = AVCaptureSession()
+        /// iOS holds the camera, since before the last `start`.
+        private var interruption: InterruptionCause?
         private var videoInput: AVCaptureDeviceInput?
         private var audioInput: AVCaptureDeviceInput?
         private var active: ActiveCapture?
@@ -77,9 +79,17 @@
             }
         }
 
-        public func start() async {
-            _ = try? await onControl { engine in
+        public func start() async throws {
+            try await onControl { engine in
+                let known = engine.interruption
+                // Returns once it runs, or has failed.
                 if !engine.session.isRunning { engine.session.startRunning() }
+                if engine.session.isInterrupted {
+                    // A new one is said by its own notification.
+                    if let known { engine.send.yield(.interrupted(known)) }
+                } else if !engine.session.isRunning {
+                    throw CaptureError.notRunning
+                }
             }
         }
 
@@ -88,6 +98,35 @@
                 engine.servoTimer?.cancel()
                 engine.servoTimer = nil
                 if engine.session.isRunning { engine.session.stopRunning() }
+            }
+        }
+
+        public func reset() async {
+            _ = try? await onControl { engine in
+                engine.servoTimer?.cancel()
+                engine.servoTimer = nil
+                let old = engine.session
+                NotificationCenter.default.removeObserver(engine, name: nil, object: old)
+                if old.isRunning { old.stopRunning() }
+                // The outputs go to the next one.
+                old.beginConfiguration()
+                old.inputs.forEach(old.removeInput)
+                old.outputs.forEach(old.removeOutput)
+                old.commitConfiguration()
+                engine.session = AVCaptureSession()
+                engine.observe()
+                engine.interruption = nil
+                (engine.videoInput, engine.audioInput, engine.outputsAdded) = (nil, nil, false)
+                (engine.rotation, engine.pressure) = (nil, nil)
+                (engine.active, engine.capability) = (nil, nil)
+            }
+        }
+
+        public func audioRoute() async -> [String] {
+            await Blocking.run {
+                let route = AVAudioSession.sharedInstance().currentRoute
+                return route.inputs.map { "in \($0.portType.rawValue)" }
+                    + route.outputs.map { "out \($0.portType.rawValue)" }
             }
         }
 
@@ -131,14 +170,10 @@
                 rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
                 watchPressure(of: device)
             }
-            try configureAudio(audio)
+            let microphoneCauses = configureAudio(audio)
             try addOutputs()
 
-            do {
-                try device.lockForConfiguration()
-            } catch {
-                throw CaptureError.cannotConfigure("lock")
-            }
+            try device.lockForConfiguration()
             device.activeFormat = format
             // 1/30 exactly may fall a hair outside «...30.00003»: the range's own end then.
             let duration = Self.frameDuration(fps: fps, in: format)
@@ -178,9 +213,10 @@
             self.capability = capability
             self.fitted = fitted
             applyExposure(ExposureServo(settings: settings, format: capability, fps: fps), to: device)
-            let result = ActiveCapture(
+            var result = ActiveCapture(
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: fitted.stabilization,
                 hasAudio: audioInput != nil)
+            result.microphoneCauses = microphoneCauses
             active = result
             return result
         }
@@ -257,17 +293,25 @@
                 ?? exact
         }
 
-        private func configureAudio(_ wanted: Bool) throws {
+        /// Without the microphone the picture goes on.
+        /// - Returns: why it is not there, when it is wanted.
+        private func configureAudio(_ wanted: Bool) -> [ErrorCause] {
             if !wanted {
                 if let audioInput { session.removeInput(audioInput) }
                 audioInput = nil
-                return
+                return []
             }
-            guard audioInput == nil, let microphone = AVCaptureDevice.default(for: .audio),
-                let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input)
-            else { return }
-            session.addInput(input)
-            audioInput = input
+            guard audioInput == nil else { return [] }
+            do {
+                guard let microphone = AVCaptureDevice.default(for: .audio) else { throw CaptureError.noMicrophone }
+                let input = try AVCaptureDeviceInput(device: microphone)
+                guard session.canAddInput(input) else { throw CaptureError.cannotConfigure("audio input") }
+                session.addInput(input)
+                audioInput = input
+                return []
+            } catch {
+                return ErrorCause.chain(error)
+            }
         }
 
         private func addOutputs() throws {
@@ -521,16 +565,23 @@
             case .videoDeviceNotAvailableDueToSystemPressure: cause = .heat
             default: cause = .otherApp
             }
+            control.async { self.interruption = cause }
             send.yield(.interrupted(cause))
         }
 
         @objc private func interruptionEnded(_ note: Notification) {
+            control.async { self.interruption = nil }
             send.yield(.interruptionEnded)
         }
 
         @objc private func runtimeError(_ note: Notification) {
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
-            send.yield(.sessionFailed("\(error?.domain ?? "?") \(error?.code ?? 0)"))
+            let device = error?.userInfo[AVErrorDeviceKey] as? AVCaptureDevice
+            let media = error?.userInfo[AVErrorMediaTypeKey] as? String
+            send.yield(
+                .sessionFailed(
+                    error.map { ErrorCause.chain($0) } ?? [],
+                    isMicrophone: device?.hasMediaType(.audio) == true || media == AVMediaType.audio.rawValue))
         }
 
         private func watchPressure(of device: AVCaptureDevice) {

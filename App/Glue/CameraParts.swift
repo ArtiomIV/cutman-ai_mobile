@@ -114,6 +114,8 @@ struct CameraParts {
     var freeSpace: @Sendable () -> Int64?
     var battery: @MainActor () -> BatteryReading?
     var now: @Sendable () -> Date = { Date() }
+    /// What iOS says, not the scene: also when the two do not agree.
+    var isInFront: @MainActor @Sendable () -> Bool = { UIApplication.shared.applicationState == .active }
     /// How long a passing message stays.
     var messageSeconds = 5.0
     /// How long «Annulla» is offered.

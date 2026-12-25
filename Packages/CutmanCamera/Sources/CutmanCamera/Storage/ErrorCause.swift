@@ -21,7 +21,7 @@ public struct ErrorCause: Codable, Sendable, Equatable {
         if let causes = (error as? MovieWriterError)?.causes, !causes.isEmpty { return causes }
         let system = error as NSError
         // An error of ours has no words of its own, only its case.
-        let isOurs = error is DriveError || error is MovieWriterError
+        let isOurs = error is DriveError || error is MovieWriterError || error is CaptureError
         let words = [system.localizedDescription, system.localizedFailureReason].compactMap { $0 }
         let first = ErrorCause(
             domain: system.domain, code: system.code, text: isOurs ? "\(error)" : words.joined(separator: " "))

@@ -11,12 +11,6 @@ private func files(_ folder: URL) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
 }
 
-private func until(isolation: isolated (any Actor)? = #isolation, _ isTrue: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(8)
-    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(isTrue())
-}
-
 struct ScopedFileTests {
     private final class Counter: @unchecked Sendable {
         // @unchecked: touched only under `lock`.

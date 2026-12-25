@@ -70,7 +70,13 @@ final class CameraHost {
     private(set) var failure: Failure?
     private(set) var access: Access
     private(set) var isAsking = false
-    private(set) var hasMicrophone = false
+    private(set) var mayHear = false
+    /// Not even with the permission, when iOS did not give the microphone.
+    var hasMicrophone: Bool { mayHear && controller?.active?.hasAudio != false }
+    /// Why there is no camera at all (`noEngine`).
+    private var engineFailure: CameraFailure?
+    /// Why the camera is not on.
+    var cameraFailure: CameraFailure? { engineFailure ?? controller?.failure }
     private(set) var hasPhotos = false
     private(set) var place = ScreenPlace()
     private(set) var battery: BatteryReading?
@@ -222,6 +228,7 @@ final class CameraHost {
         // Back from Settings: the answers may be others.
         if isActive, !isAsking { readPermissionsAgain() }
         changed()
+        if isActive, let controller { Task { await controller.cameToFront() } }
     }
 
     func screen(_ place: ScreenPlace) {
@@ -297,8 +304,15 @@ final class CameraHost {
         }
         let make = parts.makeDriver
         let makeLibrary = parts.makeLibrary
-        let made = try? await Task.detached { (try await make(), makeLibrary()) }.value
-        guard let (driver, library) = made else {
+        let driver: any CaptureDriving
+        let library: LUTLibrary?
+        do {
+            (driver, library) = try await Task.detached { (try await make(), makeLibrary()) }.value
+        } catch {
+            let found = CameraFailure(
+                date: parts.now(), stage: .engine, causes: ErrorCause.chain(error), isInFront: parts.isInFront())
+            CameraFailureLog(folder: store.root).add(found)
+            engineFailure = found
             failure = .noEngine
             return
         }
@@ -307,6 +321,7 @@ final class CameraHost {
         await space.refresh()
         guard controller == nil else { return }
         failure = nil
+        engineFailure = nil
         self.driver = driver
         self.library = library
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
@@ -329,12 +344,12 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            regia: { [model] in model.regiaUse }, drives: parts.drives)
+            regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront)
     }
 
     private func readPermissions() {
         access = Self.access(parts.permissions)
-        hasMicrophone = parts.permissions.answer(.microphone) == .granted
+        mayHear = parts.permissions.answer(.microphone) == .granted
         hasPhotos = parts.permissions.answer(.photos) == .granted
     }
 
@@ -390,7 +405,7 @@ final class CameraHost {
         guard let controller, wanted else { return }
         await QRScannerController.cameraIsFree()
         isOpen = true
-        await controller.open(camera: true, microphone: hasMicrophone)
+        await controller.open(camera: true, microphone: mayHear)
         showCard()
         startPulse()
         if !hasPhotos, controller.copiesToGallery, !saidNoPhotos {

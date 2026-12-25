@@ -20,6 +20,8 @@ public struct CameraEnvironment: Sendable {
     public var regia: @MainActor @Sendable () -> RegiaUse
     /// The external drives of the phone.
     public var drives: any DriveProviding
+    /// The app is in front, for iOS: only then the camera is tried again.
+    public var isInFront: @MainActor @Sendable () -> Bool
 
     public init(
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
@@ -27,7 +29,7 @@ public struct CameraEnvironment: Sendable {
         recorded: @escaping @Sendable ([StoredRecording]) async -> Void,
         keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
         library: LUTLibrary? = nil, regia: @escaping @MainActor @Sendable () -> RegiaUse = { .byItself },
-        drives: any DriveProviding = SystemDrives()
+        drives: any DriveProviding = SystemDrives(), isInFront: @escaping @MainActor @Sendable () -> Bool = { true }
     ) {
         self.load = load
         self.save = save
@@ -39,6 +41,7 @@ public struct CameraEnvironment: Sendable {
         self.library = library
         self.regia = regia
         self.drives = drives
+        self.isInFront = isInFront
     }
 
     /// Reads the disk the first time: never from the main actor.
@@ -154,6 +157,8 @@ public final class CameraController {
     /// `record()` could not open the file or the encoder; cleared by the next
     /// one. `storage.takeNotice` says when it was the drive.
     public private(set) var startFailed = false
+    /// Why the camera is not on: the last thing iOS said while it was tried.
+    public private(set) var failure: CameraFailure?
 
     /// Why the last `change`, `use` or `select` answered false; cleared by the next one
     /// and by `fix`.
@@ -195,8 +200,15 @@ public final class CameraController {
     @ObservationIgnored private var wasRecordingCut = false
     /// The camera is another session's (`lend`).
     @ObservationIgnored private var isLent = false
-    /// The session died; `driver.start()` brings it back.
+    /// The session died: only one made again brings the camera back.
     @ObservationIgnored private var isSessionDown = false
+    /// From `open` to `close`, both as soon as they are asked.
+    @ObservationIgnored private var isScreenOpen = false
+    @ObservationIgnored let retry = CameraRetry()
+    /// A try that waits for the app to be in front (`cameToFront`).
+    @ObservationIgnored private var isPutOff = false
+    @ObservationIgnored private let failures: CameraFailureLog
+    @ObservationIgnored private(set) var noting: Task<Void, Never>?
     /// `watchValues`: asked for, and going on. The first outlives `close`.
     @ObservationIgnored var wantsValues = false
     @ObservationIgnored var watching: Task<Void, Never>?
@@ -229,6 +241,7 @@ public final class CameraController {
         self.driver = driver
         self.store = store
         self.environment = environment
+        failures = CameraFailureLog(folder: store.root)
         capabilities = driver.capabilities
         if let data = environment.load() {
             let saved = CameraMemory.read(data)
@@ -278,15 +291,19 @@ public final class CameraController {
     // MARK: - Opening
 
     /// The screen appeared, with the permissions already asked. Also after
-    /// `.unavailable`: it tries again.
+    /// `.unavailable`: it tries again. Returns after the first try: the others
+    /// go on by themselves, `off` until the camera is there or they are over.
     public func open(camera: Bool, microphone: Bool) async {
+        isScreenOpen = true
         await inOrder { await self.openNow(camera: camera, microphone: microphone) }
     }
 
     private func openNow(camera: Bool, microphone: Bool) async {
         isLent = false
         hasMicrophone = microphone
-        configured = nil
+        retry.restart()
+        isPutOff = false
+        failure = nil
         guard camera else {
             apply(.failed(.cameraDenied))
             return
@@ -295,12 +312,31 @@ public final class CameraController {
             apply(.failed(.noCamera))
             return
         }
-        guard await reconfigure() else {
-            apply(.failed(.cameraFailed))
-            return
-        }
+        if state.isUnavailable { apply(.lost) }
+        await turnOn(fromScratch: isSessionDown)
+    }
+
+    /// The app is in front again: a camera that did not start is tried again.
+    public func cameToFront() async {
+        guard isPutOff || state == .unavailable(.cameraFailed) else { return }
+        await startOver()
+    }
+
+    /// At once, and with all the tries.
+    private func startOver() async {
+        retry.restart()
+        isPutOff = false
+        apply(.lost)
+        await inOrder { if self.canTurnOn { await self.turnOn(fromScratch: true) } }
+    }
+
+    private var canTurnOn: Bool { isScreenOpen && !isLent && state == .off }
+
+    private func turnOn(fromScratch: Bool) async {
         isSessionInterrupted = false
-        await startSession()
+        guard await bringUp(fromScratch: fromScratch) else { return lose() }
+        failure = nil
+        retry.works(since: environment.now())
         checkSpace()
         apply(.opened)
         followAudio()
@@ -310,9 +346,44 @@ public final class CameraController {
         await readStabilization()
     }
 
+    /// Lens, format and session. What fails is written down.
+    private func bringUp(fromScratch: Bool) async -> Bool {
+        if fromScratch { await driver.reset() }
+        configured = nil
+        guard await reconfigure() else { return false }
+        return await startSession()
+    }
+
+    /// The camera did not start, or it died with nothing being written: again
+    /// by itself, then the page with «Riprova».
+    private func lose() {
+        guard isScreenOpen else { return }
+        apply(.lost)
+        followAudio()
+        // A lens without a rate will not have one in a second.
+        if frameRate(book.current) != nil,
+            retry.next(at: environment.now(), { [weak self] in await self?.tryAgain() })
+        { return }
+        apply(.failed(.cameraFailed))
+    }
+
+    private func tryAgain() async {
+        await inOrder {
+            guard self.canTurnOn else { return }
+            guard self.environment.isInFront() else {
+                self.isPutOff = true
+                return
+            }
+            await self.turnOn(fromScratch: true)
+        }
+    }
+
     /// The screen went away: a running recording is closed and kept. Returns
     /// when it has been handed over too.
     public func close() async {
+        isScreenOpen = false
+        retry.cancel()
+        isPutOff = false
         await inOrder {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
@@ -356,10 +427,38 @@ public final class CameraController {
         await mine.value
     }
 
-    private func startSession() async {
-        guard !isLent else { return }
+    /// - Returns: whether it runs, or will when iOS gives the camera back.
+    private func startSession() async -> Bool {
+        guard !isLent, isScreenOpen else { return false }
         isSessionDown = false
-        await driver.start()
+        do {
+            try await driver.start()
+        } catch {
+            isSessionDown = true
+            note(.notRunning, ErrorCause.chain(error))
+        }
+        // It may have died meanwhile (`take`).
+        return !isSessionDown
+    }
+
+    private func note(_ stage: CameraFailure.Stage, _ causes: [ErrorCause]) {
+        let settings = book.current
+        var found = CameraFailure(
+            date: environment.now(), stage: stage, causes: causes, isInFront: environment.isInFront())
+        found.lens = lensID
+        found.format = settings.saveFormat
+        found.size = "\(settings.resolution.width)x\(settings.resolution.height)"
+        found.fps = frameRate(settings)?.fps ?? settings.wantedFPS
+        found.wantsMicrophone = hasMicrophone
+        // What iOS said is not replaced by words of ours.
+        if stage != .microphone, found.isFromIOS || failure?.isFromIOS != true { failure = found }
+        let previous = noting
+        noting = Task { [found, driver, failures] in
+            await previous?.value
+            var whole = found
+            whole.audioRoute = await driver.audioRoute()
+            await Blocking.run { [whole] in failures.add(whole) }
+        }
     }
 
     /// The rate turned the wanted stabilization off: said on the screen.
@@ -406,7 +505,7 @@ public final class CameraController {
         lensID = id
         guard await reconfigure() else {
             lensID = before
-            _ = await reconfigure()
+            await goBack()
             refusal = .cameraFailed
             return false
         }
@@ -436,13 +535,19 @@ public final class CameraController {
         if next.current != before.current, state != .off, !state.isUnavailable {
             guard await reconfigure() else {
                 book = before
-                _ = await reconfigure()
+                await goBack()
                 refusal = .cameraFailed
                 return false
             }
         }
         remember()
         return true
+    }
+
+    /// The camera refused a change: the values of before. When it does not take
+    /// those either, it is dead.
+    private func goBack() async {
+        if await !reconfigure(), state == .ready { lose() }
     }
 
     /// Whether these settings can be put in use now; `nil` = yes. To say it
@@ -535,13 +640,20 @@ public final class CameraController {
         guard state == .opening else { return }
         if isWriting { recordingSince = environment.now() }
         apply(isWriting ? .started : .startFailed)
+        if !isWriting, isSessionDown { lose() }
     }
 
     private var canRecord: Bool { (state == .ready || state.isInterrupted) && !isSessionInterrupted }
 
     private func startFile(rotation: Int, restart: Bool) async -> Bool {
         // No effect on a session that runs.
-        if restart || isSessionDown { await startSession() }
+        if isSessionDown || restart {
+            let isBack = isSessionDown ? await bringUp(fromScratch: true) : await startSession()
+            guard isBack else {
+                startFailed = true
+                return false
+            }
+        }
         let take = await storage.take(
             book.current.saveFormat, conditions, settings: book.current, rates: rates, store: store,
             date: environment.now)
@@ -569,9 +681,12 @@ public final class CameraController {
     /// «Chiudi» on the card of an interruption.
     public func dismissInterruption() {
         guard state.isInterrupted else { return }
-        apply(.opened)
         wasRecordingCut = false
-        if isSessionDown { Task { await self.startSession() } }
+        if isSessionDown {
+            Task { await self.startOver() }
+        } else {
+            apply(.opened)
+        }
     }
 
     /// Every second or so while the screen is open.
@@ -617,12 +732,15 @@ public final class CameraController {
         // Late, when the operator has already stopped: the close says how it went.
         case .recordingFailed:
             if state.isRunning { await perform(.interrupted(.failure)) }
-        case .sessionFailed:
-            guard state != .off else { return }
+        case .sessionFailed(let causes, let isMicrophone):
+            note(state == .off && isScreenOpen ? .start : .runtime, causes)
             isSessionDown = true
-            // A cut recording stays on the screen: «Riprendi» starts the session again.
-            if state.isInterrupted, wasRecordingCut { return }
-            await perform(.failed(.cameraFailed))
+            // The next try is without it; back at the next `open`.
+            if isMicrophone { hasMicrophone = false }
+            // Who is turning it on sees it; a cut recording stays on the
+            // screen, and «Riprendi» starts the session again.
+            if state == .off || state.isUnavailable || state.isInterrupted && wasRecordingCut { return }
+            if state.isWriting { await perform(.failed(.cameraFailed)) } else { lose() }
         }
     }
 
@@ -665,7 +783,7 @@ public final class CameraController {
         // being closed: nothing was cut.
         if !wasRecordingCut {
             if state.isInterrupted, !isSessionInterrupted { apply(.opened) }
-            if isSessionDown { apply(.failed(.cameraFailed)) }
+            if isSessionDown { lose() }
         }
         checkSpace()
         remember()
@@ -817,17 +935,23 @@ public final class CameraController {
         return await work.value
     }
 
+    /// `nil` = the lens has none at this size.
+    private func frameRate(_ settings: CameraSettings) -> ResolvedFrameRate? {
+        capabilities.resolve(
+            wanted: settings.wantedFPS, lens: lensID, resolution: settings.resolution,
+            lutLimit: Self.isRendered(settings) ? lutFrameRateLimit : nil)
+    }
+
     private func reconfigureNow() async -> Bool {
         guard !isLent else { return true }
         let settings = book.current
         // First: whatever is decided below is about the state of after.
         let table: CubeLUT? = if let id = settings.lutID { await environment.loadedTable(id) } else { nil }
-        let lutLimit = Self.isRendered(settings) ? lutFrameRateLimit : nil
         let recording = state.isRunning ? active : nil
-        guard
-            let rate = capabilities.resolve(
-                wanted: settings.wantedFPS, lens: lensID, resolution: settings.resolution, lutLimit: lutLimit)
-        else { return false }
+        guard let rate = frameRate(settings) else {
+            note(.configure, ErrorCause.chain(CaptureError.noFrameRate))
+            return false
+        }
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
         do {
@@ -846,13 +970,19 @@ public final class CameraController {
                 configured = nil
                 active = try await driver.configure(
                     lens: wanted.lensID, settings: used, fps: fps, audio: hasMicrophone)
+                if let causes = active?.microphoneCauses, !causes.isEmpty {
+                    note(.microphone, causes)
+                    hasMicrophone = false
+                }
                 configured = wanted
+                configured?.microphone = hasMicrophone
                 // The camera starts again from its own zoom and from
                 // automatic: the screen must not say otherwise.
                 isFocusLocked = false
                 zoom = isSameLens && zoom != 1 ? await driver.setZoom(zoom) : 1
             }
         } catch {
+            note(.configure, ErrorCause.chain(error))
             return false
         }
         isLUTMissing = settings.lutID != nil && table == nil

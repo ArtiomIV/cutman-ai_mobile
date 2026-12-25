@@ -8,12 +8,6 @@ private func files(_ folder: URL) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
 }
 
-private func until(isolation: isolated (any Actor)? = #isolation, _ isTrue: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(20)
-    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(isTrue())
-}
-
 struct ErrorCauseTests {
     private func cocoa(_ code: Int, under error: (any Error)? = nil) -> NSError {
         NSError(domain: NSCocoaErrorDomain, code: code, userInfo: error.map { [NSUnderlyingErrorKey: $0] })

@@ -4,6 +4,11 @@ public enum CaptureError: Error, Sendable, Equatable {
     case noLens(String)
     case notSupported
     case cannotConfigure(String)
+    /// This lens has no rate at this size.
+    case noFrameRate
+    case noMicrophone
+    /// The session does not run after it was started.
+    case notRunning
     case alreadyRecording
     /// The drive did not open, and there is no other file.
     case noFile
@@ -36,6 +41,8 @@ public struct ActiveCapture: Codable, Sendable, Equatable {
     /// What was asked of iOS; `activeStabilization()` says what it turned on.
     public var stabilization: StabilizationMode
     public var hasAudio: Bool
+    /// Why there is no sound, when it was asked for.
+    public var microphoneCauses: [ErrorCause] = []
 
     public init(
         lensID: String, fps: Int, resolution: VideoResolution, stabilization: StabilizationMode, hasAudio: Bool
@@ -54,7 +61,9 @@ public enum CaptureEvent: Sendable, Equatable {
     case pressure(HeatLevel)
     /// A file of the running recording failed: the recording must stop.
     case recordingFailed(String)
-    case sessionFailed(String)
+    /// The session died. `isMicrophone` only when iOS says that it was the
+    /// device of the sound.
+    case sessionFailed([ErrorCause], isMicrophone: Bool = false)
 }
 
 public enum HeatLevel: String, Codable, Sendable {
@@ -67,8 +76,15 @@ public protocol CaptureDriving: Sendable {
     var capabilities: CameraCapabilities { get }
     var events: AsyncStream<CaptureEvent> { get }
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture
-    func start() async
+    /// Throws when the session does not run. One that iOS holds is said with
+    /// `.interrupted`, also when it did before this.
+    func start() async throws
     func stop() async
+    /// After a failure, never while recording: nothing of the session of before
+    /// is used again.
+    func reset() async
+    /// See `CameraFailure.audioRoute`.
+    func audioRoute() async -> [String]
     func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws
     func startRecording(rotation: Int, take: Take) async throws
     func stopRecording() async -> TakeRecorder.Outcome
@@ -102,6 +118,8 @@ public protocol CaptureDriving: Sendable {
 
 /// What a camera without a sensor does not have to write.
 extension CaptureDriving {
+    public func reset() async {}
+    public func audioRoute() async -> [String] { [] }
     public func apply(_ settings: CameraSettings) async -> Bool { false }
     public func readout() async -> CameraReadout? { nil }
     public func setPreview(_ setup: PreviewSetup) {}

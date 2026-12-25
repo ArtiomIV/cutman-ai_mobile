@@ -30,30 +30,9 @@ struct DriveFailure: Codable, Sendable, Equatable {
     var volume: DriveVolume?
 }
 
-/// The last ones, in a file on the phone.
-struct DriveFailureLog: Sendable {
-    static let most = 20
-    /// Takes and tests write from their own queues.
-    private static let lock = NSLock()
+typealias DriveFailureLog = FailureLog<DriveFailure>
 
-    let file: URL
-
+extension FailureLog where Entry == DriveFailure {
     /// - Parameter folder: on the phone, not on the drive.
-    init(folder: URL) { file = folder.appendingPathComponent("drive-failures.json") }
-
-    /// The oldest first.
-    var all: [DriveFailure] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([DriveFailure].self, from: Data(contentsOf: file))) ?? []
-    }
-
-    func add(_ failure: DriveFailure) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        Self.lock.withLock {
-            try? encoder.encode((all + [failure]).suffix(Self.most)).write(to: file, options: .atomic)
-        }
-    }
+    init(folder: URL) { self.init(file: folder.appendingPathComponent("drive-failures.json")) }
 }
