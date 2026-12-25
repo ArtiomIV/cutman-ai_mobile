@@ -279,6 +279,21 @@ import Testing
         #expect(abs(made.left - .one).max() < 2.0 / 255)
     }
 
+    /// A red glove, or skin in the light, has its red at the top long before
+    /// it is white: it goes back dark with the rest of the picture.
+    @Test(arguments: [SIMD3<Float>(1, 0.15, 0.12), SIMD3(1, 0.78, 0.6), SIMD3(0.98, 0.95, 0.88)])
+    func aStrongColourIsNotBurnt(rgb: SIMD3<Float>) async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .frozen })
+        let made = try halves(await picture(router, frame(rgb), light: LightChange(times: [0.4, 0.4, 0.4])))
+        func dimmed(_ v: Float) -> Float {
+            let light = 0.4 * (v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1 / 0.45))
+            return light < 0.018 ? 4.5 * light : 1.099 * pow(light, 0.45) - 0.099
+        }
+        let wanted = SIMD3(dimmed(rgb.x), dimmed(rgb.y), dimmed(rgb.z))
+        #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
+    }
+
     /// Not known yet, or too far: the still. Once it is too far it stays so,
     /// until another comparison.
     @Test func theStillWhereItCannotBe() async throws {

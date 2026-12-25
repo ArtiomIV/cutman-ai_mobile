@@ -121,9 +121,10 @@ final class PreviewComposer: @unchecked Sendable {
     static let peakingThreshold: Float = 0.14
     /// Brightness from which detail is lost, before the LUT.
     static let zebraThreshold: Float = 0.97
-    /// From here to white, light is taken for burnt: how much there was is not
-    /// known, and a lamp must not become grey.
-    static let burntThreshold: Float = 0.9
+    /// From here to white, in all three channels, light is taken for burnt: how
+    /// much there was is not known, and a lamp must not become grey. One alone at
+    /// the top is a colour, a red glove or skin under the lamps.
+    static let burntThreshold: Float = 0.95
 
     private let device: MTLDevice
     private let queue: MTLCommandQueue
@@ -361,7 +362,7 @@ final class PreviewComposer: @unchecked Sendable {
         static float3 relit(float3 v, float3 gain, bool isLog) {
             if (isLog) return wideLightToRec709(appleLogToLight(v) * gain);
             float3 light = select(pow((v + 0.099) / 1.099, 1.0 / 0.45), v / 4.5, v < 0.081);
-            float burnt = smoothstep(\(burntThreshold), 1.0, max3(v.r, v.g, v.b));
+            float burnt = smoothstep(\(burntThreshold), 1.0, min3(v.r, v.g, v.b));
             light *= mix(gain, float3(1.0), burnt);
             return saturate(select(1.099 * pow(light, 0.45) - 0.099, 4.5 * light, light < 0.018));
         }
