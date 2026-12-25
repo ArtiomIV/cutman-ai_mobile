@@ -7141,13 +7141,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Free up space: %lld video already in the control room"
+                  "value" : "Free up space: %lld video already delivered"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Free up space: %lld videos already in the control room"
+                  "value" : "Free up space: %lld videos already delivered"
                 }
               }
             }
@@ -10365,7 +10365,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save and use"
+            "value" : "Save & use"
           }
         },
         "it" : {
@@ -10501,7 +10501,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose another file"
+            "value" : "Pick another file"
           }
         },
         "it" : {
@@ -13025,6 +13025,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tempo %@"
+          }
+        }
+      }
+    },
+    "undo" : {
+      "comment" : "By name: «Annulla» that puts the preset back, not the one that closes a page.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla"
           }
         }
       }

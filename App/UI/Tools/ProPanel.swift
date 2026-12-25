@@ -166,6 +166,6 @@ struct KelvinValues: View {
     private func lamp(_ kelvin: Double, isOn: Bool) -> some View {
         Circle().fill(Color.light(kelvin: kelvin)).frame(width: 9, height: 9)
             .overlay(Circle().strokeBorder(isOn ? Palette.background.opacity(0.4) : .clear))
-        Text("\(Int(kelvin))").monospacedDigit()
+        Text(verbatim: "\(Int(kelvin))").monospacedDigit()
     }
 }

@@ -32,7 +32,9 @@ struct CameraNoticeView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("camera.notice")
-            if notice.action == .undo { button(String(localized: "Annulla"), undo).accessibilityIdentifier("camera.undo") }
+            if notice.action == .undo {
+                button(String(localized: "undo", defaultValue: "Annulla"), undo).accessibilityIdentifier("camera.undo")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, notice.action != nil ? 6 : 10)
