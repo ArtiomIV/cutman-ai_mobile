@@ -17,6 +17,7 @@
         private var isHere: Bool
         private var allowed: DriveAccess
         private var broken = false
+        private var full = false
         private var given = 0
         private var gates: [Hang: DispatchSemaphore] = [:]
         private var listeners: [AsyncStream<Void>.Continuation] = []
@@ -31,6 +32,8 @@
         var access: DriveAccess { lock.withLock { allowed } }
         /// It is in the list and takes no file.
         var isBroken: Bool { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
+        /// From now on it takes nothing more.
+        var isFull: Bool { get { lock.withLock { full } } set { lock.withLock { full = newValue } } }
         /// Without those of the speed test.
         var movies: Int {
             ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count { $0.hasSuffix(".MOV") }
@@ -56,7 +59,15 @@
                 return allowed == .granted
             }
         }
-        var drives: [ExternalDrive] { lock.withLock { isHere } ? known : [] }
+        var drives: [ExternalDrive] {
+            guard lock.withLock({ isHere }) else { return [] }
+            guard isFull else { return known }
+            return known.map { drive in
+                var drive = drive
+                drive.freeBytes = 0
+                return drive
+            }
+        }
         func changes() -> AsyncStream<Void> { AsyncStream { stream in lock.withLock { listeners.append(stream) } } }
         func newFile(on id: String, extension: String) throws -> ScopedFile {
             wait(.opening)

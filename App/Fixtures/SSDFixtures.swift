@@ -18,7 +18,7 @@
         case notAsked, refused
         /// Not enough for the ProRes chosen.
         case slow
-        case opening, recording, unplugged
+        case opening, notOpening, recording, unplugged
         /// After the stop.
         case writing, lost
         /// The same as `writing`, under «Crea LUT» and on the card of a cut take.
@@ -76,6 +76,10 @@
                 await host.model.setUsesRegia(false)
                 drive.hang(at: .opening)
                 Task { await host.record() }
+            case .notOpening:
+                await host.model.setUsesRegia(false)
+                drive.isBroken = true
+                await host.record()
             case .writing, .writingCreate:
                 await record()
                 drive.hang(at: .closing)

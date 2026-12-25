@@ -49,6 +49,12 @@ final class CameraHost {
             case .reading, .newPreset, .refused: false
             }
         }
+
+        /// The camera is seen above it, and its notices with the labels of the
+        /// picture are the card's.
+        func hasNotices(isLandscape: Bool) -> Bool {
+            if case .creating = self { !isLandscape } else { false }
+        }
     }
 
     /// Where the focus was set, on the sensor.

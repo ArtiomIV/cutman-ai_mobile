@@ -12,7 +12,7 @@ struct FilePage: View {
         RowsCard {
             row(.saveFormat, .film)
             RowLine()
-            row(.savePlace, controller.storage.drive == nil ? .gallery : .usb)
+            row(.savePlace, controller.storage.target.driveID == nil ? .gallery : .usb)
         }
         NextFiles(files: TakeFile.next(host, controller))
         if let explained {

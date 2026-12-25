@@ -279,8 +279,9 @@ struct ScopedFileTests {
         func next() async -> Take { await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store) }
         let failed = await next()
         storage.didNotBegin(failed)
-        #expect(storage.takeNotice == .driveDidNotOpen)
+        #expect(storage.isDriveShut && storage.takeNotice == .driveDidNotOpen)
         let recorded = await next()
+        #expect(!storage.isDriveShut)
         storage.began()
         failed.secondStopped(.init(cause: .failed, seconds: 0))
         try await Task.sleep(for: .milliseconds(30))

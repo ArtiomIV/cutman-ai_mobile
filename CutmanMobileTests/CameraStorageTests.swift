@@ -254,10 +254,28 @@ struct CameraStorageTests {
         rig.drive.isBroken = true
         await rig.host.record()
         #expect(rig.host.notice?.title == "L'SSD non si apre")
+        // The top bar too, instead of the time left there.
+        let controller = try rig.controller
+        func signs() -> TakeSigns { TakeSigns(controller, isRoomy: true) }
+        #expect(signs().drive == .init(text: "Non si apre", spoken: "SSD: non si apre", isTrouble: true))
+        #expect(signs().minutes == nil, "they are the drive's")
+        rig.host.save(to: .gallery)
+        #expect(signs().drive == nil)
+        rig.host.save(to: FixtureDrive.target)
+        #expect(signs().drive?.text == "Non si apre")
+        // Plugged in again.
+        rig.drive.plug(false)
+        try await until("out") { signs().drive?.text == "Scollegato" }
+        rig.drive.plug(true)
+        try await until("in") { signs().drive?.isTrouble == false }
+        await rig.host.record()
+        #expect(signs().drive?.text == "Non si apre")
         rig.drive.isBroken = false
         await rig.host.record()
-        #expect(rig.host.isRecording && rig.host.notice == nil)
+        #expect(rig.host.isRecording && signs().drive?.isTrouble == false)
+        #expect(rig.host.notice == nil)
         await rig.host.toggleRecording()
+        #expect(signs().drive?.isTrouble == false)
     }
 
     @Test("«Registra» again at once after a drive that did not open: why it did not, known later, is of no file")
@@ -393,6 +411,55 @@ struct CameraStorageTests {
         rig.drive.release(.closing)
         try await until("over") { rig.host.closingNotice == nil }
         #expect(rig.host.lastingNotice == nil)
+    }
+
+    /// What becomes of the only file of a take, on the SSD.
+    enum End: String, CaseIterable, Sendable { case whole, closing, full, unplugged }
+
+    @Test("the card of a cut take whose only file is on the SSD: what is true of that file", arguments: End.allCases)
+    func cutOnlyOnTheDrive(_ end: End) async throws {
+        let rig = try await opened(.notInUse, .log, FixtureDrive.target)
+        let camera = try #require(rig.host.driver as? FixtureCamera)
+        await rig.host.record()
+        camera.write(until: 80)
+        let storage = try rig.controller.storage
+        func text() -> String { rig.host.cut.map(rig.host.cutText) ?? "" }
+        switch end {
+        case .whole, .closing:
+            if end == .closing { rig.drive.hang(at: .closing) }
+            camera.happen(.interrupted(.phoneCall))
+        case .full, .unplugged:
+            if end == .full {
+                // The last frame is in the file.
+                try await Task.sleep(for: .milliseconds(300))
+                rig.drive.isFull = true
+            } else {
+                // Safe on the drive every ten seconds.
+                try await Task.sleep(for: .seconds(12))
+                rig.drive.plug(false)
+            }
+            try await until("stopped by itself") { storage.takeNotice != nil }
+            camera.happen(.recordingFailed("the only file stopped"))
+        }
+        try await until("the card") { rig.host.cut != nil }
+        switch end {
+        case .closing:
+            #expect(text() == "L'SSD sta ancora scrivendo. Non staccarlo.")
+            rig.drive.release(.closing)
+            try await until("closed") { storage.closingNotice == nil }
+            #expect(text().hasSuffix("è salvo sull'SSD."))
+        case .whole:
+            // A slow computer closes it late.
+            try await until("closed") { storage.closingNotice == nil }
+            #expect(text() == "Il video di 01:21 è salvo sull'SSD.")
+        case .full: #expect(text() == "SSD pieno. La ripresa si è fermata. Il file Log è salvo fino a 1:20.")
+        case .unplugged:
+            #expect(text() == "SSD scollegato. La ripresa si è fermata. Il file Log è salvo fino a 1:09.")
+            // Pulled out before anything was safe there: no file at all.
+            let nothing = ClosedRecording(seconds: 0, files: 0, cause: .failure, problem: .empty)
+            #expect(rig.host.cutText(nothing).hasPrefix("SSD scollegato."), "not «prima della prima immagine»")
+        }
+        #expect(!text().contains("regia") && !text().contains("galleria"))
     }
 
     @Test("frames lost: said after «Video salvato», and again until it was there for its whole time")

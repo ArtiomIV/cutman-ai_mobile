@@ -8,15 +8,16 @@ extension View {
     /// where the picture is.
     func warnsOfDrive(_ host: CameraHost, over layout: CameraLayout) -> some View {
         warning(
-            host, width: layout.isLandscape ? 320 : 520, alignment: layout.isLandscape ? .topLeading : .top,
+            host, isShown: host.card?.hasNotices(isLandscape: layout.isLandscape) != true,
+            width: layout.isLandscape ? 320 : 520, alignment: layout.isLandscape ? .topLeading : .top,
             insets: host.place.insets)
     }
 
     private func warning(
-        _ host: CameraHost, width: CGFloat, alignment: Alignment, insets: EdgeInsets = .init()
+        _ host: CameraHost, isShown: Bool = true, width: CGFloat, alignment: Alignment, insets: EdgeInsets = .init()
     ) -> some View {
         overlay(alignment: alignment) {
-            if let notice = host.closingNotice {
+            if isShown, let notice = host.closingNotice {
                 CameraNoticeView(notice: notice) {}
                     .frame(maxWidth: width)
                     .padding(12)

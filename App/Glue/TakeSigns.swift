@@ -23,12 +23,13 @@ struct TakeSigns: Equatable {
 
     /// - Parameters:
     ///   - stop: how the second file of the take that runs ended.
+    ///   - isDriveShut: it did not open for the last start.
     ///   - free: of the drive.
     ///   - minutes: until the take must stop, `CameraController.minutesLeft`.
     ///   - isRoomy: the phone's are shown also when there are many.
     init(
-        _ plan: TakePlan, stop: SecondFile.StopCause? = nil, driveMinutes: Int? = nil, free: Int64? = nil,
-        minutes: Int?, space: SpaceBudget.Level, isRoomy: Bool
+        _ plan: TakePlan, stop: SecondFile.StopCause? = nil, isDriveShut: Bool = false, driveMinutes: Int? = nil,
+        free: Int64? = nil, minutes: Int?, space: SpaceBudget.Level, isRoomy: Bool
     ) {
         if let second = plan.second, second.format.isLog { badge = second.format }
         isBadgeOff = stop != nil
@@ -39,7 +40,10 @@ struct TakeSigns: Equatable {
         } else if isOnDrive, let stop {
             drive = Self.trouble(stop)
         } else if isOnDrive {
-            drive = Self.left(driveMinutes, free: free)
+            drive =
+                isDriveShut
+                ? Drive(text: "Non si apre", spoken: "SSD: non si apre", isTrouble: true)
+                : Self.left(driveMinutes, free: free)
             // The phone writes nothing: the minutes are the drive's.
             if plan.main == nil, !plan.makesStandardAfter { return }
             isPhoneShorter = driveMinutes.map { (minutes ?? .max) < $0 } ?? true
@@ -90,7 +94,7 @@ extension TakeSigns {
         if isRunning, case .secondStopped(let cause, _, _, _) = storage.takeNotice { stop = cause }
         self.init(
             isRunning ? storage.takePlan ?? controller.nextPlan : controller.nextPlan, stop: stop,
-            driveMinutes: controller.driveMinutesLeft, free: storage.drive?.freeBytes, minutes: controller.minutesLeft,
-            space: controller.space, isRoomy: isRoomy)
+            isDriveShut: storage.isDriveShut, driveMinutes: controller.driveMinutesLeft,
+            free: storage.drive?.freeBytes, minutes: controller.minutesLeft, space: controller.space, isRoomy: isRoomy)
     }
 }

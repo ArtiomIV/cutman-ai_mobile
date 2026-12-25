@@ -71,6 +71,16 @@ struct TakeSignsTests {
         #expect(CameraWords.minutesSpoken(273_089 * 60) == "Restano oltre 24 ore di registrazione")
     }
 
+    @Test("it did not open: no time left there, and the phone's only when it writes too")
+    func shut() {
+        let alone = TakeSigns(
+            plan(.log, regia: .notInUse), isDriveShut: true, driveMinutes: 5000, minutes: 5000, space: .enough, isRoomy: true)
+        #expect(alone.drive?.text == "Non si apre" && alone.drive?.isTrouble == true && alone.minutes == nil)
+        #expect(alone.badge == .log && !alone.isBadgeOff)
+        let both = TakeSigns(plan(.log), isDriveShut: true, driveMinutes: 5000, minutes: 60, space: .enough, isRoomy: true)
+        #expect(both.drive?.text == "Non si apre" && both.minutes == 60)
+    }
+
     // MARK: - The pages
 
     @Test("«Allo stop»: every file and where it goes")

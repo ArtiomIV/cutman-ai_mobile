@@ -25,6 +25,10 @@ public final class TakeStorage {
     public var closingNotice: StorageNotice? { closing.isEmpty ? nil : .stillWriting }
     /// What the take that runs, or the last one, writes and where.
     public var takePlan: TakePlan? { current?.plan }
+    /// The chosen drive did not open for the last start. Until the next one,
+    /// or until it is plugged in again.
+    public var isDriveShut: Bool { shut != nil && shut == target.driveID }
+    private var shut: String?
     /// The takes whose file on the drive is late.
     private var closing: Set<UUID> = []
     /// The files closed on a drive since `takeDriveWord`.
@@ -93,7 +97,9 @@ public final class TakeStorage {
             speeds[id] = nil
             tried.remove(id)
         }
-        if !Set(now.map(\.id)).subtracting(before).isEmpty { driveAppeared?() }
+        let new = Set(now.map(\.id)).subtracting(before)
+        if let id = shut, new.contains(id) { shut = nil }
+        if !new.isEmpty { driveAppeared?() }
         if asksAgain {
             asksAgain = false
             refresh()
@@ -195,6 +201,7 @@ public final class TakeStorage {
         let id = UUID()
         current = (id, plan, hasBegun: false, isOver: false)
         secondStop = nil
+        shut = nil
         earlierNotice = nil
         takeNotice = plan.waitsForDrive ? .openingDrive : nil
         // Shown nowhere until now: it was found out here.
@@ -217,7 +224,9 @@ public final class TakeStorage {
         current?.isOver = true
         // It left no file: why may come later, and is not news of a take.
         toldStops.insert(take.id)
-        if take.plan.waitsForDrive { takeNotice = .driveDidNotOpen }
+        guard take.plan.waitsForDrive else { return }
+        takeNotice = .driveDidNotOpen
+        if case .drive(let id, _)? = take.plan.second?.place { shut = id }
     }
 
     /// The take is over. Its file on the drive may still be open: `closed`.

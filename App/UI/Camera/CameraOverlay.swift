@@ -25,7 +25,7 @@ struct CameraOverlay: View {
                         .padding(.top, 8)
                 }
                 if let comparison = controller.comparison, host.card == nil { ComparisonLabels(comparison: comparison) }
-                if let notice = host.notice, host.cut == nil {
+                if let notice = host.notice, host.cut == nil, host.card?.hasNotices(isLandscape: layout.isLandscape) != true {
                     CameraNoticeView(notice: notice) { Task { await host.undoPreset() } }
                         .frame(maxWidth: 520)
                         // Not over the bars.

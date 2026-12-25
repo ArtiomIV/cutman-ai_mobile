@@ -59,9 +59,14 @@ struct CreateLUTView: View {
                 // What is left of the camera; nothing of it answers meanwhile.
                 PictureSlot(place: $slot, state: controller.state, isWindow: true)
                     .overlay(alignment: .top) {
-                        if let comparison = controller.comparison {
-                            ComparisonLabels(comparison: comparison).padding(.top, layout.topBar.maxY)
+                        VStack(spacing: 8) {
+                            if let comparison = controller.comparison { ComparisonLabels(comparison: comparison) }
+                            if let notice = host.notice {
+                                CameraNoticeView(notice: notice) {}.frame(maxWidth: 520).padding(.horizontal, 12)
+                            }
                         }
+                        .padding(.top, layout.topBar.maxY + (TakeSignsRow.isShown(controller, layout) ? TakeSignsRow.height : 0))
+                        .allowsHitTesting(false)
                     }
                     .frame(minHeight: size.height * 0.42)
                 sheet(rowHeight: 44)

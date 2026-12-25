@@ -57,6 +57,21 @@ final class StorageUITests: CutmanUITestCase {
         }
     }
 
+    /// Upright the camera is seen above «Crea LUT»: its notice once, under
+    /// «Prima» and «Dopo».
+    func testStillWritingUnderCreateLUT() throws {
+        continueAfterFailure = false
+        let app = launch("cameraSSD", ["-cutmanSSD", "writingCreate"])
+        let notice = element(app, "camera.notice")
+        waitFor("label CONTAINS 'sta ancora scrivendo'", notice, 60)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "camera.notice").count, 1)
+        let labels = element(app, "camera.comparison")
+        XCTAssertTrue(labels.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(labels.frame.maxY, notice.frame.minY)
+        XCTAssertGreaterThanOrEqual(labels.frame.minY, element(app, "camera.drive").frame.maxY)
+        keepScreenshot(of: app, named: "ssd-crea-lut")
+    }
+
     /// iOS asks only after a tap here.
     func testThePermission() throws {
         continueAfterFailure = false

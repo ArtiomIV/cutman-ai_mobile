@@ -126,15 +126,19 @@ extension CameraHost {
 
     /// On the card of a recording something else ended.
     func cutText(_ closed: ClosedRecording) -> String {
+        // First: with nothing safe on the drive there is no file, and the
+        // reason is not that the recording was too short.
+        if isLastTakeOnlyOnDrive, closingNotice == nil, case .secondStopped? = controller?.storage.takeNotice,
+            let stop = controller?.storage.takeNotice
+        {
+            return CameraWords.storage(stop).spoken
+        }
         guard closed.files > 0, isLastTakeOnlyOnDrive, let storage = controller?.storage else {
             let text = CameraWords.cutText(
                 closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: hasPhotos)
             return closingNotice == nil ? text : text + " " + CameraWords.doNotUnplug
         }
         if let closing = storage.closingNotice { return CameraWords.storage(closing).spoken }
-        if case .secondStopped? = storage.takeNotice, let stop = storage.takeNotice {
-            return CameraWords.storage(stop).spoken
-        }
         return "Il video di \(CameraWords.length(closed.seconds)) è salvo sull'SSD."
     }
 

@@ -45,7 +45,7 @@ public enum SaveTarget: Codable, Sendable, Equatable {
         }
     }
 
-    var driveID: String? {
+    public var driveID: String? {
         if case .drive(let id, _) = self { id } else { nil }
     }
 }
