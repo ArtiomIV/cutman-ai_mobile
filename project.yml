@@ -6,7 +6,9 @@ options:
   bundleIdPrefix: com.artiomivanov
   deploymentTarget:
     iOS: "17.0"
-  developmentLanguage: it
+  # The texts are written in Italian (App/Localizable.xcstrings), but this is
+  # the language of a phone that is neither in Italian nor in English.
+  developmentLanguage: en
   createIntermediateGroups: true
   xcodeVersion: "26.3"
 
@@ -75,17 +77,17 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # In Italian in App/InfoPlist.xcstrings.
         NSLocalNetworkUsageDescription: >-
-          CutManAI usa la rete locale per inviare i tuoi video al computer di regia.
+          CutManAI uses the local network to send your videos to the control room computer.
         NSCameraUsageDescription: >-
-          CutManAI usa la fotocamera per registrare i video e per inquadrare il codice QR
-          della regia.
+          CutManAI uses the camera to record videos and to scan the control room's QR code.
         NSMicrophoneUsageDescription: >-
-          CutManAI usa il microfono per registrare l'audio dei video: la regia trova i momenti
-          forti anche dal boato del pubblico.
+          CutManAI uses the microphone to record the sound of the videos: the control room also
+          finds the best moments from the roar of the crowd.
         NSPhotoLibraryUsageDescription: >-
-          CutManAI accede alla galleria per scegliere i video da inviare alla regia e per salvarci
-          una copia di quelli che registri qui.
+          CutManAI uses Photos to choose the videos to send to the control room and to save a copy
+          of those you record here.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # T16.13: background refresh (Info.plist keys, no capability: the
