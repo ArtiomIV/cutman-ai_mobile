@@ -127,8 +127,7 @@ struct UseRegiaTests {
         let model = model(h, log: log)
         await model.start(loop: true, timing: fast)
         defer { model.stop() }
-        try await settle()
-        #expect(log.all.contains("me"))
+        try await eventually("the session asks the regia who it is") { log.all.contains("me") }
         await model.setUsesRegia(false)
         #expect(model.connection == .off && !model.usesRegia)
         #expect(h.regia.closed)

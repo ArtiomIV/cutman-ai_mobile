@@ -63,14 +63,9 @@ public actor TransferStore: ModelActor {
             } else {
                 ModelConfiguration(isStoredInMemoryOnly: true)
             }
-        return try makeContainer(of: TransferRecord.self, configuration)
-    }
-
-    /// Also for the test that writes the store of an earlier version.
-    static func makeContainer(of record: any PersistentModel.Type, _ configuration: ModelConfiguration) throws
-        -> ModelContainer
-    {
-        try containerCreation.withLock { try ModelContainer(for: record, configurations: configuration) }
+        return try containerCreation.withLock {
+            try ModelContainer(for: TransferRecord.self, configurations: configuration)
+        }
     }
 
     private static let containerCreation = NSLock()
