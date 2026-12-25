@@ -81,6 +81,25 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     }
 
     var calls: [String] { lock.withLock { log } }
+    /// How many of the next `configure` and `start` fail, and with what.
+    var failing: (configures: Int, starts: Int) {
+        get { lock.withLock { toFail } }
+        set { lock.withLock { toFail = newValue } }
+    }
+    static let error = NSError(domain: "AVFoundationErrorDomain", code: -11819)
+    private var toFail = (configures: 0, starts: 0)
+    /// iOS says it while the next `start` is going on, which ends well.
+    var saysOnStart: CaptureEvent? {
+        get { lock.withLock { said } }
+        set { lock.withLock { said = newValue } }
+    }
+    private var said: CaptureEvent?
+    /// The input of the microphone cannot be made.
+    var isDeaf: Bool { get { lock.withLock { deaf } } set { lock.withLock { deaf = newValue } } }
+    private var deaf = false
+    /// Whether each `configure` asked for the microphone.
+    var microphones: [Bool] { lock.withLock { heard } }
+    private var heard: [Bool] = []
     var hasLUT: Bool { lock.withLock { lutOn } }
     private var used: CameraSettings?
     /// What `configure` was given last.
@@ -125,15 +144,38 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
 
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
         await configuring?.wait()
-        lock.withLock {
+        let fails = lock.withLock {
             log.append("\(id) \(fps)")
             used = settings
+            heard.append(audio)
+            defer { toFail.configures = max(0, toFail.configures - 1) }
+            return toFail.configures > 0
         }
-        return ActiveCapture(
+        if fails { throw Self.error }
+        var active = ActiveCapture(
             lensID: id, fps: fps, resolution: settings.resolution,
-            stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio)
+            stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio && !isDeaf)
+        if audio, isDeaf { active.microphoneCauses = ErrorCause.chain(CaptureError.noMicrophone) }
+        return active
     }
-    func start() async { lock.withLock { log.append("start") } }
+    func start() async throws {
+        let (fails, event) = lock.withLock {
+            log.append("start")
+            defer { (toFail.starts, said) = (max(0, toFail.starts - 1), nil) }
+            return (toFail.starts > 0, said)
+        }
+        if let event {
+            emit(event)
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        if fails { throw CaptureError.notRunning }
+    }
+    /// The session runs and gives nothing.
+    var isBlind: Bool { get { lock.withLock { blind } } set { lock.withLock { blind = newValue } } }
+    private var blind = false
+    func hasFrames() async -> Bool { !isBlind }
+    func reset() async { lock.withLock { log.append("reset") } }
+    func audioRoute() async -> [String] { ["in MicrophoneBuiltIn"] }
     func stop() async { lock.withLock { log.append("stop") } }
     func setLUT(_ table: CubeLUT?, intensity: Float, inVideo: Bool) throws { lock.withLock { lutOn = table != nil } }
     func startRecording(rotation: Int, take: Take) async throws {

@@ -71,6 +71,7 @@ struct TakeSigns: Equatable {
             case .full: String(localized: "Pieno")
             case .notAllowed: String(localized: "Senza permesso")
             case .busy: String(localized: "Non risponde")
+            case .notWritable: String(localized: "Non scrivibile")
             }
         return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
     }

@@ -12,12 +12,6 @@ private final class Told: @unchecked Sendable {
     func add(_ stop: SecondFile.Stop) { lock.withLock { list.append(stop) } }
 }
 
-private func until(_ isTrue: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(20)
-    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(isTrue())
-}
-
 /// One second file by itself, on a place that opens when the test says so.
 @Suite(.serialized, .timeLimit(.minutes(1))) struct SecondFileTests {
     private let url = FileManager.default.temporaryDirectory.appendingPathComponent("second-\(UUID().uuidString).mov")

@@ -20,6 +20,8 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
     private var held = 0
     /// Where the files really go; a folder of ours by default.
     private var folders: [String: URL] = [:]
+    private var broken: (any Error)?
+    private var systems: [String: DriveVolume] = [:]
     let isSupported: Bool
 
     init(isSupported: Bool = true) { self.isSupported = isSupported }
@@ -79,6 +81,26 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
         get { lock.withLock { permission } }
         set { lock.withLock { permission = newValue } }
     }
+    /// What iOS answers instead of a path.
+    var refusal: (any Error)? {
+        get { lock.withLock { broken } }
+        set { lock.withLock { broken = newValue } }
+    }
+
+    /// What iOS says of its file system.
+    func describe(_ id: String = "T7", as volume: DriveVolume) { lock.withLock { systems[id] = volume } }
+    func volume(at file: URL) -> DriveVolume? {
+        let all = lock.withLock { systems }
+        // Without words of its own, a real one: a disk image.
+        return all.first { file.path.hasPrefix(folder($0.key).path) }?.value ?? DriveVolume(of: file)
+    }
+
+    /// The folder takes nothing: no permission, as the errors of the Mac say.
+    func setLocked(_ isLocked: Bool, _ id: String = "T7") throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: isLocked ? 0o555 : 0o755], ofItemAtPath: folder(id).path)
+    }
+
     /// Opened and closed accesses.
     var scoped: (started: Int, stopped: Int) { lock.withLock { scopes } }
 
@@ -100,6 +122,7 @@ final class FakeDrives: DriveProviding, @unchecked Sendable {
         wait(at: .newFile)
         guard access == .granted else { throw DriveError.noPermission }
         guard drive(id) != nil else { throw DriveError.missing }
+        if let refusal { throw refusal }
         let number = lock.withLock {
             given += 1
             return given

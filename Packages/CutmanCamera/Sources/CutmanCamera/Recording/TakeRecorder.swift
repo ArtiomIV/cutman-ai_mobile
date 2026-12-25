@@ -58,11 +58,13 @@ public final class TakeRecorder: @unchecked Sendable {
             var format = format(plan.format)
             format.content = plan.format
             format.fragmentSeconds = plan.isOnDrive ? MovieWriter.driveFragmentSeconds : MovieWriter.fragmentSeconds
+            let (size, fps) = ("\(format.width)x\(format.height)", format.fps)
             return SecondFile(
                 .init(
                     format: format, isOnDrive: plan.isOnDrive, endsWhenSlow: plan.isOnDrive || take.plan.main != nil,
                     newFile: { _ in try take.newSecond(plan) }, located: { take.located($0) },
-                    trouble: { take.trouble(plan) }, stopped: take.secondStopped))
+                    trouble: { take.trouble(plan) }, volume: { take.volume(plan, at: $0) },
+                    failed: { take.failed(plan, $0, $1, at: $2, size: size, fps: fps) }, stopped: take.secondStopped))
         }
     }
 

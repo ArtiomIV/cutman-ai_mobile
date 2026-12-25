@@ -56,12 +56,6 @@ struct LogTakeTests {
         return camera
     }
 
-    private func until(_ isTrue: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(20)
-        while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(isTrue())
-    }
-
     /// For the top bar: its own, next to `minutesLeft` that is of the take.
     @Test func howLongTheDriveLasts() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
@@ -106,6 +100,8 @@ struct LogTakeTests {
         await camera.record(rotation: 0)
         await camera.stop()
         #expect(outside.recorded.map(\.kind.format) == (regia ? [.standard] : []))
+        // A loaded Mac may close it after the half second a take waits.
+        try await until { store.unsettled.isEmpty }
         #expect(store.originals.map(\.kind.format) == [.logProRes] && store.everything.count == (regia ? 2 : 1))
         #expect(store.everything.allSatisfy { $0.state == .finished })
         let file = try #require(
@@ -136,7 +132,9 @@ struct LogTakeTests {
         let closed = try #require(camera.lastClosed)
         #expect(closed.cause == cause && closed.files == 1 && closed.problem == nil && abs(closed.seconds - 1.5) < 0.1)
         #expect(outside.recorded.map(\.kind.format) == [.standard] && store.forRegia.count == 1)
-        #expect(store.originals.map(\.state) == [.finished] && store.unsettled.isEmpty)
+        // A loaded Mac may close it after the half second a take waits.
+        try await until { store.unsettled.isEmpty }
+        #expect(store.originals.map(\.state) == [.finished])
         #expect(try await pictures(store.movieURL(try #require(store.forRegia.first).id)).count == 45)
         let onDrive = try FileManager.default.contentsOfDirectory(at: drives.folder("T7"), includingPropertiesForKeys: nil)
         #expect(onDrive.count == 1)
@@ -152,6 +150,7 @@ struct LogTakeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try RecordingStore(root: root)
         let camera = try await opened(store, regia: regia, .logProRes)
+        await camera.storage.checkIfNeeded()
         drives.hang()
         await camera.tick()
         try await until { camera.storage.testing == "T7" }
@@ -169,17 +168,75 @@ struct LogTakeTests {
         #expect(camera.nextPlan.second?.isOnDrive == true)
     }
 
+    /// The same while it is not known yet whether the drive can be written.
+    @Test(arguments: [true, false]) func recordWhileTheWriteCheckHangs(regia: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: regia)
+        drives.hang()
+        await camera.tick()
+        try await until { drives.waiting == 1 }
+        #expect(camera.storage.testing == nil, "it is not the speed that is tried")
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.storage.busy == ["T7"])
+        #expect(camera.storage.takeNotice == .driveNotReady(.busy, then: regia ? .regia : .gallery(.log)))
+        await camera.stop()
+        #expect(outside.recorded.map(\.kind.format) == [regia ? .standard : .log])
+        drives.release()
+        try await until { camera.storage.busy.isEmpty }
+        #expect(camera.nextPlan.second?.isOnDrive == true && camera.storage.notWritable.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: drives.folder("T7").path).isEmpty)
+    }
+
+    /// Known within a second of plugging it in, and a take goes elsewhere: as
+    /// without the drive.
+    @Test(arguments: [true, false]) func aDriveThatCannotBeWritten(regia: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        let camera = try await opened(store, regia: regia)
+        drives.refusal = POSIXError(.EROFS)
+        await camera.tick()
+        try await until { !camera.storage.notWritable.isEmpty }
+        #expect(camera.driveMinutesLeft == nil, "never «oltre 24 h»")
+        #expect(camera.nextPlan.notice == .driveNotReady(.notWritable, then: regia ? .regia : .gallery(.log)))
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.storage.takeNotice == nil, "said before")
+        await camera.stop()
+        #expect(outside.recorded.map(\.kind.format) == [regia ? .standard : .log])
+        #expect(store.everything.allSatisfy { $0.kind.drive == nil })
+    }
+
+    /// Nothing is tried on a drive that records or closes a file.
+    @Test func noCheckDuringATake() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened(try RecordingStore(root: root), regia: true)
+        await camera.record(rotation: 0)
+        await camera.tick()
+        await camera.storage.checkIfNeeded()
+        #expect(drives.scoped.started == 1, "the file of the take")
+        drives.hang(.closing)
+        await camera.stop()
+        #expect(camera.storage.closingNotice != nil)
+        await camera.storage.checkIfNeeded()
+        #expect(drives.scoped.started == 1)
+        drives.release()
+        try await until { camera.storage.closingNotice == nil }
+        await camera.storage.checkIfNeeded()
+        #expect(drives.scoped == (2, 2))
+    }
+
     /// The QR scanner needs the phone for itself.
     @Test func theSpeedTestStopsForTheScanner() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let camera = try await opened(try RecordingStore(root: root), regia: true, .logProRes)
         await camera.tick()
-        try await until { drives.scoped.started == 1 }
+        // The first is the write check.
+        try await until { drives.scoped.started == 2 }
         await camera.close()
         await camera.lend()
         // Not waited for longer than a moment: a slow Mac needs more.
         try await until { camera.storage.testing == nil }
-        #expect(drives.scoped.stopped == 1 && camera.storage.busy.isEmpty)
+        #expect(drives.scoped.stopped == 2 && camera.storage.busy.isEmpty)
         #expect(camera.storage.speeds.isEmpty, "stopped, not finished")
     }
 

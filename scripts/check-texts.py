@@ -43,6 +43,7 @@ LANGUAGES = ("it", "en")
 # Not in what the operator installs, or never on a screen.
 SKIPPED = {
     "App/Fixtures/": "the screens of the tests, Debug only",
+    "App/Glue/ReportHeader.swift": "the file of the errors, for who looks for them",
     "Packages/CutmanProtocol/Sources/CutmanInteropSupport/": "tests only",
     # Saved next to a stopped video and read by the tests; the screens say
     # `StopPresentation` (CutmanAppModel).
@@ -150,6 +151,22 @@ def literals(source):
     return sorted(found)
 
 
+def journal_calls(source, found):
+    """Where the journal of the camera is written: it has one language."""
+    inside = {start: end for start, end, *_ in found}
+    ranges = []
+    for call in re.finditer(r"\bjournal\?\.add\(", source):
+        i, depth = call.end(), 1
+        while depth:
+            if i in inside:
+                i = inside[i]
+                continue
+            depth += {"(": 1, ")": -1}.get(source[i], 0)
+            i += 1
+        ranges.append((call.end(), i))
+    return ranges
+
+
 def is_name(text, file):
     """`camera.lut.add`, `file_too_large`: written for the code."""
     if re.search(r"\s", text) or not text.isascii():
@@ -200,7 +217,11 @@ def read_code():
             continue
         source = (ROOT / name).read_text(encoding="utf-8")
         lines = source.split("\n")
-        for start, end, text, values in literals(source):
+        found_here = literals(source)
+        journal = journal_calls(source, found_here)
+        for start, end, text, values in found_here:
+            if any(begin <= start < stop for begin, stop in journal):
+                continue
             number = source.count("\n", 0, start)
             place = f"{name}:{number + 1}"
             before = source[:start].rstrip()[-80:]

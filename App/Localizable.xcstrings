@@ -528,6 +528,23 @@
         }
       }
     },
+    "%@, non scrivibile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, can't write"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, non scrivibile"
+          }
+        }
+      }
+    },
     "%@, tinta %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2236,6 +2253,23 @@
         }
       }
     },
+    "Codice: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice: %@"
+          }
+        }
+      }
+    },
     "Collega il telefono alla carica." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2555,6 +2589,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Con l'accesso limitato CutManAI legge solo i video che le hai consentito. In Impostazioni › CutManAI › Foto scegli «Accesso completo», o aggiungi questi video ai consentiti, poi sceglili di nuovo."
+          }
+        }
+      }
+    },
+    "Condividi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi"
           }
         }
       }
@@ -3698,6 +3749,23 @@
         }
       }
     },
+    "Fotocamera e SSD" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera and SSD"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotocamera e SSD"
+          }
+        }
+      }
+    },
     "Fotocamera occupata" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4629,6 +4697,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD."
+          }
+        }
+      }
+    },
+    "Il microfono non si è acceso. Ci riprovo quando riapri l'app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone didn't turn on. I'll try again when you reopen the app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il microfono non si è acceso. Ci riprovo quando riapri l'app."
           }
         }
       }
@@ -5908,6 +5993,23 @@
         }
       }
     },
+    "L'iPhone non può scrivere su questo SSD" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The iPhone can't write to this SSD"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'iPhone non può scrivere su questo SSD"
+          }
+        }
+      }
+    },
     "L'invio automatico è spento." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6826,6 +6928,23 @@
         }
       }
     },
+    "La sta usando un'altra app: chiudila, poi riprova." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app is using it: close it, then try again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sta usando un'altra app: chiudila, poi riprova."
+          }
+        }
+      }
+    },
     "La sta usando una chiamata o un'altra app. Torna da sola quando finisce." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6975,6 +7094,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Libera spazio sul telefono, poi chiudi e riapri l'app."
+          }
+        }
+      }
+    },
+    "Libera spazio sul telefono." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free up space on the phone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Libera spazio sul telefono."
           }
         }
       }
@@ -8023,6 +8159,40 @@
         }
       }
     },
+    "Non scrivibile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't write"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non scrivibile"
+          }
+        }
+      }
+    },
+    "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't write to it. The drive must be formatted as exFAT. Formatting erases everything on it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene."
+          }
+        }
+      }
+    },
     "Non sei nella serata" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8788,6 +8958,23 @@
         }
       }
     },
+    "Preparo…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparo…"
+          }
+        }
+      }
+    },
     "Preset rinominato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9434,6 +9621,40 @@
         }
       }
     },
+    "Registro errori" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error log"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro errori"
+          }
+        }
+      }
+    },
+    "Registro non creato" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error log not created"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registro non creato"
+          }
+        }
+      }
+    },
     "Resta 1 minuto di registrazione" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9828,6 +10049,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riprova"
+          }
+        }
+      }
+    },
+    "Riprova. Se succede ancora, riavvia il telefono." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again. If it happens again, restart the phone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova. Se succede ancora, riavvia il telefono."
           }
         }
       }
@@ -10474,23 +10712,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se sei già su «%@»: Impostazioni › CutManAI › Rete locale deve essere attiva."
-          }
-        }
-      }
-    },
-    "Se un'altra app la sta usando, chiudila. Se succede ancora, riavvia il telefono." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If another app is using it, close it. If it happens again, restart the phone."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se un'altra app la sta usando, chiudila. Se succede ancora, riavvia il telefono."
           }
         }
       }

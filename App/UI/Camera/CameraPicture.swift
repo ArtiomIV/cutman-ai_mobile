@@ -27,8 +27,9 @@ struct CameraPicture: View {
                 }
             #endif
             if controller.state == .off {
-                // On a card, not over the last picture of before.
-                if room != nil { Color.black }
+                // The last picture of before is not live: on a card it is not
+                // there, here it is dark under the words.
+                Color.black.opacity(room == nil ? 0.7 : 1)
                 CameraOpening()
             }
             PreviewTouches(

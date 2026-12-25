@@ -134,10 +134,19 @@ struct DriveState: Equatable {
     var warning: String?
     var isUsable = true
 
-    /// - Parameter tooSlow: for the format in use, as measured.
-    init(_ drive: ExternalDrive, isBusy: Bool, isTested: Bool, tooSlow: String?) {
+    /// - Parameters:
+    ///   - notWritable: it refuses every file, and this is what iOS says of it.
+    ///   - tooSlow: for the format in use, as measured.
+    init(_ drive: ExternalDrive, isBusy: Bool, notWritable: DriveVolume? = nil, isTested: Bool, tooSlow: String?) {
         detail = drive.freeBytes.map { String(localized: "\(ScreenFormat.bytes($0)) liberi") } ?? String(localized: "Spazio libero non noto")
         if isTested { detail += " · " + String(localized: "provo la velocità…") }
+        if let notWritable {
+            isUsable = false
+            if let format = notWritable.format { detail += " · \(format)" }
+            warning =
+                String(localized: "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene.")
+            return
+        }
         switch drive.fitness {
         case .full:
             isUsable = false
@@ -153,7 +162,8 @@ struct DriveState: Equatable {
     init(_ drive: ExternalDrive, of host: CameraHost) {
         let storage = host.controller?.storage
         self.init(
-            drive, isBusy: storage?.busy.contains(drive.id) == true, isTested: storage?.testing == drive.id,
+            drive, isBusy: storage?.busy.contains(drive.id) == true, notWritable: storage?.notWritable[drive.id],
+            isTested: storage?.testing == drive.id,
             tooSlow: drive.id == storage?.drive?.id ? host.driveTooSlow : nil)
     }
 }

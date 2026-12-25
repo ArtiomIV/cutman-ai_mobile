@@ -77,7 +77,7 @@ struct CameraControllerTests {
     }
 
     @Test(arguments: [
-        CaptureEvent.interrupted(.phoneCall), .pressure(.shutdown), .recordingFailed("x"), .sessionFailed("x"),
+        CaptureEvent.interrupted(.phoneCall), .pressure(.shutdown), .recordingFailed("x"), .sessionFailed([]),
     ])
     func whateverHappensTheFileIsKept(_ event: CaptureEvent) async throws {
         let camera = try await opened()

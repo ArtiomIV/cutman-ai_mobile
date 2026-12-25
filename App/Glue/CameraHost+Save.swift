@@ -75,7 +75,8 @@ extension CameraWords {
     @MainActor
     static func place(_ controller: CameraController) -> String {
         if case .drive(_, let name) = controller.storage.target {
-            return controller.storage.drive == nil ? String(localized: "\(name), non collegato") : name
+            guard let drive = controller.storage.drive else { return String(localized: "\(name), non collegato") }
+            return controller.storage.notWritable[drive.id] == nil ? name : String(localized: "\(name), non scrivibile")
         }
         return controller.copiesToGallery ? String(localized: "Galleria") : String(localized: "Solo regia")
     }

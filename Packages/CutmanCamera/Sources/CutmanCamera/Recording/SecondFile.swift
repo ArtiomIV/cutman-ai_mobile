@@ -9,8 +9,9 @@ import Foundation
 /// has and says so once. What reached the drive can be played: the movie is
 /// written in fragments, and each is pushed down to the drive.
 public final class SecondFile: @unchecked Sendable {
-    // @unchecked: `state` is touched only under `lock`, `recorder` and
-    // `isRetrying` only on `queue`, `sinceFlush` only on `disk`.
+    // @unchecked: `state` is touched only under `lock`; `recorder`, `stage`,
+    // `isFailureTold` and `isRetrying` only on `queue`, `sinceFlush` only on
+    // `disk`.
     public enum StopCause: Sendable, Equatable {
         case disconnected, full, tooSlow
         /// The file is on the phone, which cannot write two.
@@ -36,6 +37,10 @@ public final class SecondFile: @unchecked Sendable {
         var located: @Sendable (ScopedFile) -> Void = { _ in }
         /// Why the drive cannot go on; asked every second.
         var trouble: @Sendable () -> StopCause? = { nil }
+        /// The file system of a file on a drive.
+        var volume: @Sendable (URL) -> DriveVolume? = { _ in nil }
+        /// What iOS answered, to be written down; no error = the volume is odd.
+        var failed: @Sendable (DriveFailure.Stage, (any Error)?, URL?) -> Void = { _, _, _ in }
         /// Told again if the close shows that more was saved.
         var stopped: @Sendable (Stop) -> Void = { _ in }
     }
@@ -79,6 +84,9 @@ public final class SecondFile: @unchecked Sendable {
     /// The files are closed for real: however late, their results.
     let ended = Later<[SegmentedRecorder.Outcome]>()
     private var recorder: SegmentedRecorder?
+    /// What the next error is of.
+    private var stage = DriveFailure.Stage.newFile
+    private var isFailureTold = false
     private var isRetrying = false
     private let timer: any DispatchSourceTimer
     private var sinceFlush = 0.0
@@ -181,19 +189,21 @@ public final class SecondFile: @unchecked Sendable {
         let setup = setup.value
         do {
             recorder = try SegmentedRecorder(limit: .max) { index in
+                self.stage = .newFile
                 let file = try setup.newFile(index)
+                self.stage = .start
                 self.lock.withLock {
                     self.state.files.append(file)
                     self.state.unlocated.append(file)
                 }
-                return try MovieWriter(url: file.url, format: setup.format)
+                let writer = try MovieWriter(url: file.url, format: setup.format)
+                self.stage = .append
+                return writer
             }
-            // FAT32 stops at 4 GB, exFAT and APFS never: there the operator's
-            // file is one, however long.
-            let volume = lock.withLock { state.files.first }.flatMap {
-                try? $0.url.resourceValues(forKeys: [.volumeMaximumFileSizeKey]).volumeMaximumFileSize
+            if let file = lock.withLock({ state.files.first }), let volume = setup.volume(file.url) {
+                recorder?.limit = volume.fileLimit
+                if volume.hasOddMaximum { setup.failed(.sizeLimit, nil, file.url) }
             }
-            if let volume { recorder?.limit = Int64(volume - volume / 20) }
             lock.withLock {
                 state.isOpen = true
                 // Those of the opening say nothing of how it writes.
@@ -211,13 +221,23 @@ public final class SecondFile: @unchecked Sendable {
 
     /// On `queue`.
     private func fail(_ error: any Error) {
-        if beginStop() { tell(cause(of: error), seconds: lock.withLock { state.safeSeconds }) }
+        guard beginStop() else { return }
+        tell(cause(of: error), seconds: lock.withLock { state.safeSeconds })
+        note(stage, error)
+    }
+
+    /// On `queue`, after `tell`: it asks the drive, which may take its time.
+    /// The first one only: closing a file that failed says the same again.
+    private func note(_ stage: DriveFailure.Stage, _ error: any Error) {
+        guard !isFailureTold else { return }
+        isFailureTold = true
+        setup.value.failed(stage, error, lock.withLock { state.files.last?.url })
     }
 
     /// On `queue`. The error of a drive that was pulled out says nothing, and
     /// may come before iOS notices: it gets a second.
     private func cause(of error: any Error) -> StopCause {
-        if error as? MovieWriterError == .noSpace { return .full }
+        if case MovieWriterError.noSpace = error { return .full }
         if error as? DriveError == .missing { return .disconnected }
         var cause = setup.value.trouble()
         for _ in 0..<10 where cause == nil && setup.value.isOnDrive {
@@ -374,6 +394,7 @@ public final class SecondFile: @unchecked Sendable {
         } else if error == nil, !saved.isEmpty, stopped?.cause == .tooSlow {
             tell(.tooSlow, seconds: saved.reduce(0) { $0 + $1.seconds })
         }
+        if let error { note(.finish, error) }
         // The last chance, while the access is open.
         if setup.value.isOnDrive { locate() }
         lock.withLock { state.files }.forEach { $0.close() }

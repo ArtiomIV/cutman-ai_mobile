@@ -105,6 +105,8 @@ struct CameraParts {
     /// thread: it reads the folder.
     var makeLibrary: @Sendable () -> LUTLibrary? = { nil }
     var store: RecordingStore?
+    /// The life of the camera, in the folder of `store`.
+    var journal: CameraJournal?
     var drives: any DriveProviding = SystemDrives()
     var saveCopy: @Sendable (UUID) async -> Bool
     /// Makes the copies still missing (`CameraArchive.finishCopies`).
@@ -114,6 +116,10 @@ struct CameraParts {
     var freeSpace: @Sendable () -> Int64?
     var battery: @MainActor () -> BatteryReading?
     var now: @Sendable () -> Date = { Date() }
+    /// What iOS says, not the scene: also when the two do not agree.
+    var isInFront: @MainActor @Sendable () -> Bool = { UIApplication.shared.applicationState == .active }
+    /// Between two tries of a camera whose own part cannot be made.
+    var engineSeconds = 5.0
     /// How long a passing message stays.
     var messageSeconds = 5.0
     /// How long «Annulla» is offered.
@@ -123,8 +129,10 @@ struct CameraParts {
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live
+        let journal = archive.map { CameraJournal(folder: $0.store.root) }
         return CameraParts(
-            makeDriver: { try CaptureEngine.make() }, makeLibrary: { LUTLibrary.live() }, store: archive?.store,
+            makeDriver: { try CaptureEngine.make(journal: journal) }, makeLibrary: { LUTLibrary.live() },
+            store: archive?.store, journal: journal,
             saveCopy: { id in await archive?.saveCopy(id) ?? false }, finishCopies: { await archive?.finishCopies() },
             permissions: .live, memory: UserDefaultsStore(),
             freeSpace: FreeSpace.live, battery: BatteryReading.live)

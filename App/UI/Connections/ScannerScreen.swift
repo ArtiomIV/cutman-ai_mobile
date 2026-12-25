@@ -60,6 +60,9 @@ struct ScannerScreen: View {
         .task {
             guard checksCamera else { return }
             await cameraIsFree()
+            // Closed meanwhile: a scanner that started now would take the
+            // camera from the one that is coming back.
+            guard model.isScannerOpen else { return }
             model.cameraState = await CameraAccess.state()
         }
     }

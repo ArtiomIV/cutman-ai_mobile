@@ -16,6 +16,8 @@
         case ready
         case absent, missing, full, many
         case notAsked, refused
+        /// Of a format iOS only reads.
+        case notWritable
         /// Not enough for the ProRes chosen.
         case slow
         case opening, notOpening, recording, unplugged
@@ -55,9 +57,10 @@
         @MainActor
         func play(_ host: CameraHost, record: () async -> Void) async {
             guard let controller = host.controller, let drive = host.parts.drives as? FixtureDrive else { return }
+            drive.isReadOnly = self == .notWritable
             let storage = controller.storage
             for _ in 0..<50 where storage.drives != drive.drives { try? await Task.sleep(for: .milliseconds(100)) }
-            for one in storage.drives {
+            for one in storage.drives where self != .notWritable {
                 storage.pretend(DriveSpeed(bytesPerSecond: self == .slow ? 60e6 : 900e6), of: one.id)
             }
             if self == .absent { return }

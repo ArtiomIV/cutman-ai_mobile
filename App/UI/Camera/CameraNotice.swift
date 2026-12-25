@@ -42,6 +42,8 @@ struct CameraNotice: Equatable, Sendable {
         var message: CameraNotice?
         var battery: CameraNotice?
         var hasAudio = true
+        /// The Microphone permission.
+        var mayHear = true
     }
 
     /// `chosen`; while a file on the drive is being closed, none leaves out
@@ -98,7 +100,9 @@ struct CameraNotice: Equatable, Sendable {
         if !s.hasAudio {
             return CameraNotice(
                 tone: .warning, title: String(localized: "Video senza audio"),
-                detail: String(localized: "Manca il permesso Microfono: Impostazioni › CutManAI."))
+                detail: s.mayHear
+                    ? String(localized: "Il microfono non si è acceso. Ci riprovo quando riapri l'app.")
+                    : String(localized: "Manca il permesso Microfono: Impostazioni › CutManAI."))
         }
         return nil
     }

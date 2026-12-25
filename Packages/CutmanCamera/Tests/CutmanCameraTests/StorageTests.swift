@@ -11,12 +11,6 @@ private func files(_ folder: URL) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
 }
 
-private func until(isolation: isolated (any Actor)? = #isolation, _ isTrue: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(8)
-    while !isTrue(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(isTrue())
-}
-
 struct ScopedFileTests {
     private final class Counter: @unchecked Sendable {
         // @unchecked: touched only under `lock`.
@@ -95,7 +89,7 @@ struct ScopedFileTests {
         let running = Task { [long] in try await long.run(on: "T7") }
         try await until { FileManager.default.fileExists(atPath: long.notes.path) }
         let notes = try Data(contentsOf: long.notes)
-        let ours = try #require(files(drives.folder("T7")).first { $0.hasSuffix(DriveSpeedTest.fileExtension) })
+        let ours = try #require(files(drives.folder("T7")).first { $0.hasSuffix(DriveScratch.fileExtension) })
         running.cancel()
         await #expect(throws: CancellationError.self) { try await running.value }
         #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
@@ -109,12 +103,12 @@ struct ScopedFileTests {
             try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: left.path)
         }
         try leave(created: created)
-        long.cleanUp()
+        long.scratch.cleanUp()
         #expect(files(drives.folder("T7")) == ["IMG_9999.MOV"] && files(folder).isEmpty)
 
         // Something else with that name: it stays, and is not looked at again.
         func stays(after test: DriveSpeedTest) throws {
-            test.cleanUp()
+            test.scratch.cleanUp()
             #expect(files(drives.folder("T7")) == [ours, "IMG_9999.MOV"].sorted() && files(folder).isEmpty)
             try FileManager.default.removeItem(at: left)
         }
@@ -129,13 +123,13 @@ struct ScopedFileTests {
         try Data([1]).write(to: left.appendingPathComponent("his.txt"))
         try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: left.path)
         // The bookmark of a file may not lead to a folder: then the note waits.
-        long.cleanUp()
+        long.scratch.cleanUp()
         #expect(files(left) == ["his.txt"])
         try FileManager.default.removeItem(at: left)
 
         // The drive is not here: remembered for when it is.
         try notes.write(to: long.notes)
-        long.cleanUp()
+        long.scratch.cleanUp()
         #expect(files(folder) == ["drive-speed-test.json"])
     }
 
@@ -409,8 +403,8 @@ struct ScopedFileTests {
         }
         // Every one says a title and what to do, or what happens.
         let others: [StorageNotice] = [
-            .driveNotReady(.busy, then: .regia), .driveNotReady(.busy, then: .gallery(.log)), .openingDrive,
-            .driveDidNotOpen, .standardMissing(kept: nil), .standardMissing(kept: .log), .stillWriting,
+            .driveNotReady(.busy, then: .regia), .driveNotReady(.busy, then: .gallery(.log)),
+            .driveNotReady(.notWritable, then: .gallery(.log)), .openingDrive, .driveDidNotOpen, .standardMissing(kept: nil), .standardMissing(kept: .log), .stillWriting,
         ]
         #expect(others.allSatisfy { !$0.title.isEmpty && !$0.detail.contains("adesso") })
         // Whether the regia gets the Standard depends on «Invio automatico».

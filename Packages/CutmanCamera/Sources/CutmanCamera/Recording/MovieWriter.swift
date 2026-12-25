@@ -13,10 +13,10 @@ public struct RecordedFile: Sendable, Equatable {
 }
 
 public enum MovieWriterError: Error, Sendable, Equatable {
-    case cannotStart(String)
-    case failed(String)
+    case cannotStart(String, [ErrorCause] = [])
+    case failed(String, [ErrorCause] = [])
     /// The volume is full, or the file as big as it can be there.
-    case noSpace
+    case noSpace([ErrorCause] = [])
     /// Nothing was recorded: there is no file to keep.
     case empty
 
@@ -24,9 +24,17 @@ public enum MovieWriterError: Error, Sendable, Equatable {
         let cause = (error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError
         let isTooBig = cause?.domain == NSPOSIXErrorDomain && cause?.code == Int(EFBIG)
         if (error as? AVError)?.code == .diskFull || isTooBig {
-            self = .noSpace
+            self = .noSpace(error.map(ErrorCause.chain) ?? [])
         } else {
-            self = .failed(error?.localizedDescription ?? fallback)
+            self = .failed(error?.localizedDescription ?? fallback, error.map(ErrorCause.chain) ?? [])
+        }
+    }
+
+    /// What iOS said.
+    var causes: [ErrorCause] {
+        switch self {
+        case .cannotStart(_, let causes), .failed(_, let causes), .noSpace(let causes): causes
+        case .empty: []
         }
     }
 }
@@ -147,7 +155,8 @@ public final class MovieWriter: @unchecked Sendable {
         }
         frameDuration = CMTime(value: 1, timescale: CMTimeScale(format.fps))
         guard writer.startWriting() else {
-            throw MovieWriterError.cannotStart(writer.error?.localizedDescription ?? "unknown")
+            throw MovieWriterError.cannotStart(
+                writer.error?.localizedDescription ?? "unknown", writer.error.map(ErrorCause.chain) ?? [])
         }
     }
 

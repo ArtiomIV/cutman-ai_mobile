@@ -152,6 +152,8 @@ struct CameraStorageTests {
         if hasDrive { try await until("the drive is there") { !controller.storage.drives.isEmpty } }
         await host.change { $0.saveFormat = format }
         controller.setTarget(target)
+        // Not at some beat of the test, which may want the drive to hang.
+        await controller.storage.checkIfNeeded()
         return rig
     }
 
@@ -246,6 +248,32 @@ struct CameraStorageTests {
         await rig.host.toggleRecording()
         try await until("said") { rig.host.message?.title == "Video salvato" }
         #expect(rig.host.message?.detail?.hasSuffix("sull'SSD") == true)
+    }
+
+    @Test("the iPhone cannot write on it: said before, and the take goes where it does without the drive")
+    func notWritable() async throws {
+        let rig = try await opened(.byItself, .log, .gallery)
+        rig.drive.isReadOnly = true
+        rig.host.save(to: FixtureDrive.target)
+        let controller = try rig.controller
+        try await until("found out by itself") { !controller.storage.notWritable.isEmpty }
+        #expect(rig.host.notice?.title == "L'iPhone non può scrivere su questo SSD")
+        #expect(rig.host.notice?.detail == "Il video va solo in regia, in Standard.")
+        #expect(TakeSigns(controller, isRoomy: true).drive?.text == "Non scrivibile")
+        #expect(CameraWords.place(controller) == "Samsung T7, non scrivibile")
+        await rig.host.record()
+        #expect(rig.host.isRecording && TakeSigns(controller, isRoomy: true).drive?.text == "Non scrivibile")
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.files() == ["regia: Standard"] && rig.drive.movies == 0)
+        // Another in its place, or the same one formatted.
+        rig.drive.plug(false)
+        try await until("out") { controller.storage.drive == nil }
+        rig.drive.isReadOnly = false
+        rig.drive.plug(true)
+        try await until("in") { controller.storage.drive != nil }
+        await controller.storage.checkIfNeeded()
+        #expect(rig.host.beforeTakeNotice == nil && CameraWords.place(controller) == "Samsung T7")
     }
 
     @Test("the drive does not open: the reason, not «Il file non si è aperto»")

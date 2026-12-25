@@ -92,8 +92,18 @@ struct CameraStartPanel: View {
         } else if host.failure == .noEngine || host.controller?.isUnavailable == true {
             CameraPage {
                 title(String(localized: "La fotocamera non si è accesa"))
-                detail(String(localized: "Se un'altra app la sta usando, chiudila. Se succede ancora, riavvia il telefono."))
+                detail(
+                    host.cameraFailure?.isInUseElsewhere == true
+                        ? String(localized: "La sta usando un'altra app: chiudila, poi riprova.")
+                        : String(localized: "Riprova. Se succede ancora, riavvia il telefono."))
                 Button("Riprova") { host.reopen() }.buttonStyle(.primary)
+                if let code = host.cameraFailure?.code {
+                    Text("Codice: \(code)")
+                        .font(.caption)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("camera.failure")
+                }
             }
         } else {
             CameraOpening()
