@@ -260,6 +260,25 @@ struct CameraStorageTests {
         await rig.host.toggleRecording()
     }
 
+    @Test("«Registra» again at once after a drive that did not open: why it did not, known later, is of no file")
+    func againAtOnce() async throws {
+        let rig = try await opened(.notInUse, .log, FixtureDrive.target)
+        rig.drive.isBroken = true
+        await rig.host.record()
+        rig.drive.isBroken = false
+        await rig.host.record()
+        #expect(rig.host.isRecording)
+        // It is asked of the drive for a second.
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(25))
+            #expect(rig.host.notice == nil && rig.host.waitingNotices.isEmpty)
+            if rig.host.notice != nil { break }
+        }
+        #expect(!isFreeSaid(rig))
+        await rig.host.toggleRecording()
+        try await until("saved") { rig.host.message?.title == "Video salvato" }
+    }
+
     @Test("the drive still writes after the stop: «non staccarlo» until it is over, then «lo puoi staccare»")
     func stillWriting() async throws {
         let rig = try await opened(.byItself, .log, FixtureDrive.target)

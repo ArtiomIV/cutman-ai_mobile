@@ -266,6 +266,36 @@ struct ScopedFileTests {
         #expect(storage.earlierNotice?.ofEarlierTake.detail == "Il file Log è salvo fino a 1:20.")
     }
 
+    /// Why it did not open may be known a second later, under the next take.
+    @Test func aStartThatFailedLeftNoFile() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drives = FakeDrives()
+        try drives.plug()
+        let storage = try storage(drives)
+        try await until { storage.drive != nil }
+        let store = try RecordingStore(root: folder.appendingPathComponent("store"))
+        let now = storage.conditions(regia: .notInUse, hasLog: true)
+        let rates = FormatRates(nominal: 100, resolution: .uhd4K, fps: 30)
+        func next() async -> Take { await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store) }
+        let failed = await next()
+        storage.didNotBegin(failed)
+        #expect(storage.takeNotice == .driveDidNotOpen)
+        let recorded = await next()
+        storage.began()
+        failed.secondStopped(.init(cause: .failed, seconds: 0))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(storage.earlierNotice == nil && storage.takeNotice == nil && storage.secondStop == nil)
+        // Nor of unplugging: the drive is in use, and nothing was closed there.
+        #expect(storage.driveWord == nil && storage.takeDriveWord() == nil && storage.closingNotice == nil)
+        // One that did begin is told, however late.
+        storage.ended(recorded, TakeRecorder.Outcome())
+        #expect(storage.driveWord == nil, "closed with its take: nobody was told to wait")
+        _ = await next()
+        recorded.secondStopped(.init(cause: .full, seconds: 90))
+        try await until { storage.earlierNotice != nil }
+        #expect(storage.earlierNotice?.ofEarlierTake.detail == "Il file Log è salvo fino a 1:30.")
+    }
+
     /// The operator hears of holes in his file, not of a file that began late.
     @Test func whatTheOtherFileLost() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }

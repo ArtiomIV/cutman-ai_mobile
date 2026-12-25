@@ -215,6 +215,8 @@ public final class TakeStorage {
 
     func didNotBegin(_ take: Take) {
         current?.isOver = true
+        // It left no file: why may come later, and is not news of a take.
+        toldStops.insert(take.id)
         if take.plan.waitsForDrive { takeNotice = .driveDidNotOpen }
     }
 
