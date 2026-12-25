@@ -70,7 +70,13 @@ final class CameraHost {
     private(set) var failure: Failure?
     private(set) var access: Access
     private(set) var isAsking = false
-    private(set) var hasMicrophone = false
+    private(set) var mayHear = false
+    /// Not even with the permission, when iOS did not give the microphone.
+    var hasMicrophone: Bool { mayHear && controller?.active?.hasAudio != false }
+    /// Why there is no camera at all (`noEngine`).
+    private var engineFailure: CameraFailure?
+    /// Why the camera is not on.
+    var cameraFailure: CameraFailure? { engineFailure ?? controller?.failure }
     private(set) var hasPhotos = false
     private(set) var place = ScreenPlace()
     private(set) var battery: BatteryReading?
@@ -138,6 +144,7 @@ final class CameraHost {
     @ObservationIgnored private(set) var isOpen = false
     /// Opening and closing, one at a time, in the order they were asked.
     @ObservationIgnored private var life: Task<Void, Never>?
+    @ObservationIgnored private var remaking: Task<Void, Never>?
     @ObservationIgnored private var copying: Task<Void, Never>?
     @ObservationIgnored private var pulse: Task<Void, Never>?
     @ObservationIgnored var hideMessage: Task<Void, Never>?
@@ -216,12 +223,14 @@ final class CameraHost {
     /// The scene. Only the background closes the camera: Control Centre or a
     /// banner pulled down make it `inactive` and must not cut a recording.
     func scene(isActive: Bool, isBackground: Bool) {
+        parts.journal?.add("scene \(isActive ? "active" : isBackground ? "background" : "inactive")")
         sceneIsActive = isActive
         if isActive { sceneIsOn = true }
         if isBackground { sceneIsOn = false }
         // Back from Settings: the answers may be others.
         if isActive, !isAsking { readPermissionsAgain() }
         changed()
+        if isActive, let controller { Task { await controller.cameToFront() } }
     }
 
     func screen(_ place: ScreenPlace) {
@@ -279,6 +288,7 @@ final class CameraHost {
 
     /// «Riprova» after the camera did not start.
     func reopen() {
+        parts.journal?.add("«Riprova»")
         guard wanted else { return }
         after { host in
             if host.isOpen { await host.close() }
@@ -297,8 +307,19 @@ final class CameraHost {
         }
         let make = parts.makeDriver
         let makeLibrary = parts.makeLibrary
-        let made = try? await Task.detached { (try await make(), makeLibrary()) }.value
-        guard let (driver, library) = made else {
+        let driver: any CaptureDriving
+        let library: LUTLibrary?
+        do {
+            (driver, library) = try await Task.detached { (try await make(), makeLibrary()) }.value
+        } catch {
+            let found = CameraFailure(
+                date: parts.now(), stage: .engine, causes: ErrorCause.chain(error), isInFront: parts.isInFront())
+            // Tried again every few seconds: once is enough.
+            if engineFailure?.causes != found.causes {
+                CameraFailureLog(folder: store.root).add(found)
+                parts.journal?.add("failed, engine: \(found.code)")
+            }
+            engineFailure = found
             failure = .noEngine
             return
         }
@@ -307,6 +328,7 @@ final class CameraHost {
         await space.refresh()
         guard controller == nil else { return }
         failure = nil
+        engineFailure = nil
         self.driver = driver
         self.library = library
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
@@ -329,12 +351,13 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            regia: { [model] in model.regiaUse }, drives: parts.drives)
+            regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront,
+            journal: parts.journal)
     }
 
     private func readPermissions() {
         access = Self.access(parts.permissions)
-        hasMicrophone = parts.permissions.answer(.microphone) == .granted
+        mayHear = parts.permissions.answer(.microphone) == .granted
         hasPhotos = parts.permissions.answer(.photos) == .granted
     }
 
@@ -365,6 +388,9 @@ final class CameraHost {
             && !model.isEveningMode && access == .ready
         guard wants != wanted else { return }
         wanted = wants
+        parts.journal?.add(
+            "camera \(wants ? "wanted" : "not wanted"): scene \(sceneIsOn), scanner \(scannerIsShown || model.isScannerOpen), "
+                + "evening \(model.isEveningMode), permissions \(access)")
         if wants {
             after { host in
                 if host.wanted, !host.isOpen { await host.open() }
@@ -387,10 +413,10 @@ final class CameraHost {
 
     private func open() async {
         await prepare()
-        guard let controller, wanted else { return }
+        guard let controller, wanted else { return retryEngine() }
         await QRScannerController.cameraIsFree()
         isOpen = true
-        await controller.open(camera: true, microphone: hasMicrophone)
+        await controller.open(camera: true, microphone: mayHear)
         showCard()
         startPulse()
         if !hasPhotos, controller.copiesToGallery, !saidNoPhotos {
@@ -398,6 +424,19 @@ final class CameraHost {
             tell(CameraWords.noPhotos(isSent: model.sendsCameraVideos))
         }
         changed()
+    }
+
+    /// The same page as a camera that does not start, and the same rule: again
+    /// by itself while it is on the screen.
+    private func retryEngine() {
+        guard wanted, failure == .noEngine else { return }
+        remaking?.cancel()
+        remaking = Task { [weak self, seconds = parts.engineSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            guard parts.isInFront() else { return retryEngine() }
+            after { host in if host.wanted, !host.isOpen { await host.open() } }
+        }
     }
 
     private func close() async {

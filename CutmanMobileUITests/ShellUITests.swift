@@ -53,6 +53,36 @@ final class ShellUITests: CutmanUITestCase {
         keepScreenshot(of: app, named: "regia-riaccesa")
     }
 
+    /// It tries by itself first; then the page says it, with the code of iOS.
+    func testACameraThatDoesNotStart() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady", ["-cutmanCameraBroken", "11819"])
+        let code = element(app, "camera.failure")
+        XCTAssertTrue(code.waitForExistence(timeout: 60))
+        XCTAssertEqual(code.label, "Codice: AVFoundation -11819")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'altra app'")).firstMatch.exists)
+        keepScreenshot(of: app, named: "camera-non-accesa")
+        app.buttons["Riprova"].tap()
+        XCTAssertTrue(app.staticTexts["Accendo la fotocamera…"].waitForExistence(timeout: 3), "It does not say that it tries")
+        keepScreenshot(of: app, named: "camera-riprova")
+        XCTAssertTrue(code.waitForExistence(timeout: 20))
+        // From here he sends why.
+        open("settings", app)
+        app.buttons["settings.phone"].tap()
+        let report = app.buttons["settings.report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "registro-errori")
+        report.tap()
+        XCTAssertTrue(
+            app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "The share sheet of iOS is not there")
+        keepScreenshot(of: app, named: "registro-condividi")
+
+        let taken = launch("cameraReady", ["-cutmanCameraBroken", "11815"])
+        XCTAssertTrue(
+            taken.staticTexts["La sta usando un'altra app: chiudila, poi riprova."].waitForExistence(timeout: 60))
+        keepScreenshot(of: taken, named: "camera-altra-app")
+    }
+
     /// Alone, «Inquadra il QR», the scanner, «Annulla».
     func testNotPairedOpensTheScanner() throws {
         continueAfterFailure = false

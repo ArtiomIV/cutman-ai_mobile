@@ -52,9 +52,11 @@ public struct TakePlan: Sendable, Equatable {
     /// - Parameters:
     ///   - drives: those connected now.
     ///   - busy: the ids of those that do not answer.
+    ///   - notWritable: of those that refuse every file.
     public init(
         format wanted: SaveFormat, target: SaveTarget, now: SaveConditions, drives: [ExternalDrive] = [],
-        busy: Set<String> = [], access: DriveAccess = .granted, mode: Mode = TakePlan.defaultMode
+        busy: Set<String> = [], notWritable: Set<String> = [], access: DriveAccess = .granted,
+        mode: Mode = TakePlan.defaultMode
     ) {
         var format = wanted
         var target = target
@@ -67,9 +69,17 @@ public struct TakePlan: Sendable, Equatable {
         if case .drive(let id, _) = target {
             let drive = drives.first { $0.id == id }
             let unready: StorageNotice.Unready? =
-                access != .granted
-                ? .notAllowed
-                : drive == nil ? .missing : busy.contains(id) ? .busy : drive?.fitness == .full ? .full : nil
+                if access != .granted {
+                    .notAllowed
+                } else if drive == nil {
+                    .missing
+                } else if busy.contains(id) {
+                    .busy
+                } else if notWritable.contains(id) {
+                    .notWritable
+                } else {
+                    drive?.fitness == .full ? .full : nil
+                }
             if let drive, unready == nil {
                 second = Second(format: format, place: .drive(id: id, name: drive.name))
                 main = forRegia

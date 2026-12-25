@@ -26,7 +26,7 @@ struct LentCameraTests {
         await camera.setZoom(3)
         await camera.focus(at: SIMD2(0.2, 0.2), locked: true)
         for event: CaptureEvent in [
-            .pressure(.serious), .interrupted(.otherApp), .interruptionEnded, .sessionFailed("test"), .pressure(.normal),
+            .pressure(.serious), .interrupted(.otherApp), .interruptionEnded, .sessionFailed([]), .pressure(.normal),
         ] {
             driver.emit(event)
             try? await Task.sleep(for: .milliseconds(20))
@@ -47,7 +47,7 @@ struct LentCameraTests {
         camera.takeBack()
         await camera.open(camera: true, microphone: true)
         #expect(camera.state == .ready)
-        #expect(driver.calls.dropFirst(calls.count).prefix(2) == ["tele 60", "start"])
+        #expect(driver.calls.dropFirst(calls.count).prefix(3) == ["reset", "tele 60", "start"])
         #expect(driver.configured?.focus == .fixed(0.3))
         #expect(driver.configured?.iso == .fixed(800), "chosen while the scanner was open")
     }

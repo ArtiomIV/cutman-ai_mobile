@@ -172,7 +172,7 @@ struct InterruptionTests {
     @Test(arguments: causes) func theSessionFailsWhileClosing(_ cause: InterruptionCause) async throws {
         let camera = try await opened()
         let (latch, cutting) = try await closing(camera, cause)
-        let failing = Task { await camera.handle(.sessionFailed("x")) }
+        let failing = Task { await camera.handle(.sessionFailed([])) }
         try await Task.sleep(for: .milliseconds(5))
         latch.open()
         await cutting.value
@@ -250,15 +250,15 @@ struct InterruptionTests {
         await camera.record(rotation: 90)
         let stopping = Task { await camera.stop() }
         try await waitFor("closing")
-        let failing = Task { await camera.handle(.sessionFailed("x")) }
+        let failing = Task { await camera.handle(.sessionFailed([])) }
         try await Task.sleep(for: .milliseconds(5))
         latch.open()
         await stopping.value
         await failing.value
         expectSaved(camera, nil)
-        #expect(camera.state == .unavailable(.cameraFailed))
-        await camera.open(camera: true, microphone: true)
-        #expect(camera.state == .ready)
+        #expect(camera.state == .off, "nothing was cut: it comes back by itself")
+        try await until { camera.state == .ready }
+        #expect(outside.recorded.count == 1)
     }
 
     /// The file would go on by itself, with nobody to stop it.

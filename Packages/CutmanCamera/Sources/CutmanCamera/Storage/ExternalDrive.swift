@@ -58,8 +58,12 @@ public protocol DriveProviding: Sendable {
     func changes() -> AsyncStream<Void>
     /// A path for the next file: iOS gives the name, in the DCIM folder.
     func newFile(on id: String, extension: String) throws -> ScopedFile
+    /// The file system of a file of `newFile`, made or not; its access open.
+    func volume(at file: URL) -> DriveVolume?
 }
 
 extension DriveProviding {
+    public func volume(at file: URL) -> DriveVolume? { DriveVolume(of: file) }
+
     public func drive(_ id: String) -> ExternalDrive? { drives.first { $0.id == id } }
 }

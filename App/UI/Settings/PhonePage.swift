@@ -5,6 +5,15 @@ import SwiftUI
 /// Q17: the app, this phone and its regia.
 struct PhonePage: View {
     @Bindable var model: AppModel
+    let host: CameraHost
+
+    private struct Shared: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    @State private var shared: Shared?
+    @State private var isMaking = false
 
     var body: some View {
         RowsCard {
@@ -17,12 +26,30 @@ struct PhonePage: View {
             InfoRow(title: "Versione", detail: "Protocollo \(ProtocolVersion.current)", value: LiveComposition.appVersion) {
                 PlainIcon(.info)
             }
+            RowLine()
+            Button(action: share) {
+                InfoRow(title: "Registro errori", detail: "Fotocamera e SSD", value: isMaking ? "Preparo…" : "Condividi", leadsOn: true) {
+                    PlainIcon(.file)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isMaking)
+            .accessibilityIdentifier("settings.report")
         }
+        .sheet(item: $shared) { ShareSheet(file: $0.url) }
         Text("Le copie temporanee si cancellano da sole quando la regia conferma.")
             .font(.footnote)
             .foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)
         if model.record != nil || model.isUnpairing { unpair }
+    }
+
+    private func share() {
+        isMaking = true
+        Task {
+            shared = await host.makeReport().map(Shared.init)
+            isMaking = false
+        }
     }
 
     /// Name and address of the computer.

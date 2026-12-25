@@ -12,6 +12,9 @@ public final class TakeStorage {
     public var target: SaveTarget
     /// The ids of those that do not answer: no take waits for them.
     public private(set) var busy: Set<String> = []
+    /// Those that refuse every file, by id, and what iOS says of them. Until
+    /// they are unplugged.
+    public private(set) var notWritable: [String: DriveVolume] = [:]
     /// Measured this time the drive was connected, by its id.
     public private(set) var speeds: [String: DriveSpeed] = [:]
     /// The drive being measured.
@@ -39,8 +42,13 @@ public final class TakeStorage {
     @ObservationIgnored var speedTest: DriveSpeedTest
     /// Measured, or impossible to: not again until it is plugged in again.
     @ObservationIgnored private var tried: Set<String> = []
+    /// Tried with an empty file, whatever came of it: the same.
+    @ObservationIgnored private var checked: Set<String> = []
+    /// How many times a drive went away: an answer from before says nothing.
+    @ObservationIgnored private var departures = 0
     @ObservationIgnored private var listening: Task<Void, Never>?
-    @ObservationIgnored private var test: (run: Task<Void, Never>, end: Later<Bool>)?
+    /// The write check or the speed test: one at a time.
+    @ObservationIgnored private var test: (id: String, run: Task<Void, Never>, end: Later<Bool>)?
     /// A drive may take its time to say how much is free: its own queue, and
     /// one question at a time.
     @ObservationIgnored private let asking = DispatchQueue(label: "cutman.camera.drives", qos: .utility)
@@ -95,7 +103,10 @@ public final class TakeStorage {
         if now != drives { drives = now }
         for id in before.subtracting(now.map(\.id)) {
             speeds[id] = nil
+            notWritable[id] = nil
             tried.remove(id)
+            checked.remove(id)
+            departures += 1
         }
         let new = Set(now.map(\.id)).subtracting(before)
         if let id = shut, new.contains(id) { shut = nil }
@@ -122,7 +133,9 @@ public final class TakeStorage {
     }
 
     public func plan(_ format: SaveFormat, _ now: SaveConditions) -> TakePlan {
-        TakePlan(format: format, target: target, now: now, drives: drives, busy: busy, access: access)
+        TakePlan(
+            format: format, target: target, now: now, drives: drives, busy: busy, notWritable: Set(notWritable.keys),
+            access: access)
     }
 
     /// What to say before recording; `nil` = all as chosen.
@@ -147,46 +160,73 @@ public final class TakeStorage {
         return min(phone, drive.minutesLeft())
     }
 
-    // MARK: - Speed
+    // MARK: - Tests of the drive
 
-    /// Measures the chosen drive, once, when ProRes goes there. Never while
-    /// recording, nor while a file is being closed.
+    /// Never while recording, nor while a file is being closed.
+    private var canTest: Bool { test == nil && closing.isEmpty && !isInUse }
+
+    /// Finds out whether the chosen drive takes files, once for every time it
+    /// is plugged in.
+    public func checkIfNeeded() async {
+        guard canTest, access == .granted, let id = drive?.id, checked.insert(id).inserted else { return }
+        let (check, before) = (speedTest.writeCheck, departures)
+        await run(on: id) { [weak self] in
+            let answer = await Blocking.run { check.run(on: id) }
+            self?.checked(id, answer, before)
+        }
+    }
+
+    private func checked(_ id: String, _ answer: DriveWriteCheck.Answer, _ before: Int) {
+        // It may be another drive by now, or the same formatted meanwhile.
+        guard departures == before else {
+            checked.remove(id)
+            return
+        }
+        if case .notWritable(let volume) = answer { notWritable[id] = volume }
+    }
+
+    /// Measures the chosen drive, once, when ProRes goes there.
     public func measureIfNeeded(for plan: TakePlan) async {
-        guard plan.second?.format == .logProRes, let id = drive?.id, testing == nil, closing.isEmpty,
-            tried.insert(id).inserted
+        guard canTest, plan.second?.format == .logProRes, let id = drive?.id, tried.insert(id).inserted
         else { return }
         testing = id
-        let (speedTest, end) = (speedTest, Later<Bool>())
-        let run = Task { [weak self] in
+        await run(on: id) { [weak self, speedTest] in
             let result: Result<DriveSpeed, any Error>
             do { result = .success(try await speedTest.run(on: id)) } catch { result = .failure(error) }
             self?.measured(id, result)
+        }
+    }
+
+    private func run(on id: String, _ work: @escaping @MainActor () async -> Void) async {
+        let end = Later<Bool>()
+        let run = Task { [weak self] in
+            await work()
+            self?.test = nil
+            self?.busy.remove(id)
+            // Its file is gone: the free space is right again.
+            self?.refresh()
             end.set(true)
         }
-        test = (run, end)
+        test = (id, run, end)
         await run.value
     }
 
     private func measured(_ id: String, _ result: Result<DriveSpeed, any Error>) {
-        test = nil
         testing = nil
-        busy.remove(id)
         switch result {
         case .success(let speed): if drives.contains(where: { $0.id == id }) { speeds[id] = speed }
         // For a take: measured after it.
         case .failure(is CancellationError): tried.remove(id)
         case .failure: break
         }
-        // Its file is gone: the free space is right again.
-        refresh()
     }
 
     /// Returns when the drive is free, or is known not to answer.
-    func stopMeasuring() async {
-        guard let test, let id = testing, !busy.contains(id) else { return }
+    func stopTesting() async {
+        guard let test, !busy.contains(test.id) else { return }
         test.run.cancel()
-        guard await test.end.get(within: TakeRecorder.moment) == nil, testing == id else { return }
-        busy.insert(id)
+        guard await test.end.get(within: TakeRecorder.moment) == nil, self.test?.id == test.id else { return }
+        busy.insert(test.id)
     }
 
     // MARK: - The take
@@ -196,7 +236,8 @@ public final class TakeStorage {
         _ format: SaveFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates,
         store: RecordingStore, date: @escaping @Sendable () -> Date = Date.init
     ) async -> Take {
-        await stopMeasuring()
+        let known = notWritable.keys
+        await stopTesting()
         let plan = plan(format, now)
         let id = UUID()
         current = (id, plan, hasBegun: false, isOver: false)
@@ -205,7 +246,11 @@ public final class TakeStorage {
         earlierNotice = nil
         takeNotice = plan.waitsForDrive ? .openingDrive : nil
         // Shown nowhere until now: it was found out here.
-        if case .driveNotReady(.busy, _) = plan.notice { takeNotice = plan.notice }
+        switch plan.notice {
+        case .driveNotReady(.busy, _): takeNotice = plan.notice
+        case .driveNotReady(.notWritable, _) where known != notWritable.keys: takeNotice = plan.notice
+        default: break
+        }
         return Take(
             plan: plan, store: store, drives: provider, settings: settings, rates: rates, now: date, id: id,
             secondStopped: { [weak self] stop in Task { @MainActor in self?.stopped(stop, plan, id) } },
@@ -302,8 +347,9 @@ public final class TakeStorage {
 
 #if DEBUG
     extension TakeStorage {
-        /// For the fixtures: as if the test had just run, without its gigabytes.
+        /// For the fixtures: as if both tests had just run, without their files.
         public func pretend(_ speed: DriveSpeed, of id: String) {
+            checked.insert(id)
             tried.insert(id)
             speeds[id] = speed
         }

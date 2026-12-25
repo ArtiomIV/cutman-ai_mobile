@@ -38,6 +38,9 @@
         }
         private var sound = [AudioLevel(decibels: -18, isClipping: false), AudioLevel(decibels: -22, isClipping: false)]
         private let now: @Sendable () -> Date
+        /// It does not start, until this is `nil`.
+        var failing: NSError? { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
+        private var broken = Fixture.brokenCamera
 
         /// - Parameter hasLog: every lens gives Apple Log, whatever the rate.
         init(hasLog: Bool = false, now: @escaping @Sendable () -> Date) {
@@ -76,8 +79,9 @@
         }
 
         /// The real one takes a moment.
-        func start() async {
+        func start() async throws {
             if Fixture.cameraDelay > 0 { try? await Task.sleep(for: .seconds(Fixture.cameraDelay)) }
+            if let error = lock.withLock({ broken }) { throw error }
             lock.withLock { isRunning = true }
             layer?.start { [weak self] in self?.look }
         }
@@ -243,6 +247,11 @@
 
         /// The camera takes its time to open (`-cutmanCameraDelay 1.5`).
         static let cameraDelay = UserDefaults.standard.double(forKey: "cutmanCameraDelay")
+        /// It never opens, with this code (`-cutmanCameraBroken 11819` = -11819).
+        static var brokenCamera: NSError? {
+            let code = UserDefaults.standard.integer(forKey: "cutmanCameraBroken")
+            return code == 0 ? nil : NSError(domain: AVFoundationErrorDomain, code: -code)
+        }
         /// The picture goes through `CameraPreview`, as on a phone
         /// (`-cutmanLayer YES`): whole, without looks nor comparisons.
         static let wantsLayer = UserDefaults.standard.bool(forKey: "cutmanLayer")
@@ -269,7 +278,8 @@
                 model: model,
                 parts: CameraParts(
                     makeDriver: { [hasLog = self == .cameraSSD] in FixtureCamera(hasLog: hasLog, now: { dial.now }) },
-                    makeLibrary: { library }, store: store, drives: drive ?? SystemDrives(),
+                    makeLibrary: { library }, store: store,
+                    journal: store.map { CameraJournal(folder: $0.root) }, drives: drive ?? SystemDrives(),
                     saveCopy: { _ in !noPhotos },
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
