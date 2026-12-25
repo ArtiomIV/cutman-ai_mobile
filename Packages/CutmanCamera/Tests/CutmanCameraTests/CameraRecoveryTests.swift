@@ -73,7 +73,10 @@ struct CameraRecoveryTests {
         let calls = driver.calls
         try await Task.sleep(for: .milliseconds(80))
         #expect(driver.calls == calls, "no more by itself")
-        // «Riprova».
+        // «Riprova», twice.
+        await camera.close()
+        await open(camera)
+        #expect(camera.state == .off, "with the quick tries again")
         fail(0, way)
         await camera.close()
         await open(camera)
@@ -358,6 +361,24 @@ struct CameraRecoveryTests {
         latch.open()
         await leaving.value
         #expect(count("start") == 0 && driver.calls.last == "stop" && camera.state == .off)
+    }
+
+    /// «Riprova» while a try waits for its frames: that one ends without being
+    /// written down as a failure.
+    @Test func tappedDuringATry() async throws {
+        let camera = try made()
+        camera.frameSeconds = 20
+        driver.isBlind = true
+        fail(1, .configure)
+        await open(camera)
+        try await until { count("start") == 1 }
+        await camera.close()
+        driver.isBlind = false
+        await open(camera)
+        #expect(camera.state == .ready && camera.failure == nil)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(count("wide 30") == 3, "\(driver.calls)")
+        #expect(await written(camera).map(\.stage) == [.configure])
     }
 
     @Test func notBehindAnotherApp() async throws {
