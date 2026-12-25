@@ -3245,7 +3245,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: cancelled by the control room"
+            "value" : "Stopped: cancelled by control room"
           }
         },
         "it" : {
@@ -3330,7 +3330,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: the control room is low on space"
+            "value" : "Stopped: control room low on space"
           }
         },
         "it" : {
@@ -3347,7 +3347,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: the control room refused the file"
+            "value" : "Stopped: control room refused the file"
           }
         },
         "it" : {
@@ -3364,7 +3364,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: the control room refused the upload"
+            "value" : "Stopped: control room refused the upload"
           }
         },
         "it" : {
@@ -3381,7 +3381,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: the control room doesn't answer"
+            "value" : "Stopped: control room doesn't answer"
           }
         },
         "it" : {
@@ -3398,7 +3398,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped: the control room is busy"
+            "value" : "Stopped: control room is busy"
           }
         },
         "it" : {
@@ -3619,7 +3619,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Until the end of the event, new videos only. Don't close the app by swiping it away."
+            "value" : "New videos only, until the event ends. Don't swipe the app closed."
           }
         },
         "it" : {
@@ -3925,7 +3925,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Already in the control room: delivered"
+            "value" : "Already delivered"
           }
         },
         "it" : {
@@ -3942,7 +3942,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Already in the control room: delivered at %@"
+            "value" : "Already delivered at %@"
           }
         },
         "it" : {
@@ -4197,7 +4197,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The videos already recorded don't change."
+            "value" : "Videos already recorded don't change."
           }
         },
         "it" : {
@@ -4214,7 +4214,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New videos stay in Photos: you send them"
+            "value" : "You send new videos from Photos"
           }
         },
         "it" : {
@@ -5115,7 +5115,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The video is partly sent (%@). Remove it?"
+            "value" : "Video partly sent (%@). Remove it?"
           }
         },
         "it" : {
@@ -5540,7 +5540,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Being checked by the control room…"
+            "value" : "Control room is checking…"
           }
         },
         "it" : {
@@ -5659,7 +5659,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can record in the meantime."
+            "value" : "You can record meanwhile."
           }
         },
         "it" : {
@@ -5676,7 +5676,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can record in the meantime. Phone and PC on the same Wi-Fi network, and receiving from phones on in the control room."
+            "value" : "You can record meanwhile. Same Wi-Fi for phone and PC, and receiving from phones on in the control room."
           }
         },
         "it" : {
@@ -7655,7 +7655,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No presets. Save the values of now."
+            "value" : "No presets. Save the current values."
           }
         },
         "it" : {
@@ -7672,7 +7672,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No presets. “+” saves the values of now."
+            "value" : "No presets. “+” saves the current values."
           }
         },
         "it" : {
@@ -8403,7 +8403,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New preset from the values of now"
+            "value" : "New preset from the current values"
           }
         },
         "it" : {
@@ -8794,7 +8794,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To use it, turn on “Use the control room”."
+            "value" : "Turn on “Use the control room” first."
           }
         },
         "it" : {
@@ -10382,7 +10382,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save to the preset"
+            "value" : "Save to preset"
           }
         },
         "it" : {
@@ -12031,7 +12031,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Back to the preset"
+            "value" : "Back to preset"
           }
         },
         "it" : {
@@ -12626,7 +12626,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "already in the control room"
+            "value" : "already delivered"
           }
         },
         "it" : {
@@ -12643,7 +12643,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "already in the control room at %@"
+            "value" : "already delivered at %@"
           }
         },
         "it" : {
