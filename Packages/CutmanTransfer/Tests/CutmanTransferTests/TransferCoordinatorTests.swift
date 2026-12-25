@@ -87,12 +87,15 @@ struct TransferCoordinatorTests {
         let ready = try await prepared(env, coordinator, data: data)
         let uploadID = try #require(try await coordinator.send(ready.id).uploadID)
         await transport.fail(uploadID, 1, with: .transport(.networkConnectionLost))  // resent after a real wait
-        let deadline = ContinuousClock.now + .seconds(10)
+        // Generous: right after a boot the whole suite took 20 s instead of 5.
+        let deadline = ContinuousClock.now + .seconds(40)
         while try await item(coordinator, ready.id).state != .delivered, ContinuousClock.now < deadline {
             await transport.deliverAll()
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(try await item(coordinator, ready.id).state == .delivered)
+        let last = try await item(coordinator, ready.id)
+        let asked = await env.regia.statusCalls
+        #expect(last.state == .delivered, "\(last.state), \(String(describing: last.stopReason)), asked \(asked) times")
         #expect(await env.regia.assembled(uploadID) == data)
         #expect(await transport.startCalls == [[0, 1, 2], [1]])
     }
