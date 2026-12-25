@@ -14,7 +14,7 @@ struct CameraSendingTests {
 
     /// A phone with its camera, its library, its clock and what survives a relaunch.
     @MainActor
-    private struct Phone {
+    private struct Phone: QueueOwner {
         var h: Harness
         let clock: TestClock
         let camera = FakeCamera([])
@@ -85,16 +85,14 @@ struct CameraSendingTests {
                 event: EventRef(eventID: id, name: "Serata \(id)")))
     }
 
-    private func settle() async throws { try await Task.sleep(for: .milliseconds(120)) }
-
-    /// Everything that looks again for videos to queue.
-    private func wakeUp(_ phone: Phone) async throws -> AppModel {
+    /// Everything that looks again for videos to queue, and what is in it then.
+    private func wakeUp(_ phone: Phone, _ expected: Set<String>) async throws -> AppModel {
         let model = await phone.launch()
         await model.catchUpRecordings()
         model.setActive(false)
         await model.backgroundWake()
         model.setActive(true)
-        try await settle()
+        try await phone.settles(on: expected)
         return model
     }
 
@@ -107,13 +105,13 @@ struct CameraSendingTests {
         #expect(!model.sendsCameraVideos)
         await phone.end(phone.begin("before", model), model)
         phone.film("before")
-        #expect(try await phone.queue().isEmpty)
+        try await phone.expectQueue([])
 
         await phone.turn(true, model)
         #expect(model.sendsCameraVideos)
         await phone.end(phone.begin("A", model), model)
         phone.film("A")
-        try await settle()
+        try await phone.settles(on: ["cam1-A", "pk1-A"])
         await phone.turn(false, model)
         #expect(model.toast.current?.text == "Invio automatico spento. Finisco i 2 video già in coda.")
         #expect(!model.sendsCameraVideos)
@@ -123,16 +121,14 @@ struct CameraSendingTests {
         await phone.turn(true, model)
         await phone.end(phone.begin("B", model), model)
         phone.film("B")
-        try await settle()
         let expected: Set = ["cam1-A", "pk1-A", "cam1-B", "pk1-B"]
-        #expect(try await phone.queue() == expected)
+        try await phone.settles(on: expected)
         model.stop()
 
-        let again = try await wakeUp(phone)
-        #expect(try await phone.queue() == expected)
+        let again = try await wakeUp(phone, expected)
         // The app frees its own movie only after asking the camera, which
         // knows whether the gallery has it.
-        #expect(phone.camera.log.contains("removed cam1-off false"))
+        try await eventually("cam1-off freed") { phone.camera.log.contains("removed cam1-off false") }
         #expect(!phone.camera.log.contains("removed cam1-A false"))
         again.stop()
     }
@@ -154,7 +150,7 @@ struct CameraSendingTests {
         let second = phone.file("second")
         await phone.end(first, model)
         await phone.end(second, model)
-        #expect(try await phone.queue() == ["cam1-first", "cam1-second"])
+        try await phone.expectQueue(["cam1-first", "cam1-second"])
 
         await phone.turn(true, model)
         let third = phone.begin("crash", model)
@@ -163,8 +159,7 @@ struct CameraSendingTests {
         model.stop()
         // Found again by the next launch.
         phone.camera.add(third)
-        try await wakeUp(phone).stop()
-        #expect(try await phone.queue() == ["cam1-first", "cam1-second", "cam1-crash"])
+        try await wakeUp(phone, ["cam1-first", "cam1-second", "cam1-crash"]).stop()
     }
 
     @Test("begun while off: it does not go, though it is on before it ends; nor all its files, nor after a crash")
@@ -177,7 +172,7 @@ struct CameraSendingTests {
         let second = phone.file("second")
         await phone.end(first, model)
         await phone.end(second, model)
-        #expect(try await phone.queue().isEmpty)
+        try await phone.expectQueue([])
         #expect(model.isLeftOut(recordingID: "cam1-first") && model.isLeftOut(recordingID: "cam1-second"))
 
         await phone.turn(false, model)
@@ -185,10 +180,9 @@ struct CameraSendingTests {
         await phone.turn(true, model)
         model.stop()
         phone.camera.add(third)
-        let again = try await wakeUp(phone)
-        #expect(try await phone.queue().isEmpty)
+        let again = try await wakeUp(phone, [])
         await phone.end(phone.begin("next", again), again)
-        #expect(try await phone.queue() == ["cam1-next"])
+        try await phone.expectQueue(["cam1-next"])
     }
 
     @Test("the regia's evening changes, or 18 hours pass, during a recording: it goes, the next one does not")
@@ -209,7 +203,7 @@ struct CameraSendingTests {
             let next = phone.begin("next", model)
             #expect(model.autoSendSince == nil && !model.isLastTakeSent)
             await phone.end(next, model)
-            #expect(try await phone.queue() == ["cam1-last"], "\(isTimeUp ? "18 hours" : "another evening")")
+            try await phone.expectQueue(["cam1-last"], "\(isTimeUp ? "18 hours" : "another evening")")
         }
     }
 
@@ -224,7 +218,7 @@ struct CameraSendingTests {
         phone.h.leaveAutoSendOn(since: phone.clock.now)
         phone.camera.add(phone.file("on"))
         let model = await phone.launch()
-        #expect(try await phone.queue() == [queued.recordingID, "cam1-on"])
+        try await phone.expectQueue([queued.recordingID, "cam1-on"])
         #expect(model.isLeftOut(recordingID: "cam1-off"))
     }
 
@@ -243,11 +237,11 @@ struct CameraSendingTests {
         await phone.end(phone.begin("A", model), model)
         phone.film("A")
         await model.catchUpRecordings()
-        #expect(try await phone.queue() == ["cam1-A"])
+        try await phone.expectQueue(["cam1-A"])
         await phone.turn(false, model)
         #expect(model.libraryNotice == nil)
         await phone.end(phone.begin("B", model), model)
-        #expect(try await phone.queue() == ["cam1-A"])
+        try await phone.expectQueue(["cam1-A"])
     }
 
     @Test("one left out, picked by hand in the gallery: the same recording, once")
@@ -255,11 +249,11 @@ struct CameraSendingTests {
         let phone = try Phone(at: start)
         let model = await phone.launch()
         await phone.end(phone.begin("A", model), model)
-        #expect(try await phone.queue().isEmpty)
+        try await phone.expectQueue([])
         // What the app's library says of the copy (`PhotoVideoSource`).
         phone.h.videos.add("copy", name: "CUT_A.MOV", recordingID: "cam1-A")
         await model.addPicked(["copy"])
-        #expect(try await phone.queue() == ["cam1-A"])
+        try await phone.expectQueue(["cam1-A"])
         #expect(!model.isLeftOut(recordingID: "cam1-A"))
         await model.catchUpRecordings()
         #expect(model.items.count == 1)
@@ -280,7 +274,7 @@ struct CameraSendingTests {
         await model.setUsesRegia(true)
         #expect(!model.sendsCameraVideos, "the switch does not come back by itself")
         await model.catchUpRecordings()
-        #expect(try await phone.queue().isEmpty)
+        try await phone.expectQueue([])
     }
 
     @Test("a file for the regia: whenever it is in use, whatever the switch; decided when the recording starts")

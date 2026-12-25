@@ -1,215 +1,100 @@
 import CutmanProtocol
 import Foundation
+import SQLite3
 import SwiftData
 import Testing
 
 @testable import CutmanTransfer
 
-/// The queue as the version before `stopCodeRaw` saved it: the same entity
-/// name, the same attributes, the new one missing. Never change it: it stands
-/// for the stores already on the phones.
-enum BeforeStopCode {
-    @Model
-    final class TransferRecord {
-        @Attribute(.unique) var id: UUID
-        var recordingID: String
-        var assetID: String
-        var originalName: String
-        var creationDate: Date?
-        var expectedSize: Int64?
-        var automatic: Bool
-
-        var stateRaw: String
-        var stopReasonRaw: String?
-        var stopMessage: String?
-
-        var size: Int64?
-        var sha256: String?
-        var partSize: Int64
-        var partHashes: [String]
-
-        var uploadID: String?
-        var eventID: String?
-        var uploadEpoch: Int = 0
-        var confirmedParts: [Int]
-        var alreadyReceived: Bool
-
-        var createdAt: Date
-        var updatedAt: Date
-        var preparedAt: Date?
-        var deliveredAt: Date?
-
-        init(_ saved: SavedTransfer) {
-            id = saved.id
-            recordingID = saved.recordingID
-            assetID = saved.assetID
-            originalName = saved.originalName
-            creationDate = saved.creationDate
-            expectedSize = saved.expectedSize
-            automatic = saved.automatic
-            stateRaw = saved.state.rawValue
-            stopReasonRaw = saved.stopReason?.rawValue
-            stopMessage = saved.stopMessage
-            size = saved.size
-            sha256 = saved.sha256
-            partSize = saved.partSize
-            partHashes = saved.partHashes
-            uploadID = saved.uploadID
-            eventID = saved.eventID
-            uploadEpoch = saved.uploadEpoch
-            confirmedParts = saved.confirmedParts
-            alreadyReceived = saved.alreadyReceived
-            createdAt = saved.createdAt
-            updatedAt = saved.updatedAt
-            preparedAt = saved.preparedAt
-            deliveredAt = saved.deliveredAt
-        }
-    }
-}
-
-/// Every field an item had before the code, to compare the two versions whole.
-struct SavedTransfer: Equatable {
-    var id = UUID()
-    var recordingID: String
-    var assetID = "ABCD-1234/L0/001"
-    var originalName = "IMG_0412.MOV"
-    var creationDate: Date? = Date(timeIntervalSince1970: 1_800_000_000)
-    var expectedSize: Int64? = 123_456
-    var automatic = true
-    var state: TransferState
-    var stopReason: StopReason?
-    var stopMessage: String?
-    var size: Int64?
-    var sha256: String?
-    var partSize: Int64 = 16 * mib
-    var partHashes: [String] = []
-    var uploadID: String?
-    var eventID: String?
-    var uploadEpoch = 0
-    var confirmedParts: [Int] = []
-    var alreadyReceived = false
-    var createdAt: Date
-    var updatedAt = Date(timeIntervalSince1970: 1_800_000_900)
-    var preparedAt: Date?
-    var deliveredAt: Date?
-
-    init(_ recordingID: String, _ state: TransferState, at second: Double) {
-        self.recordingID = recordingID
-        self.state = state
-        createdAt = Date(timeIntervalSince1970: 1_800_000_100 + second)
-    }
-
-    init(_ item: TransferItem) {
-        id = item.id
-        recordingID = item.recordingID
-        assetID = item.assetID
-        originalName = item.originalName
-        creationDate = item.creationDate
-        expectedSize = item.expectedSize
-        automatic = item.automatic
-        state = item.state
-        stopReason = item.stopReason
-        stopMessage = item.stopMessage
-        size = item.size
-        sha256 = item.sha256
-        partSize = item.partSize
-        partHashes = item.partHashes
-        uploadID = item.uploadID
-        eventID = item.eventID
-        uploadEpoch = item.uploadEpoch
-        confirmedParts = item.confirmedParts
-        alreadyReceived = item.alreadyReceived
-        createdAt = item.createdAt
-        updatedAt = item.updatedAt
-        preparedAt = item.preparedAt
-        deliveredAt = item.deliveredAt
-    }
-}
-
+/// `Fixtures/queue-5691606`: written on the iPhone simulator by the code of
+/// commit 5691606, the build in use when `stopCodeRaw` came, with one item per
+/// state and every optional field both empty and filled. `queue.txt` is what
+/// that build read back from it. `killed/` is the same queue taken while the
+/// app still had it open: the last changes are only in SQLite's journal, as
+/// after iOS killed it.
+///
+/// Never write the old store here from a copy of the old `@Model`. Two models
+/// with one entity name in a process are mixed up by SwiftData: the parallel
+/// tests died on "Cannot find stopCodeRaw" (T16.38).
 @Suite("A queue saved by the version before the regia's code")
 struct TransferStoreUpgradeTests {
-    /// One item per state, with every optional field filled somewhere.
-    private static func queue() -> [SavedTransfer] {
-        var waiting = SavedTransfer("pk1-waiting", .toPrepare, at: 0)
-        waiting.creationDate = nil
-        waiting.expectedSize = nil
-        waiting.automatic = false
+    private static let written = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/queue-5691606")
 
-        var queued = SavedTransfer("pk1-queued", .queued, at: 1)
-        queued.size = 40 * mib
-        queued.sha256 = String(repeating: "b", count: 64)
-        queued.partHashes = ["h0", "h1", "h2"]
-        queued.preparedAt = Date(timeIntervalSince1970: 1_800_000_500)
-
-        var sending = queued
-        sending.id = UUID()
-        sending.recordingID = "pk1-sending"
-        sending.state = .sending
-        sending.createdAt = Date(timeIntervalSince1970: 1_800_000_102)
-        sending.uploadID = "3uLvTqFU_bQV6zczkl_1EQ"
-        sending.eventID = "evt_1"
-        sending.uploadEpoch = 4
-        sending.confirmedParts = [0, 2]
-
-        var refused = queued
-        refused.id = UUID()
-        refused.recordingID = "pk1-refused"
-        refused.state = .stopped
-        refused.createdAt = Date(timeIntervalSince1970: 1_800_000_103)
-        refused.stopReason = .refused
-        refused.stopMessage = "Richiesta non valida: aggiorna l'app."
-
-        var unreachable = SavedTransfer("pk1-unreachable", .stopped, at: 4)
-        unreachable.stopReason = .regiaUnreachable
-
-        var delivered = sending
-        delivered.id = UUID()
-        delivered.recordingID = "pk1-delivered"
-        delivered.state = .delivered
-        delivered.createdAt = Date(timeIntervalSince1970: 1_800_000_105)
-        delivered.confirmedParts = [0, 1, 2]
-        delivered.alreadyReceived = true
-        delivered.deliveredAt = Date(timeIntervalSince1970: 1_800_000_800)
-
-        return [waiting, queued, sending, refused, unreachable, delivered, SavedTransfer("pk1-cancelled", .cancelled, at: 6)]
-    }
-
-    /// Writes the old store and lets go of it, as an app that was closed.
-    private static func write(_ queue: [SavedTransfer], at url: URL) throws {
-        try autoreleasepool {
-            let container = try TransferStore.makeContainer(
-                of: BeforeStopCode.TransferRecord.self, ModelConfiguration(url: url))
-            let context = ModelContext(container)
-            for saved in queue { context.insert(BeforeStopCode.TransferRecord(saved)) }
-            try context.save()
-        }
-    }
-
-    /// `Fixtures/queue-5691606`: written on the iPhone simulator by the code
-    /// of commit 5691606, the build in use when `stopCodeRaw` came, with one
-    /// item per state. `queue.txt` is what that build read back from it.
-    /// `killed/` is the same queue taken while the app still had it open: the
-    /// last changes are only in SQLite's journal, as after iOS killed it.
-    @Test("a store written by the build before opens, whole", arguments: ["", "killed"])
-    func realStore(variant: String) async throws {
-        let written = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/queue-5691606")
-        let folder = TemporaryFolder()
+    /// A copy of the old store, to open and change.
+    private static func oldStore(_ variant: String, in folder: TemporaryFolder) throws -> URL {
         let from = written.appendingPathComponent(variant)
         for name in try FileManager.default.contentsOfDirectory(atPath: from.path) where name.hasPrefix("queue.store") {
             try FileManager.default.copyItem(
                 at: from.appendingPathComponent(name), to: folder.url.appendingPathComponent(name))
         }
-        let expected = try String(contentsOf: written.appendingPathComponent("queue.txt"), encoding: .utf8)
+        return folder.url.appendingPathComponent("queue.store")
+    }
 
-        let url = folder.url.appendingPathComponent("queue.store")
+    private static func open(_ url: URL) throws -> TransferStore {
+        TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
+    }
+
+    /// If the file had the new column already, or missed another one, the
+    /// tests below would not be about the change of T16.36.
+    @Test("the old store is the same table, without the new column", arguments: ["", "killed"])
+    func onlyTheCodeIsNew(variant: String) throws {
+        let folder = TemporaryFolder()
+        let columns = try Self.columns(of: "ZTRANSFERRECORD", at: Self.oldStore(variant, in: folder))
+        let now = try #require(Schema([TransferRecord.self]).entities.first)
+        #expect(now.name == "TransferRecord")
+        let missing = now.attributesByName.keys.filter { !columns.contains("Z" + $0.uppercased()) }
+        #expect(missing == ["stopCodeRaw"])
+        #expect(now.attributesByName["stopCodeRaw"]?.isOptional == true, "no value needed for the old items")
+    }
+
+    @Test("it opens, and nothing in the queue is lost or changed", arguments: ["", "killed"])
+    func nothingIsLost(variant: String) async throws {
+        let expected = try String(contentsOf: Self.written.appendingPathComponent("queue.txt"), encoding: .utf8)
+        let folder = TemporaryFolder()
+        let url = try Self.oldStore(variant, in: folder)
         for launch in 1...2 {
-            let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
+            let store = try Self.open(url)
             let items = try await store.items()
             #expect(items.count == 9, "launch \(launch)")
             #expect(Self.lines(items) == expected, "launch \(launch)")
-            #expect(items.allSatisfy { $0.stopCode == nil })
+            #expect(items.allSatisfy { $0.stopCode == nil }, "no code is made up for an old item")
+            // The videos are still recognised: not queued a second time (only a
+            // cancelled one may be, by rule).
+            for item in items where item.state != .cancelled {
+                let again = NewTransfer(
+                    recordingID: item.recordingID, assetID: "x", originalName: "x.MOV", creationDate: nil,
+                    expectedSize: nil, automatic: true)
+                #expect(try await store.enqueue(again).id == item.id, "\(item.recordingID)")
+            }
+            #expect(try await store.items().count == items.count)
         }
+    }
+
+    @Test("the old items go on, and a new stop keeps its code, after another launch too", arguments: ["", "killed"])
+    func goesOn(variant: String) async throws {
+        let folder = TemporaryFolder()
+        let url = try Self.oldStore(variant, in: folder)
+        let refused: UUID
+        let sending: UUID
+        do {
+            let store = try Self.open(url)
+            let items = try await store.items()
+            refused = try #require(items.first { $0.recordingID == "pk1-refused" }).id
+            sending = try #require(items.first { $0.recordingID == "pk1-sending" }).id
+            #expect(try await store.update(refused, event: .reprepare).state == .toPrepare)
+            var patch = TransferPatch()
+            patch.stopMessage = "Richiesta non valida: aggiorna l'app."
+            patch.stopCode = .validationError
+            try await store.update(sending, event: .stop(.refused), patch)
+        }
+        let reopened = try Self.open(url)
+        let stopped = try #require(try await reopened.item(sending))
+        #expect(stopped.state == .stopped && stopped.stopReason == .refused)
+        #expect(stopped.stopCode == .validationError)
+        #expect(stopped.stopMessage == "Richiesta non valida: aggiorna l'app.")
+        #expect(try await reopened.item(refused)?.state == .toPrepare)
+        #expect(try await reopened.items().count == 9)
     }
 
     /// Every field but the new one, as the old build wrote `queue.txt`.
@@ -229,59 +114,19 @@ struct TransferStoreUpgradeTests {
         }.joined(separator: "\n\n") + "\n"
     }
 
-    /// If these differ, SwiftData would read the old store as another table,
-    /// and the test below would prove nothing.
-    @Test("the old record is the same table, without the new column")
-    func onlyTheCodeIsNew() throws {
-        let before = try #require(Schema([BeforeStopCode.TransferRecord.self]).entities.first)
-        let now = try #require(Schema([TransferRecord.self]).entities.first)
-        #expect(before.name == now.name)
-        let added = Set(now.attributesByName.keys).subtracting(before.attributesByName.keys)
-        #expect(added == ["stopCodeRaw"])
-        #expect(Set(before.attributesByName.keys).isSubset(of: now.attributesByName.keys))
-        #expect(now.attributesByName["stopCodeRaw"]?.isOptional == true, "no value needed for the old items")
-    }
-
-    @Test("it opens, and nothing in the queue is lost or changed")
-    func nothingIsLost() async throws {
-        let folder = TemporaryFolder()
-        let url = folder.url.appendingPathComponent("queue.store")
-        let queue = Self.queue()
-        try Self.write(queue, at: url)
-
-        let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
-        let items = try await store.items()
-        #expect(items.map(SavedTransfer.init) == queue)
-        #expect(items.allSatisfy { $0.stopCode == nil }, "no code is made up for an old item")
-        // The video is still recognised: not queued a second time.
-        let again = NewTransfer(
-            recordingID: "pk1-refused", assetID: "x", originalName: "x.MOV", creationDate: nil, expectedSize: nil,
-            automatic: true)
-        #expect(try await store.enqueue(again).id == queue[3].id)
-        #expect(try await store.items().count == queue.count)
-    }
-
-    @Test("the old items go on, and a new stop keeps its code, after another launch too")
-    func goesOn() async throws {
-        let folder = TemporaryFolder()
-        let url = folder.url.appendingPathComponent("queue.store")
-        let queue = Self.queue()
-        try Self.write(queue, at: url)
-        let (refused, sending) = (queue[3].id, queue[2].id)
-        do {
-            let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
-            #expect(try await store.update(refused, event: .reprepare).state == .toPrepare)
-            var patch = TransferPatch()
-            patch.stopMessage = "Richiesta non valida: aggiorna l'app."
-            patch.stopCode = .validationError
-            try await store.update(sending, event: .stop(.refused), patch)
+    /// The table as SQLite has it, read without SwiftData (which would add
+    /// the new column by opening it).
+    private static func columns(of table: String, at url: URL) throws -> Set<String> {
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        try #require(sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try #require(sqlite3_prepare_v2(database, "PRAGMA table_info(\(table))", -1, &statement, nil) == SQLITE_OK)
+        var names: Set<String> = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let name = sqlite3_column_text(statement, 1) { names.insert(String(cString: name)) }
         }
-        let reopened = TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
-        let stopped = try #require(try await reopened.item(sending))
-        #expect(stopped.state == .stopped && stopped.stopReason == .refused)
-        #expect(stopped.stopCode == .validationError)
-        #expect(stopped.stopMessage == "Richiesta non valida: aggiorna l'app.")
-        #expect(try await reopened.item(refused)?.state == .toPrepare)
-        #expect(try await reopened.items().count == queue.count)
+        return names
     }
 }

@@ -14,7 +14,7 @@ struct AutoSendRuleTests {
 
     /// A phone, its library, its clock and what survives a relaunch.
     @MainActor
-    private struct Phone {
+    private struct Phone: QueueOwner {
         var h: Harness
         let clock: TestClock
 
@@ -61,8 +61,6 @@ struct AutoSendRuleTests {
                 event: id.map { EventRef(eventID: $0, name: "Serata \($0)") }))
     }
 
-    private func settle() async throws { try await Task.sleep(for: .milliseconds(120)) }
-
     // MARK: - On, off, on
 
     @Test("on, film A, off, film B, on, film C: A and C, never B; nor after a relaunch, a wake, a return in front")
@@ -82,22 +80,20 @@ struct AutoSendRuleTests {
         await model.setAutoSend(true)
         phone.clock.advance(1)
         phone.film("C")
-        try await settle()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.settles(on: ["pk1-A", "pk1-C"])
         model.stop()
 
         // Killed, and launched again.
         let again = await phone.launch()
         await again.catchUpRecordings()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.expectQueue(["pk1-A", "pk1-C"])
         // iOS wakes it.
         again.setActive(false)
         await again.backgroundWake()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.expectQueue(["pk1-A", "pk1-C"])
         // Back in front.
         again.setActive(true)
-        try await settle()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.settles(on: ["pk1-A", "pk1-C"])
         again.stop()
     }
 
@@ -114,11 +110,11 @@ struct AutoSendRuleTests {
         model.stop()
         let again = await phone.launch()
         await again.catchUpRecordings()
-        #expect(try await phone.queue().isEmpty)
+        try await phone.expectQueue([])
         // Picked by hand it goes.
         phone.h.videos.add("B", name: "IMG_B.MOV")
         await again.addPicked(["B"])
-        #expect(try await phone.queue() == ["pk1-B"])
+        try await phone.expectQueue(["pk1-B"])
         #expect(again.automaticVideos.isEmpty)
     }
 
@@ -139,9 +135,9 @@ struct AutoSendRuleTests {
         phone.h.videos.record(between)
         phone.clock.advance(0.2)
         phone.film("C")
-        try await settle()
+        try await phone.settles(on: ["pk1-A", "pk1-C"])
         await model.catchUpRecordings()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.expectQueue(["pk1-A", "pk1-C"])
     }
 
     @Test("off and on again while the last look is still queueing: the second switch-on stays, both videos are in")
@@ -164,8 +160,7 @@ struct AutoSendRuleTests {
         #expect(model.toast.current?.text.contains("spento") == false)
         phone.clock.advance(1)
         phone.film("C")
-        try await settle()
-        #expect(try await phone.queue() == ["pk1-A", "pk1-C"])
+        try await phone.settles(on: ["pk1-A", "pk1-C"])
     }
 
     @Test("on while already on changes nothing: the instant does not move")
@@ -195,9 +190,9 @@ struct AutoSendRuleTests {
         phone.film("B")
         await gate.open()
         await off.value
-        try await settle()
+        try await phone.settles(on: ["pk1-A"])
         await model.catchUpRecordings()
-        #expect(try await phone.queue() == ["pk1-A"])
+        try await phone.expectQueue(["pk1-A"])
     }
 
     @Test("killed while on: what was filmed meanwhile is found, from the same instant")
@@ -225,7 +220,7 @@ struct AutoSendRuleTests {
         let model = await phone.launch()
         #expect(model.autoSendSince == nil)
         #expect(await model.catchUpRecordings() == 1)
-        #expect(try await phone.queue() == ["pk1-A"])
+        try await phone.expectQueue(["pk1-A"])
         #expect(phone.h.prefs.autoSend == AutoSendState())
     }
 
@@ -277,7 +272,7 @@ struct AutoSendRuleTests {
         await model.backgroundWake()
         defer { model.stop() }
         #expect(model.autoSendSince == nil)
-        #expect(try await phone.queue() == ["pk1-A"], "the pass that turns it off queues nothing; A goes on")
+        try await phone.expectQueue(["pk1-A"], "the pass that turns it off queues nothing; A goes on")
         #expect(model.autoSendDetail == "Si è spento da solo: in regia è cambiata la serata. Se ti serve, riaccendilo.")
         let message = "Invio automatico spento da solo: in regia è cambiata la serata."
         #expect(phone.h.prefs.unsaid == [message], "nobody was looking")
@@ -299,9 +294,8 @@ struct AutoSendRuleTests {
         phone.h.regia.set(me: evening("ev-20"))
         phone.clock.advance(120)
         phone.film("private")
-        try await settle()
-        #expect(model.autoSendSince == nil)
-        #expect(try await phone.queue().isEmpty)
+        try await eventually("off by itself") { model.autoSendSince == nil }
+        try await phone.settles(on: [])
     }
 
     @Test("18 hours: off by itself at launch, at a wake, in front; nothing queued")
@@ -323,10 +317,11 @@ struct AutoSendRuleTests {
                 await model.backgroundWake()
             default:
                 model.setActive(true)
-                try await settle()
+                try await eventually("front") { model.autoSendSince == nil }
+                try await phone.settles(on: [])
             }
             #expect(model.autoSendSince == nil, "\(way)")
-            #expect(try await phone.queue().isEmpty, "\(way)")
+            try await phone.expectQueue([], "\(way)")
             #expect(phone.h.prefs.autoSend == AutoSendState(ended: .timeUp), "\(way)")
             if way == "launch" {
                 #expect(
@@ -378,7 +373,7 @@ struct AutoSendRuleTests {
         let clock = ContinuousClock()
         let took = await clock.measure { _ = await model.catchUpRecordings() }
         #expect(took < .seconds(10))
-        #expect(try await phone.queue() == ["pk1-A"])
+        try await phone.expectQueue(["pk1-A"])
         await gate.open()
     }
 
