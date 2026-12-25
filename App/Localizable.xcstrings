@@ -11079,7 +11079,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It turned itself off: the event in the control room has changed. If you need it, turn it back on."
+            "value" : "Turned itself off: the event has changed. Turn it back on if you need it."
           }
         },
         "it" : {
