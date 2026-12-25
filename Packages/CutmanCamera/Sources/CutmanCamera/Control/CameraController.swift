@@ -317,7 +317,7 @@ public final class CameraController {
             await self.perform(.closedScreen)
             self.apply(.closedScreen)
             // The app may be stopped half-way: the drive would look slow.
-            await self.storage.stopMeasuring()
+            await self.storage.stopTesting()
             self.followValues()
             self.endComparisons()
             self.followThumbnails()
@@ -338,7 +338,7 @@ public final class CameraController {
     /// touches it. What is chosen meanwhile is put in use by `open`.
     public func lend() async {
         isLent = true
-        await storage.stopMeasuring()
+        await storage.stopTesting()
         await lastChange?.value
         // What was already on its way to the camera comes before this.
         await driver.stop()
@@ -577,8 +577,12 @@ public final class CameraController {
     /// Every second or so while the screen is open.
     public func tick() async {
         storage.refresh()
-        // Seconds of writing: not on the way of a tick.
-        if state == .ready { Task { await self.storage.measureIfNeeded(for: self.nextPlan) } }
+        // Not on the way of a tick: a drive takes its time, and the speed test
+        // writes for seconds.
+        Task {
+            if self.state == .ready { await self.storage.checkIfNeeded() }
+            if self.state == .ready { await self.storage.measureIfNeeded(for: self.nextPlan) }
+        }
         checkSpace()
         if space == .stop, state == .recording { await perform(.interrupted(.noSpace)) }
         await readStabilization()

@@ -18,6 +18,7 @@
         private var allowed: DriveAccess
         private var broken = false
         private var full = false
+        private var readOnly = false
         private var given = 0
         private var gates: [Hang: DispatchSemaphore] = [:]
         private var listeners: [AsyncStream<Void>.Continuation] = []
@@ -32,6 +33,14 @@
         var access: DriveAccess { lock.withLock { allowed } }
         /// It is in the list and takes no file.
         var isBroken: Bool { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
+        /// As a file system iOS does not write.
+        var isReadOnly: Bool {
+            get { lock.withLock { readOnly } }
+            set { lock.withLock { readOnly = newValue } }
+        }
+        func volume(at file: URL) -> DriveVolume? {
+            DriveVolume(format: isReadOnly ? "Windows NT File System (NTFS)" : "ExFAT", isReadOnly: isReadOnly)
+        }
         /// From now on it takes nothing more.
         var isFull: Bool { get { lock.withLock { full } } set { lock.withLock { full = newValue } } }
         /// Without those of the speed test.
@@ -73,6 +82,7 @@
             wait(.opening)
             guard drive(id) != nil else { throw DriveError.missing }
             guard !isBroken else { throw DriveError.noFile }
+            guard !isReadOnly else { return ScopedFile(own: folder.appendingPathComponent("DCIM/IMG_0001.\(`extension`)")) }
             let number = lock.withLock {
                 given += 1
                 return given

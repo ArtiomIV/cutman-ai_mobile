@@ -13,11 +13,11 @@ struct TakeSignsTests {
 
     private func plan(
         _ format: SaveFormat, _ target: SaveTarget = FixtureDrive.target, regia: RegiaUse = .byItself,
-        drives: [ExternalDrive] = [ssd], access: DriveAccess = .granted
+        drives: [ExternalDrive] = [ssd], notWritable: Set<String> = [], access: DriveAccess = .granted
     ) -> TakePlan {
         TakePlan(
             format: format, target: target, now: SaveConditions(regia: regia, hasLog: true, hasDrives: true),
-            drives: drives, access: access)
+            drives: drives, notWritable: notWritable, access: access)
     }
 
     // MARK: - The top bar
@@ -61,6 +61,10 @@ struct TakeSignsTests {
         #expect(missing.minutes == 60)
         let denied = TakeSigns(plan(.log, access: .denied), minutes: 60, space: .enough, isRoomy: false)
         #expect(denied.drive?.text == "Senza permesso")
+        let readOnly = TakeSigns(
+            plan(.log, notWritable: ["T7"]), driveMinutes: 5000, minutes: 60, space: .enough, isRoomy: false)
+        #expect(readOnly.drive == .init(text: "Non scrivibile", spoken: "SSD: non scrivibile", isTrouble: true))
+        #expect(readOnly.badge == nil && readOnly.minutes == 60, "never «oltre 24 h»")
         let stopped = TakeSigns(plan(.log), stop: .disconnected, minutes: 60, space: .enough, isRoomy: false)
         #expect(stopped.badge == .log && stopped.isBadgeOff && stopped.drive?.text == "Scollegato" && stopped.minutes == 60)
     }
@@ -115,6 +119,12 @@ struct TakeSignsTests {
         #expect(state(drive).detail == "900 GB liberi" && state(drive).warning == nil)
         #expect(state(drive, slow: "Troppo lento").warning == "Troppo lento")
         #expect(state(drive, busy: true).warning?.hasPrefix("Non risponde") == true)
+        func readOnly(_ volume: DriveVolume) -> DriveState {
+            DriveState(drive, isBusy: false, notWritable: volume, isTested: false, tooSlow: nil)
+        }
+        #expect(readOnly(DriveVolume(format: "NTFS")).detail == "900 GB liberi · NTFS")
+        #expect(readOnly(DriveVolume()).detail == "900 GB liberi" && !readOnly(DriveVolume()).isUsable)
+        #expect(readOnly(DriveVolume()).warning?.contains("Formattarlo cancella tutto quello che contiene.") == true)
         drive.isRecommended = false
         #expect(state(drive).warning?.hasPrefix("Lento") == true && state(drive).isUsable)
         drive.freeBytes = 1_000_000_000

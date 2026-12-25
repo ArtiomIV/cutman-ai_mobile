@@ -68,6 +68,22 @@ public struct Take: Sendable {
         return drive.fitness == .full ? .full : nil
     }
 
+    func volume(_ second: TakePlan.Second, at file: URL) -> DriveVolume? {
+        second.isOnDrive ? drives.volume(at: file) : nil
+    }
+
+    /// Writes down what iOS said of the file on the drive.
+    func failed(
+        _ second: TakePlan.Second, _ stage: DriveFailure.Stage, _ error: (any Error)?, at file: URL?, size: String,
+        fps: Int
+    ) {
+        guard second.isOnDrive else { return }
+        DriveFailureLog(folder: store.root).add(
+            DriveFailure(
+                date: now(), work: .take, stage: stage, causes: error.map(ErrorCause.chain) ?? [],
+                format: second.format, size: size, fps: fps, volume: file.flatMap(drives.volume)))
+    }
+
     /// The files on the phone that nobody has judged yet.
     /// - Parameter isSecondClosed: false = the second one is still being
     ///   written, and nobody may.

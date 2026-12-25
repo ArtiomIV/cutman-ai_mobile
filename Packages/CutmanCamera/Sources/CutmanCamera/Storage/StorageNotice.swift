@@ -13,6 +13,8 @@ public enum StorageNotice: Sendable, Equatable {
         case missing, full, notAllowed
         /// It is there and does not answer.
         case busy
+        /// It is there and refuses every file.
+        case notWritable
     }
 
     // Before.
@@ -41,6 +43,7 @@ public enum StorageNotice: Sendable, Equatable {
         case .driveNotReady(.full, _): "SSD pieno"
         case .driveNotReady(.notAllowed, _): "SSD senza permesso"
         case .driveNotReady(.busy, _): "L'SSD non risponde"
+        case .driveNotReady(.notWritable, _): "L'iPhone non può scrivere su questo SSD"
         case .formatChanged(let from, _): "\(from.name) non disponibile"
         case .keptInGallery: "Il video resta in galleria"
         case .tooSlowForProRes: "SSD troppo lento"
@@ -62,8 +65,11 @@ public enum StorageNotice: Sendable, Equatable {
 
     public var detail: String {
         switch self {
-        case .driveNotReady(.busy, .regia): "Il video va solo in regia, in Standard."
-        case .driveNotReady(.busy, .gallery(let format)): "Il video va in galleria, in \(format.name)."
+        // These two may be found out as the take begins.
+        case .driveNotReady(.busy, .regia), .driveNotReady(.notWritable, .regia):
+            "Il video va solo in regia, in Standard."
+        case .driveNotReady(.busy, .gallery(let format)), .driveNotReady(.notWritable, .gallery(let format)):
+            "Il video va in galleria, in \(format.name)."
         case .driveNotReady(_, .regia): "Se registri adesso, il video va solo in regia, in Standard."
         case .driveNotReady(_, .gallery(let format)): "Se registri adesso, il video va in galleria, in \(format.name)."
         case .formatChanged(_, let to): "Se registri adesso, il video si salva in \(to.name)."

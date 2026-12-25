@@ -86,6 +86,23 @@ final class StorageUITests: CutmanUITestCase {
         XCTAssertTrue(refused.buttons["Apri Impostazioni"].waitForExistence(timeout: 60), "after a no only iOS changes it")
     }
 
+    /// The bar and a notice before the take, «Dove salvare» what to do.
+    func testASSDThatCannotBeWritten() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraSSD", landscape: landscape, ["-cutmanSSD", "notWritable"])
+            waitFor("label == 'SSD: non scrivibile'", element(app, "camera.drive"), 60)
+            waitFor("label CONTAINS 'non può scrivere su questo SSD'", element(app, "camera.notice"))
+            // In landscape XCTest cuts the picture.
+            if !landscape { keepScreenshot(of: app, named: "ssd-non-scrivibile") }
+        }
+        let app = launch("cameraSSD", ["-cutmanSSD", "notWritable", "-cutmanPage", "savePlace"])
+        let drive = app.buttons["place.drive.T7"]
+        waitFor("value CONTAINS 'Formattarlo cancella tutto'", drive, 60)
+        XCTAssertFalse(drive.isEnabled)
+        keepScreenshot(of: app, named: "ssd-non-scrivibile-dove")
+    }
+
     /// The take goes on without the SSD, and both the bar and a notice say it.
     func testPulledOutWhileRecording() throws {
         continueAfterFailure = false
