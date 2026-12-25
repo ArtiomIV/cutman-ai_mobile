@@ -71,8 +71,8 @@ struct Seeds {
     }
 
     func stopped(
-        _ reason: StopReason, name: String = "IMG_0414.MOV", eventID: String? = nil, message: String? = nil,
-        automatic: Bool = false
+        _ reason: StopReason, name: String = "IMG_0414.MOV", eventID: String? = nil, code: APIErrorCode? = nil,
+        message: String? = nil, automatic: Bool = false
     ) async throws -> TransferItem {
         let item = try await queued(name, size: 2_400_000_000, automatic: automatic)
         var patch = TransferPatch()
@@ -81,6 +81,7 @@ struct Seeds {
             patch.eventID = eventID
         }
         patch.stopMessage = message
+        patch.stopCode = code
         return try await store.update(item.id, event: .stop(reason), patch)
     }
 

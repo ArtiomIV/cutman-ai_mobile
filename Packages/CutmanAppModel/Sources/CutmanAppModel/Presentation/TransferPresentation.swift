@@ -1,3 +1,4 @@
+import CutmanProtocol
 import CutmanTransfer
 import Foundation
 
@@ -74,7 +75,12 @@ public struct StopPresentation: Sendable, Hashable {
     public let retriesByItself: Bool
     public let actions: [TransferAction]
 
-    public init(_ reason: StopReason, regiaMessage: String? = nil) {
+    /// `regiaCode` and `regiaMessage`: what the regia said, as saved with the
+    /// item. A code this build knows is told in the phone's language; without
+    /// one (an item stopped by an earlier version, a newer regia) the saved
+    /// sentence is shown as it is.
+    public init(_ reason: StopReason, regiaCode: APIErrorCode? = nil, regiaMessage: String? = nil) {
+        let regiaMessage = regiaCode?.sentence ?? regiaMessage
         retriesByItself = reason.clearsByItself
         switch reason {
         case .noEventOpen:
@@ -269,7 +275,7 @@ public enum TransferPresenter {
             let status = name.map { "\(stop.headline) (\($0))" } ?? stop.headline
             return make(status, .neutral, advice: stop.advice, actions: stop.actions)
         case .stopped(let reason):
-            let stop = StopPresentation(reason, regiaMessage: item.stopMessage)
+            let stop = StopPresentation(reason, regiaCode: item.stopCode, regiaMessage: item.stopMessage)
             return make(stop.headline, .stopped, advice: stop.advice, actions: stop.actions, highlighted: true)
         }
     }

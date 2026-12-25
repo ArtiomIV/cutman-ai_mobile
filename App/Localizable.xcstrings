@@ -1379,6 +1379,23 @@
         }
       }
     },
+    "Accesso non valido: l'app si ricollega da sola." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access not valid: the app reconnects by itself."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accesso non valido: l'app si ricollega da sola."
+          }
+        }
+      }
+    },
     "Adesso · %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3052,6 +3069,23 @@
         }
       }
     },
+    "Errore interno della regia: riprova tra poco." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Internal error in the control room: retry shortly."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Errore interno della regia: riprova tra poco."
+          }
+        }
+      }
+    },
     "Esporta come .cube" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3579,6 +3613,23 @@
         }
       }
     },
+    "Formato non accettato: si inviano solo video .mov, .mp4 e .m4v." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format not accepted: only .mov, .mp4 and .m4v videos can be sent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formato non accettato: si inviano solo video .mov, .mp4 e .m4v."
+          }
+        }
+      }
+    },
     "Formato, %@, %@ fps" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3694,6 +3745,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Freddo"
+          }
+        }
+      }
+    },
+    "Funzione non ancora disponibile in questa versione della regia." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of the control room can't do this yet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funzione non ancora disponibile in questa versione della regia."
           }
         }
       }
@@ -3932,6 +4000,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "I %@ video, %@ in tutto, sono salvi e sono %@."
+          }
+        }
+      }
+    },
+    "I dati arrivati non corrispondono all'originale: l'app li rimanda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The data received doesn't match the original: the app sends it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I dati arrivati non corrispondono all'originale: l'app li rimanda."
+          }
+        }
+      }
+    },
+    "I dati hanno smesso di arrivare alla regia: l'app li rimanda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data stopped reaching the control room: the app sends it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I dati hanno smesso di arrivare alla regia: l'app li rimanda."
           }
         }
       }
@@ -4310,6 +4412,23 @@
         }
       }
     },
+    "Il QR non è valido o è già stato usato: chiedi alla regia di mostrarne uno nuovo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The QR isn't valid or has already been used: ask the control room to show a new one."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il QR non è valido o è già stato usato: chiedi alla regia di mostrarne uno nuovo."
+          }
+        }
+      }
+    },
     "Il codice QR è scaduto: quando fermi la registrazione si apre lo scanner." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4344,6 +4463,23 @@
         }
       }
     },
+    "Il collegamento è chiuso: chiedi alla regia di mostrare un nuovo QR." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing is closed: ask the control room to show a new QR."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il collegamento è chiuso: chiedi alla regia di mostrare un nuovo QR."
+          }
+        }
+      }
+    },
     "Il controllo del file in regia non è tornato. Premi Riprova: si rimanda da capo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4357,6 +4493,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il controllo del file in regia non è tornato. Premi Riprova: si rimanda da capo."
+          }
+        }
+      }
+    },
+    "Il disco della regia è quasi pieno: i video restano in coda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room's disk is almost full: the videos stay in the queue."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il disco della regia è quasi pieno: i video restano in coda."
           }
         }
       }
@@ -4510,6 +4663,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il nome è troppo lungo: al massimo %@ caratteri."
+          }
+        }
+      }
+    },
+    "Il pezzo non ha la dimensione prevista: l'app lo rimanda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The piece isn't the expected size: the app sends it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il pezzo non ha la dimensione prevista: l'app lo rimanda."
           }
         }
       }
@@ -4799,6 +4969,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il video resta in galleria"
+          }
+        }
+      }
+    },
+    "Il video supera i 20 GB: non si può inviare." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video is over 20 GB: it can't be sent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il video supera i 20 GB: non si può inviare."
           }
         }
       }
@@ -5194,6 +5381,23 @@
         }
       }
     },
+    "In regia non c'è una serata aperta: i video restano in coda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No event is open in the control room: the videos stay in the queue."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In regia non c'è una serata aperta: i video restano in coda."
+          }
+        }
+      }
+    },
     "In regia non hanno premuto «Accetta» in tempo (2 minuti). Inquadra un QR nuovo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5228,6 +5432,23 @@
         }
       }
     },
+    "In regia è stata aperta un'altra serata: i video restano in coda." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another event was opened in the control room: the videos stay in the queue."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In regia è stata aperta un'altra serata: i video restano in coda."
+          }
+        }
+      }
+    },
     "In verifica sulla regia…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5258,6 +5479,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Indietro"
+          }
+        }
+      }
+    },
+    "Indirizzo sconosciuto alla regia: aggiorna l'app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room doesn't know this address: update the app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzo sconosciuto alla regia: aggiorna l'app."
           }
         }
       }
@@ -5891,6 +6129,23 @@
         }
       }
     },
+    "La firma del telefono non è valida: inquadra di nuovo il QR." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone's signature isn't valid: scan the QR again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La firma del telefono non è valida: inquadra di nuovo il QR."
+          }
+        }
+      }
+    },
     "La fotocamera non dà ancora i suoi valori. Riprova fra un momento." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6146,6 +6401,23 @@
         }
       }
     },
+    "La regia ha troppi collegamenti aperti: l'app riprova tra pochi secondi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room has too many open connections: the app retries in a few seconds."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La regia ha troppi collegamenti aperti: l'app riprova tra pochi secondi."
+          }
+        }
+      }
+    },
     "La regia ha un problema" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6231,6 +6503,23 @@
         }
       }
     },
+    "La regia non conosce questo telefono: inquadra il QR per collegarlo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room doesn't know this phone: scan the QR to pair it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La regia non conosce questo telefono: inquadra il QR per collegarlo."
+          }
+        }
+      }
+    },
     "La regia non può ricevere adesso. Riparte da solo tra poco." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6278,6 +6567,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa."
+          }
+        }
+      }
+    },
+    "La regia non trova questo invio: l'app lo ricomincia." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room can't find this upload: the app starts it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La regia non trova questo invio: l'app lo ricomincia."
           }
         }
       }
@@ -6401,6 +6707,40 @@
         }
       }
     },
+    "La richiesta di accesso è scaduta: l'app riprova da sola." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The access request has expired: the app retries by itself."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La richiesta di accesso è scaduta: l'app riprova da sola."
+          }
+        }
+      }
+    },
+    "La richiesta di collegamento non esiste più: inquadra di nuovo il QR." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pairing request no longer exists: scan the QR again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La richiesta di collegamento non esiste più: inquadra di nuovo il QR."
+          }
+        }
+      }
+    },
     "La ripresa continua. Il file %@ si ferma a %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6465,6 +6805,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La ripresa si è fermata. Il file %@ è salvo fino a %@."
+          }
+        }
+      }
+    },
+    "La sessione è scaduta: l'app ne apre una nuova da sola." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The session has expired: the app opens a new one by itself."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione è scaduta: l'app ne apre una nuova da sola."
           }
         }
       }
@@ -8261,6 +8618,23 @@
         }
       }
     },
+    "Pezzo non previsto per questo invio." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This piece isn't part of this upload."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pezzo non previsto per questo invio."
+          }
+        }
+      }
+    },
     "Pieno" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8635,6 +9009,23 @@
         }
       }
     },
+    "Questo invio è già concluso o annullato." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This upload is already finished or cancelled."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo invio è già concluso o annullato."
+          }
+        }
+      }
+    },
     "Questo non è un QR di CutManAI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8669,6 +9060,23 @@
         }
       }
     },
+    "Questo telefono non è nella serata: chiedi alla regia di aggiungerlo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone isn't in the event: ask the control room to add it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo telefono non è nella serata: chiedi alla regia di aggiungerlo."
+          }
+        }
+      }
+    },
     "Questo telefono è collegato a %@. In regia ti aggiungeranno alla serata." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8699,6 +9107,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo telefono è collegato a %@. Nella serata sei %@."
+          }
+        }
+      }
+    },
+    "Questo telefono è stato scollegato dalla regia: inquadra di nuovo il QR." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room has unpaired this phone: scan the QR again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo telefono è stato scollegato dalla regia: inquadra di nuovo il QR."
           }
         }
       }
@@ -9216,6 +9641,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riavvia l'app: il collegamento ricompare, premi di nuovo «Scollega»."
+          }
+        }
+      }
+    },
+    "Richiesta non ammessa dalla regia: aggiorna l'app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room doesn't allow this request: update the app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiesta non ammessa dalla regia: aggiorna l'app."
+          }
+        }
+      }
+    },
+    "Richiesta non valida: aggiorna l'app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request not valid: update the app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiesta non valida: aggiorna l'app."
+          }
+        }
+      }
+    },
+    "Richiesta troppo grande per la regia: aggiorna l'app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The request is too large for the control room: update the app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiesta troppo grande per la regia: aggiorna l'app."
           }
         }
       }

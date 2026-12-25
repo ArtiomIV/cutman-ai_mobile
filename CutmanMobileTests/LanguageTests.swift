@@ -1,5 +1,6 @@
 import CutmanAppModel
 import CutmanCamera
+import CutmanProtocol
 import Foundation
 import Testing
 
@@ -35,6 +36,17 @@ struct LanguageTests {
         #expect(english.localizedString(forKey: "screen.language", value: nil, table: nil) == "en")
         let name = "Sala"
         #expect(String(localized: "LUT «\(name)» in uso", bundle: english) == "LUT “Sala” in use")
+    }
+
+    /// The regia writes in Italian: its codes are what an English phone tells.
+    @Test("every code of the regia has its sentence in English too")
+    func regiaCodes() throws {
+        let english = try #require(Self.english)
+        for entry in APIErrorCode.known {
+            let sentence = try #require(entry.code.sentence)
+            let other = english.localizedString(forKey: sentence, value: "", table: nil)
+            #expect(!other.isEmpty && other != sentence, "\(entry.raw)")
+        }
     }
 
     @Test("one and many, in both languages")

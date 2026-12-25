@@ -96,6 +96,27 @@ struct FixtureDecodingTests {
         }
     }
 
+    /// The Italian on the screen is the one the regia has always sent: a
+    /// sentence changed on one side only is found here.
+    @Test("our sentence for every code is the regia's, word for word; an unknown code has none")
+    func sentences() throws {
+        for entry in APIErrorCode.known {
+            let fixture = try TestResources.fixture("error_\(entry.raw)")
+            let body = try ProtocolJSON.makeDecoder().decode(APIErrorBody.self, from: fixture)
+            #expect(entry.code.sentence == body.message, "\(entry.raw)")
+        }
+        #expect(APIErrorCode.unknown("added_later").sentence == nil)
+    }
+
+    @Test("what an error shows: our sentence, the regia's for an unknown code, the generic one without a body")
+    func shownSentence() {
+        let known = APIError(httpStatus: 422, code: .validationError, message: "x")
+        #expect(known.sentence == "Richiesta non valida: aggiorna l'app.")
+        #expect(APIError(httpStatus: 409, code: .unknown("added_later"), message: "x").sentence == "x")
+        let page = APIError.from(httpStatus: 400, body: Data("Bad Request".utf8))
+        #expect(page.code == .validationError && page.sentence == APIError.genericMessage(httpStatus: 400))
+    }
+
     @Test("times decode as UTC whole seconds")
     func times() throws {
         let challenge = try ProtocolJSON.makeDecoder().decode(

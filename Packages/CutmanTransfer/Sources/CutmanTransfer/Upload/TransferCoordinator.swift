@@ -105,10 +105,29 @@ public enum UploadRules {
         }
     }
 
-    /// The regia's sentence for an error, when it sent one.
-    static func message(for error: MobileAPIError) -> String? {
-        if case .api(let api) = error, api.bodyWasErrorShape { return api.message }
+    /// What the regia said with an error, when it said something.
+    static func answer(for error: MobileAPIError) -> RegiaAnswer? {
+        if case .api(let api) = error { return RegiaAnswer(api) }
         return nil
+    }
+}
+
+/// The regia's own words for a stop, saved with the item: the code, from
+/// which the screen makes its sentence, and the Italian one it sent, for a
+/// code this build does not know.
+struct RegiaAnswer: Sendable, Equatable {
+    let code: APIErrorCode
+    let message: String
+
+    init(code: APIErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+
+    /// `nil` when the body was not the regia's: then nothing in it is its words.
+    init?(_ api: APIError) {
+        guard api.bodyWasErrorShape else { return nil }
+        self.init(code: api.code, message: api.message)
     }
 }
 
@@ -452,7 +471,7 @@ public actor TransferCoordinator: PartEventSink {
                     // Closed and not delivered: failed or cancelled there already.
                     regia = .cancelled
                 } else if Self.isRevocation(error) {
-                    revocationSeen(message: UploadRules.message(for: error))
+                    revocationSeen(answer: UploadRules.answer(for: error))
                     // The regia dropped this phone: nothing to tell it any more.
                     regia = .cancelled
                 } else {
@@ -1116,11 +1135,12 @@ public actor TransferCoordinator: PartEventSink {
                     await uploadLostStep(item.id, uploadID: key.uploadID, epoch: epoch)
                 }
             case .deviceRevoked, .deviceUnknown:
-                _ = try? await revoked(item.id, message: api.bodyWasErrorShape ? api.message : nil)
+                _ = try? await revoked(item.id, answer: RegiaAnswer(api))
             case .partOutOfRange:
                 // The regia's part count is not ours: write the parts again.
                 await transport.cancel(uploadID: key.uploadID)
-                _ = try? await stop(item.id, .uploadFailed, message: api.message, cleanup: true, ifUploadID: key.uploadID)
+                _ = try? await stop(
+                    item.id, .uploadFailed, answer: RegiaAnswer(api), cleanup: true, ifUploadID: key.uploadID)
             case .checksumMismatch, .partSizeMismatch:
                 await retryPart(item, key: key, exhausted: .uploadFailed)
             case .requestTimeout, .serverBusy:
@@ -1395,11 +1415,13 @@ public actor TransferCoordinator: PartEventSink {
             // reason: the regia refused the file. Either way the upload is
             // over: the next try is a new upload with new parts.
             let reason: StopReason = status.reason == .diskFull ? .regiaDiskFull : .uploadFailed
-            let message =
+            let answer =
                 reason == .uploadFailed
-                ? status.reason.map { "La regia ha rifiutato il file (\($0.rawValue)): va rimandato." } : nil
+                ? status.reason.map {
+                    RegiaAnswer(code: $0, message: "La regia ha rifiutato il file (\($0.rawValue)): va rimandato.")
+                } : nil
             _ = try? await stop(
-                id, reason, message: message, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
+                id, reason, answer: answer, cleanup: true, forgetUpload: true, ifUploadID: uploadID)
         case .cancelled:
             pollBudget[id] = nil
             tokens.remove(for: uploadID)
@@ -1561,14 +1583,15 @@ public actor TransferCoordinator: PartEventSink {
     /// With `ifUploadID`, only while the item still holds that upload.
     @discardableResult
     private func stop(
-        _ id: UUID, _ reason: StopReason, message: String? = nil, cleanup: Bool = false, forgetUpload: Bool = false,
-        patch base: TransferPatch = TransferPatch(), ifUploadID: String? = nil
+        _ id: UUID, _ reason: StopReason, answer: RegiaAnswer? = nil, cleanup: Bool = false,
+        forgetUpload: Bool = false, patch base: TransferPatch = TransferPatch(), ifUploadID: String? = nil
     ) async throws -> TransferItem {
         // Shut down: an answer that arrives now (a call the closed session
         // refused) says nothing about the item.
         if isShutDown, let current = try await store.item(id) { return current }
         var patch = base
-        patch.stopMessage = message
+        patch.stopMessage = answer?.message
+        patch.stopCode = answer?.code
         if cleanup {
             patch.confirmedParts = []
         }
@@ -1609,23 +1632,23 @@ public actor TransferCoordinator: PartEventSink {
         -> TransferItem
     {
         if Self.isRevocation(error) {
-            return try await revoked(id, message: UploadRules.message(for: error))
+            return try await revoked(id, answer: UploadRules.answer(for: error))
         }
         return try await stop(
-            id, UploadRules.stopReason(for: error), message: UploadRules.message(for: error), ifUploadID: ifUploadID)
+            id, UploadRules.stopReason(for: error), answer: UploadRules.answer(for: error), ifUploadID: ifUploadID)
     }
 
     /// The phone is revoked (seen while working on `id`, whose lane is held):
     /// that item stops now, every token goes, the other items stop in a
     /// scheduled sweep (each in its own lane).
     @discardableResult
-    private func revoked(_ id: UUID, message: String?) async throws -> TransferItem {
+    private func revoked(_ id: UUID, answer: RegiaAnswer?) async throws -> TransferItem {
         if isShutDown, let current = try await store.item(id) { return current }
-        revocationSeen(message: message)
+        revocationSeen(answer: answer)
         if let item = try await store.item(id), let uploadID = item.uploadID {
             await transport.cancel(uploadID: uploadID)
         }
-        return try await stop(id, .pairingLost, message: message)
+        return try await stop(id, .pairingLost, answer: answer)
     }
 
     /// Revocation ends every upload token at once (PROTOCOL.md § 6): all are
@@ -1634,23 +1657,23 @@ public actor TransferCoordinator: PartEventSink {
     /// «pairing lost» in a scheduled sweep. A preparation running now is left
     /// to end; its item stops at its first send. Stops the videomaker must
     /// act on keep their own reason.
-    private func revocationSeen(message: String?) {
+    private func revocationSeen(answer: RegiaAnswer?) {
         eventID = nil
         for uploadID in tokens.storedUploadIDs() {
             tokens.remove(for: uploadID)
         }
         guard !revocationSweepScheduled else { return }
         revocationSweepScheduled = true
-        scheduler.schedule(after: .zero) { [self] in await stopAllForPairing(message: message) }
+        scheduler.schedule(after: .zero) { [self] in await stopAllForPairing(answer: answer) }
     }
 
-    private func stopAllForPairing(message: String?) async {
+    private func stopAllForPairing(answer: RegiaAnswer?) async {
         revocationSweepScheduled = false
         guard !isShutDown else { return }
         guard let listed = try? await store.items(in: [.toPrepare, .queued, .sending, .stopped]) else { return }
         for entry in listed where !preparingNow.contains(entry.id) {
             await enterLane(entry.id)
-            await stopForPairing(entry.id, message: message)
+            await stopForPairing(entry.id, answer: answer)
             leaveLane(entry.id)
         }
     }
@@ -1658,14 +1681,14 @@ public actor TransferCoordinator: PartEventSink {
     /// One item of the sweep (lane held). The decision is taken on the item
     /// read in the lane, and `preparingNow` is checked again after the last
     /// suspension: a preparation started meanwhile is left to end.
-    private func stopForPairing(_ id: UUID, message: String?) async {
+    private func stopForPairing(_ id: UUID, answer: RegiaAnswer?) async {
         guard let item = try? await store.item(id), Self.travels(item), !preparingNow.contains(id) else { return }
         if let uploadID = item.uploadID {
             await transport.cancel(uploadID: uploadID)
             tokens.remove(for: uploadID)
         }
         guard !preparingNow.contains(id) else { return }
-        _ = try? await stop(id, .pairingLost, message: message)
+        _ = try? await stop(id, .pairingLost, answer: answer)
     }
 
     /// An item the revocation sweep stops.

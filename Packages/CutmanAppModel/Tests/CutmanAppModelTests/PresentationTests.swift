@@ -1,3 +1,4 @@
+import CutmanProtocol
 import CutmanTransfer
 import Foundation
 import Testing
@@ -205,6 +206,24 @@ struct TransferPresenterTests {
         let seeds = try Seeds()
         let item = try await seeds.stopped(.refused, message: "La regia è in manutenzione.")
         #expect(TransferPresenter.row(item).advice?.hasPrefix("La regia è in manutenzione.") == true)
+    }
+
+    @Test("«refused» with a code this build knows: our sentence, in the phone's language, not the saved one")
+    func refusedCode() async throws {
+        let seeds = try Seeds()
+        let known = try await seeds.stopped(.refused, code: .validationError, message: "Detto dalla regia.")
+        #expect(
+            TransferPresenter.row(known).advice
+                == "Richiesta non valida: aggiorna l'app. Premi Riprova; se si ripete, aggiorna l'app.")
+        // A newer regia: its own sentence, as it came.
+        let unknown = try await seeds.stopped(
+            .refused, name: "B.MOV", code: .unknown("added_later"), message: "Detto dalla regia.")
+        #expect(
+            TransferPresenter.row(unknown).advice
+                == "Detto dalla regia. Premi Riprova; se si ripete, aggiorna l'app.")
+        // Neither: only what to do.
+        let bare = try await seeds.stopped(.refused, name: "C.MOV", code: .unknown("added_later"))
+        #expect(TransferPresenter.row(bare).advice == "Premi Riprova; se si ripete, aggiorna l'app.")
     }
 
     @Test("buttons only on rows that wait for a decision; elsewhere «Togli» stays small")

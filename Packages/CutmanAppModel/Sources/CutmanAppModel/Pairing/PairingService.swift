@@ -33,7 +33,7 @@ public enum PairingFailure: Error, Sendable, Equatable {
     /// The key of an earlier pairing is still in the Keychain and could not
     /// be deleted: it is never used again (PROTOCOL.md § 11.2).
     case oldKeyKept
-    /// Anything else, with the regia's sentence when it gave one.
+    /// Anything else, with the sentence of the regia's code (`APIError.sentence`).
     case other(String)
 
     public var message: String {
@@ -72,16 +72,9 @@ public enum PairingFailure: Error, Sendable, Equatable {
             switch api.code {
             case .pairingInvalid: self = .codeInvalid
             case .pairingClosed: self = .windowClosed
-            default: self = .other(Self.sentence(of: api))
+            default: self = .other(api.sentence)
             }
         }
-    }
-
-    /// The regia writes in Italian: in English its sentence is shown only for
-    /// a code this build does not know.
-    private static func sentence(of api: APIError) -> String {
-        ScreenLanguage.current == .italian || !api.code.isKnown
-            ? api.message : APIError.genericMessage(httpStatus: api.httpStatus)
     }
 }
 

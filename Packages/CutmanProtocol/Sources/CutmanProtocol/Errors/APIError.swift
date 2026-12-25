@@ -22,7 +22,7 @@ public struct APIErrorBody: Codable, Sendable, Equatable {
 public struct APIError: Error, Sendable, Equatable {
     public let httpStatus: Int
     public let code: APIErrorCode
-    /// Showable to the videomaker as it is.
+    /// Always Italian when it comes from the regia: the screen shows `sentence`.
     public let message: String
     public let bodyWasErrorShape: Bool
 
@@ -90,6 +90,83 @@ public struct APIError: Error, Sendable, Equatable {
         default:
             String(localized: "Risposta inattesa dalla regia (errore \(String(httpStatus))): aggiorna l'app.")
         }
+    }
+}
+
+extension APIErrorCode {
+    /// What the code says to the videomaker, in the phone's language; `nil`
+    /// for a code this build does not know: then the regia's own sentence is
+    /// shown as it came. The Italian is the regia's, word for word
+    /// (`error_<code>.json` of the contract; a test compares them).
+    public var sentence: String? {
+        switch self {
+        case .sessionExpired:
+            String(localized: "La sessione è scaduta: l'app ne apre una nuova da sola.")
+        case .deviceRevoked:
+            String(localized: "Questo telefono è stato scollegato dalla regia: inquadra di nuovo il QR.")
+        case .deviceUnknown:
+            String(localized: "La regia non conosce questo telefono: inquadra il QR per collegarlo.")
+        case .tokenInvalid:
+            String(localized: "Accesso non valido: l'app si ricollega da sola.")
+        case .signatureInvalid:
+            String(localized: "La firma del telefono non è valida: inquadra di nuovo il QR.")
+        case .challengeExpired:
+            String(localized: "La richiesta di accesso è scaduta: l'app riprova da sola.")
+        case .notAssigned:
+            String(localized: "Questo telefono non è nella serata: chiedi alla regia di aggiungerlo.")
+        case .pairingClosed:
+            String(localized: "Il collegamento è chiuso: chiedi alla regia di mostrare un nuovo QR.")
+        case .pairingInvalid:
+            String(localized: "Il QR non è valido o è già stato usato: chiedi alla regia di mostrarne uno nuovo.")
+        case .uploadNotFound:
+            String(localized: "La regia non trova questo invio: l'app lo ricomincia.")
+        case .pairingNotFound:
+            String(localized: "La richiesta di collegamento non esiste più: inquadra di nuovo il QR.")
+        case .notFound:
+            String(localized: "Indirizzo sconosciuto alla regia: aggiorna l'app.")
+        case .methodNotAllowed:
+            String(localized: "Richiesta non ammessa dalla regia: aggiorna l'app.")
+        case .requestTimeout:
+            String(localized: "I dati hanno smesso di arrivare alla regia: l'app li rimanda.")
+        case .noEventOpen:
+            String(localized: "In regia non c'è una serata aperta: i video restano in coda.")
+        case .eventChanged:
+            String(localized: "In regia è stata aperta un'altra serata: i video restano in coda.")
+        case .uploadClosed:
+            String(localized: "Questo invio è già concluso o annullato.")
+        case .fileTooLarge:
+            String(localized: "Il video supera i 20 GB: non si può inviare.")
+        case .requestTooLarge:
+            String(localized: "Richiesta troppo grande per la regia: aggiorna l'app.")
+        case .formatNotAllowed:
+            String(localized: "Formato non accettato: si inviano solo video .mov, .mp4 e .m4v.")
+        case .checksumMismatch:
+            String(localized: "I dati arrivati non corrispondono all'originale: l'app li rimanda.")
+        case .partOutOfRange:
+            String(localized: "Pezzo non previsto per questo invio.")
+        case .partSizeMismatch:
+            String(localized: "Il pezzo non ha la dimensione prevista: l'app lo rimanda.")
+        case .validationError:
+            String(localized: "Richiesta non valida: aggiorna l'app.")
+        case .internalError:
+            String(localized: "Errore interno della regia: riprova tra poco.")
+        case .notImplemented:
+            String(localized: "Funzione non ancora disponibile in questa versione della regia.")
+        case .serverBusy:
+            String(localized: "La regia ha troppi collegamenti aperti: l'app riprova tra pochi secondi.")
+        case .diskFull:
+            String(localized: "Il disco della regia è quasi pieno: i video restano in coda.")
+        case .unknown:
+            nil
+        }
+    }
+}
+
+extension APIError {
+    /// What to show for the error: our sentence for a code this build knows,
+    /// else `message` as it is.
+    public var sentence: String {
+        (bodyWasErrorShape ? code.sentence : nil) ?? message
     }
 }
 
