@@ -18,6 +18,8 @@ let package = Package(
             dependencies: [
                 "CutmanTransfer",
                 .product(name: "CutmanInteropSupport", package: "CutmanProtocol"),
-            ]),
+            ],
+            // Read from their place in the checkout, like the contract's.
+            exclude: ["Fixtures"]),
     ]
 )

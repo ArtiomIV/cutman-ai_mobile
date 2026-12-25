@@ -219,6 +219,9 @@ def read_code():
         lines = source.split("\n")
         found_here = literals(source)
         journal = journal_calls(source, found_here)
+        for twice in re.finditer(r"localized:\s*String\(", source):
+            number = source.count("\n", 0, twice.start())
+            wrong.append(f"{name}:{number + 1}: String(localized:) in another one")
         for start, end, text, values in found_here:
             if any(begin <= start < stop for begin, stop in journal):
                 continue

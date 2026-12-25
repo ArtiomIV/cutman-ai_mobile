@@ -3,3 +3,6 @@
 *.jpg binary
 *.mov binary
 *.der binary
+*.store binary
+*.store-wal binary
+*.store-shm binary

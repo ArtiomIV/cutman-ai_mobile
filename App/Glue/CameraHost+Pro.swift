@@ -1,3 +1,4 @@
+import CutmanAppModel
 import CutmanCamera
 import Foundation
 

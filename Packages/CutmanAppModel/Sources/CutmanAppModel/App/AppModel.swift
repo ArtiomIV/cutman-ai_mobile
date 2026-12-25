@@ -1027,7 +1027,7 @@ public final class AppModel {
         }
         return String(
             localized:
-                String(localized: "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). \(advice.joined(separator: " "))"))
+                "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). \(advice.joined(separator: " "))")
     }
 
     /// The first `DELETE /me` of «Scollega», with the session it still holds

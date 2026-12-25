@@ -185,13 +185,57 @@ struct TransferStoreUpgradeTests {
         }
     }
 
+    /// `Fixtures/queue-5691606`: written on the iPhone simulator by the code
+    /// of commit 5691606, the build in use when `stopCodeRaw` came, with one
+    /// item per state. `queue.txt` is what that build read back from it.
+    /// `killed/` is the same queue taken while the app still had it open: the
+    /// last changes are only in SQLite's journal, as after iOS killed it.
+    @Test("a store written by the build before opens, whole", arguments: ["", "killed"])
+    func realStore(variant: String) async throws {
+        let written = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/queue-5691606")
+        let folder = TemporaryFolder()
+        let from = written.appendingPathComponent(variant)
+        for name in try FileManager.default.contentsOfDirectory(atPath: from.path) where name.hasPrefix("queue.store") {
+            try FileManager.default.copyItem(
+                at: from.appendingPathComponent(name), to: folder.url.appendingPathComponent(name))
+        }
+        let expected = try String(contentsOf: written.appendingPathComponent("queue.txt"), encoding: .utf8)
+
+        let url = folder.url.appendingPathComponent("queue.store")
+        for launch in 1...2 {
+            let store = TransferStore(modelContainer: try TransferStore.makeContainer(url: url))
+            let items = try await store.items()
+            #expect(items.count == 9, "launch \(launch)")
+            #expect(Self.lines(items) == expected, "launch \(launch)")
+            #expect(items.allSatisfy { $0.stopCode == nil })
+        }
+    }
+
+    /// Every field but the new one, as the old build wrote `queue.txt`.
+    private static func lines(_ items: [TransferItem]) -> String {
+        items.map { item in
+            Mirror(reflecting: item).children.filter { $0.label != "stopCode" }.map { child in
+                let field = Mirror(reflecting: child.value)
+                let value: Any? = field.displayStyle == .optional ? field.children.first?.value : child.value
+                let text =
+                    switch value {
+                    case nil: "nil"
+                    case let date as Date: "date \(date.timeIntervalSince1970)"
+                    case let some?: "\(some)"
+                    }
+                return "\(child.label ?? "?") = \(text)"
+            }.joined(separator: "\n")
+        }.joined(separator: "\n\n") + "\n"
+    }
+
     /// If these differ, SwiftData would read the old store as another table,
     /// and the test below would prove nothing.
     @Test("the old record is the same table, without the new column")
     func onlyTheCodeIsNew() throws {
-        #expect(Schema.entityName(for: BeforeStopCode.TransferRecord.self) == Schema.entityName(for: TransferRecord.self))
         let before = try #require(Schema([BeforeStopCode.TransferRecord.self]).entities.first)
         let now = try #require(Schema([TransferRecord.self]).entities.first)
+        #expect(before.name == now.name)
         let added = Set(now.attributesByName.keys).subtracting(before.attributesByName.keys)
         #expect(added == ["stopCodeRaw"])
         #expect(Set(before.attributesByName.keys).isSubset(of: now.attributesByName.keys))
