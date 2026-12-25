@@ -20,15 +20,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .format: "Formato"
-        case .stabilization: "Stabilizzazione"
-        case .light: "Luce"
+        case .format: String(localized: "Formato")
+        case .stabilization: String(localized: "Stabilizzazione")
+        case .light: String(localized: "Luce")
         case .lut: "LUT"
         case .preset: "Preset"
-        case .file: "File"
-        case .phone: "App e telefono"
-        case .saveFormat: "Salva"
-        case .savePlace: "Dove salvare"
+        case .file: String(localized: "File")
+        case .phone: String(localized: "App e telefono")
+        case .saveFormat: String(localized: "Salva")
+        case .savePlace: String(localized: "Dove salvare")
         }
     }
 
@@ -59,16 +59,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .format: return "\(CameraWords.resolution(settings.resolution)) · \(controller.usedFPS) fps"
         case .stabilization: return CameraWords.stabilization(StabilizationChoice(controller).used)
         case .light:
-            let iso = settings.iso.value == nil ? "ISO auto" : "ISO \(CameraSettings.text(iso: settings.iso))"
+            let iso = settings.iso.value == nil
+                ? String(localized: "ISO auto") : "ISO \(CameraSettings.text(iso: settings.iso))"
             return iso + (settings.antiflicker ? " · 50 Hz" : "")
         case .lut: return controller.lutName(settings.lutID)
         case .preset:
-            return controller.book.active.map { $0.name + (controller.book.isModified ? " · modificato" : "") } ?? "Nessuno"
+            return controller.book.active.map { $0.name + (controller.book.isModified
+                    ? " · " + String(localized: "modificato") : "") } ?? String(localized: "Nessuno")
         case .file:
             let place = CameraWords.place(controller)
             if settings.saveFormat.isLog { return "\(settings.saveFormat.name) · \(place)" }
             if case .drive = controller.storage.target { return place }
-            return controller.copiesToGallery ? "In galleria" : place
+            return controller.copiesToGallery ? String(localized: "In galleria") : place
         case .saveFormat: return settings.saveFormat.name
         case .savePlace: return CameraWords.place(controller)
         case .phone: return ""

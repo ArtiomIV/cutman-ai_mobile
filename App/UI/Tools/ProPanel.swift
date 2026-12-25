@@ -45,7 +45,7 @@ struct ProPanel: View {
         return Button("Tinta") { part = isOn ? .kelvin : .tint }
             .buttonStyle(PanelPillStyle(isOn: isOn))
             .fixedSize()
-            .accessibilityValue(isOn ? "Aperta" : "Chiusa")
+            .accessibilityValue(isOn ? String(localized: "Aperta") : String(localized: "Chiusa"))
             .accessibilityHint("Più verde o più magenta")
             .accessibilityIdentifier("camera.pro.tint")
     }
@@ -81,7 +81,7 @@ private struct ProTab: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(CameraHost.name(control))
-        .accessibilityValue(controller.text(control) + (isLimited ? ", non quello scelto" : ""))
+        .accessibilityValue(controller.text(control) + (isLimited ? String(localized: ", non quello scelto") : ""))
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("camera.pro.\(control.rawValue)")
     }
@@ -126,8 +126,10 @@ struct AutoPill: View {
         }
         .buttonStyle(PanelPillStyle(isOn: isAuto, padding: 4, fill: fill))
         .accessibilityLabel("\(CameraHost.name(control)) automatico")
-        .accessibilityValue(isAuto ? "Acceso" : "Spento")
-        .accessibilityHint(isAuto ? "Tocca per fissare il valore di adesso" : "Tocca per lasciarlo all'iPhone")
+        .accessibilityValue(isAuto ? String(localized: "Acceso") : String(localized: "Spento"))
+        .accessibilityHint(isAuto
+                ? String(localized: "Tocca per fissare il valore di adesso")
+                : String(localized: "Tocca per lasciarlo all'iPhone"))
         .accessibilityIdentifier("camera.pro.auto")
     }
 }
@@ -154,7 +156,7 @@ struct KelvinValues: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PanelPillStyle(isOn: isOn, padding: 4))
-                .accessibilityLabel("\(Int(kelvin)) kelvin")
+                .accessibilityLabel("\(String(Int(kelvin))) kelvin")
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -164,6 +166,6 @@ struct KelvinValues: View {
     private func lamp(_ kelvin: Double, isOn: Bool) -> some View {
         Circle().fill(Color.light(kelvin: kelvin)).frame(width: 9, height: 9)
             .overlay(Circle().strokeBorder(isOn ? Palette.background.opacity(0.4) : .clear))
-        Text("\(Int(kelvin))").monospacedDigit()
+        Text(verbatim: "\(Int(kelvin))").monospacedDigit()
     }
 }

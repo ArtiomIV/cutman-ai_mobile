@@ -98,9 +98,9 @@ public enum CameraState: Sendable, Hashable {
         switch self {
         case .checking, .ready: nil
         case .denied:
-            "CutManAI non può usare la fotocamera. Per inquadrare il QR, in Impostazioni › CutManAI accendi «Fotocamera»."
+            String(localized: "CutManAI non può usare la fotocamera. Per inquadrare il QR, in Impostazioni › CutManAI accendi «Fotocamera».")
         case .unavailable:
-            "La fotocamera non è disponibile su questo dispositivo."
+            String(localized: "La fotocamera non è disponibile su questo dispositivo.")
         }
     }
 }
@@ -117,11 +117,11 @@ public enum LibraryNotice: Sendable, Hashable {
     public var message: String {
         switch self {
         case .denied:
-            "CutManAI non può vedere la galleria. In Impostazioni › CutManAI › Foto scegli «Accesso completo»."
+            String(localized: "CutManAI non può vedere la galleria. In Impostazioni › CutManAI › Foto scegli «Accesso completo».")
         case .outsideSelection:
-            "Con l'accesso limitato CutManAI legge solo i video che le hai consentito. In Impostazioni › CutManAI › Foto scegli «Accesso completo», o aggiungi questi video ai consentiti, poi sceglili di nuovo."
+            String(localized: "Con l'accesso limitato CutManAI legge solo i video che le hai consentito. In Impostazioni › CutManAI › Foto scegli «Accesso completo», o aggiungi questi video ai consentiti, poi sceglili di nuovo.")
         case .onlyTheApp:
-            "Da soli partono solo i video registrati con l'app. Per quelli della galleria, in Impostazioni › CutManAI › Foto scegli «Accesso completo»."
+            String(localized: "Da soli partono solo i video registrati con l'app. Per quelli della galleria, in Impostazioni › CutManAI › Foto scegli «Accesso completo».")
         }
     }
 }

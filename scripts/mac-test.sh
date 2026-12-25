@@ -422,6 +422,10 @@ if [ -n "$(git status --porcelain)" ]; then
     record "clean tree after generate" 1 0 "see above"
 fi
 
+# --- the texts: every one in Italian and in English ---
+step "texts in both languages" "$run_dir/texts.log" python3 scripts/check-texts.py
+record "texts in both languages" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/texts.log" | cut -c1-60)"
+
 # --- 3. package tests on the Mac host ---
 for package in $packages; do
     log="$run_dir/swift-test-$package.log"
@@ -516,6 +520,7 @@ step "simulator photo library" "$run_dir/photos.log" setup_photos
 record "simulator photo library" "$step_rc" "$step_seconds" "$(grep -cE ':[0-9]+:' <<<"${photo_fixtures//;/$'\n'}" || true) videos"
 
 # --- 5. app unit + UI tests on the simulator ---
+# In Italian, whose texts they read; LanguageUITests launches in the others.
 # xcodebuild passes TEST_RUNNER_<NAME> to the tests as <NAME>.
 result_bundle="$run_dir/test.xcresult"
 step "xcodebuild test (simulator)" "$run_dir/xcodebuild-test.log" \
@@ -527,6 +532,7 @@ step "xcodebuild test (simulator)" "$run_dir/xcodebuild-test.log" \
     -destination "$sim_destination" \
     -derivedDataPath "$derived_data" \
     -resultBundlePath "$result_bundle" \
+    -testLanguage it -testRegion IT \
     -parallel-testing-enabled NO
 test_rc=$step_rc
 test_seconds=$step_seconds

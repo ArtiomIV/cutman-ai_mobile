@@ -1,5 +1,6 @@
 import CutmanAppModel
 import CutmanCamera
+import Foundation
 
 /// What the top bar says of the files of a take: the one that runs, or the
 /// next. Nothing for a Standard on the phone.
@@ -42,7 +43,7 @@ struct TakeSigns: Equatable {
         } else if isOnDrive {
             drive =
                 isDriveShut
-                ? Drive(text: "Non si apre", spoken: "SSD: non si apre", isTrouble: true)
+                ? Drive(text: String(localized: "Non si apre"), spoken: String(localized: "SSD: non si apre"), isTrouble: true)
                 : Self.left(driveMinutes, free: free)
             // The phone writes nothing: the minutes are the drive's.
             if plan.main == nil, !plan.makesStandardAfter { return }
@@ -58,18 +59,19 @@ struct TakeSigns: Equatable {
                 text: CameraWords.minutes(minutes), spoken: "SSD. \(CameraWords.minutesSpoken(minutes))",
                 isTrouble: Double(minutes) <= SpaceBudget.warningMinutes)
         }
-        let text = free.map(ItalianFormat.bytes) ?? "SSD"
-        return Drive(text: text, spoken: free == nil ? "SSD collegato" : "SSD, \(text) liberi")
+        let text = free.map(ScreenFormat.bytes) ?? "SSD"
+        return Drive(text: text, spoken: free == nil
+                ? String(localized: "SSD collegato") : String(localized: "SSD, \(text) liberi"))
     }
 
     private static func trouble(_ why: StorageNotice.Unready) -> Drive {
         let text =
             switch why {
-            case .missing: "Scollegato"
-            case .full: "Pieno"
-            case .notAllowed: "Senza permesso"
-            case .busy: "Non risponde"
-            case .notWritable: "Non scrivibile"
+            case .missing: String(localized: "Scollegato")
+            case .full: String(localized: "Pieno")
+            case .notAllowed: String(localized: "Senza permesso")
+            case .busy: String(localized: "Non risponde")
+            case .notWritable: String(localized: "Non scrivibile")
             }
         return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
     }
@@ -77,10 +79,10 @@ struct TakeSigns: Equatable {
     private static func trouble(_ why: SecondFile.StopCause) -> Drive {
         let text =
             switch why {
-            case .disconnected: "Scollegato"
-            case .full: "Pieno"
-            case .tooSlow: "Troppo lento"
-            case .phoneTooSlow, .failed: "Fermo"
+            case .disconnected: String(localized: "Scollegato")
+            case .full: String(localized: "Pieno")
+            case .tooSlow: String(localized: "Troppo lento")
+            case .phoneTooSlow, .failed: String(localized: "Fermo")
             }
         return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
     }

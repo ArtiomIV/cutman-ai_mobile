@@ -46,7 +46,7 @@ extension CameraController {
     /// Why the thumbnails stand still, or `nil`. The last ones stay.
     public var thumbnailsOffText: String? {
         guard isSplitOffForRate, let active else { return nil }
-        return "Mentre registri a \(active.fps) fps le anteprime restano ferme."
+        return String(localized: "Mentre registri a \(String(active.fps)) fps le anteprime restano ferme.")
     }
 
     func followThumbnails() {

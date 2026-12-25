@@ -286,7 +286,9 @@ struct PairingFlowTests {
         #expect(PairingFailure(api(.pairingClosed)) == .windowClosed)
         #expect(PairingFailure(.transport(.timedOut)) == .unreachable)
         #expect(PairingFailure(.serverIdentityMismatch) == .identityMismatch)
-        #expect(PairingFailure(api(.validationError)) == .other("m"))
+        // A code this build knows: our sentence; a newer regia's: as it came.
+        #expect(PairingFailure(api(.validationError)) == .other("Richiesta non valida: aggiorna l'app."))
+        #expect(PairingFailure(api(.unknown("added_later"))) == .other("m"))
         #expect(PairingFailure.windowClosed.message.contains("2 minuti"))
     }
 

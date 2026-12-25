@@ -10,7 +10,7 @@ struct ToolsBar: View {
     var body: some View {
         HStack(spacing: 0) {
             tool(
-                "LUT", .lut, value: host.lutInUse ?? "Nessuno", id: "camera.tool.lut", warning: host.lutWarning
+                "LUT", .lut, value: host.lutInUse ?? String(localized: "Nessuno"), id: "camera.tool.lut", warning: host.lutWarning
             ) { LUTIcon(colors: .of(lutID: host.lutWarning == nil ? controller.book.current.lutID : nil)) }
             tool("PRO", .pro, isOn: host.isAnythingFixed, value: host.fixedText, id: "camera.tool.pro") {
                 ProIcon(iso: host.position(.iso), shutter: host.position(.shutter), kelvin: host.position(.whiteBalance))
@@ -18,7 +18,8 @@ struct ToolsBar: View {
             tool("Preset", .presets, value: host.presetSpoken, id: "camera.tool.preset") {
                 PresetIcon(selection: controller.book.activeID)
             }
-            tool("Aiuti", .aids, isOn: hasAids, value: hasAids ? "Accesi" : "Spenti", id: "camera.tool.aids") {
+            tool(String(localized: "Aiuti"), .aids, isOn: hasAids, value: hasAids
+                    ? String(localized: "Accesi") : String(localized: "Spenti"), id: "camera.tool.aids") {
                 AidsIcon(isOn: hasAids)
             }
             clean
@@ -35,7 +36,7 @@ struct ToolsBar: View {
         Button {
             host.hideControls()
         } label: {
-            ToolLabel(title: "Libero") { ClearViewIcon(isClear: host.isClean) }.foregroundStyle(Palette.text)
+            ToolLabel(title: String(localized: "Libero")) { ClearViewIcon(isClear: host.isClean) }.foregroundStyle(Palette.text)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Libero")
@@ -62,7 +63,7 @@ struct ToolsBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(warning.map { "\(value), \($0)" } ?? value)
-        .accessibilityHint(isOpen ? "Chiude i comandi" : "Apre i comandi")
+        .accessibilityHint(isOpen ? String(localized: "Chiude i comandi") : String(localized: "Apre i comandi"))
         .accessibilityIdentifier(id)
     }
 }

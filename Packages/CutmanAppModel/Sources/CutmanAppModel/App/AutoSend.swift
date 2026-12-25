@@ -55,16 +55,39 @@ public enum AutoSendEnd: String, Codable, Sendable, CaseIterable {
     /// Turned on by a version that kept no evening.
     case oldVersion
 
-    var reason: String {
+    var message: String {
         switch self {
-        case .eveningChanged: "in regia è cambiata la serata"
-        case .timeUp: "sono passate 18 ore da quando l'hai acceso"
-        case .oldVersion: "ora vale solo per la serata in cui lo accendi"
+        case .eveningChanged: String(localized: "Invio automatico spento da solo: in regia è cambiata la serata.")
+        case .timeUp: String(localized: "Invio automatico spento da solo: sono passate 18 ore da quando l'hai acceso.")
+        case .oldVersion: String(localized: "Invio automatico spento da solo: ora vale solo per la serata in cui lo accendi.")
         }
     }
 
-    var message: String { "Invio automatico spento da solo: \(reason)." }
-    var detail: String { "Si è spento da solo: \(reason). Se ti serve, riaccendilo." }
+    var detail: String {
+        switch self {
+        case .eveningChanged: String(localized: "Si è spento da solo: in regia è cambiata la serata. Se ti serve, riaccendilo.")
+        case .timeUp: String(localized: "Si è spento da solo: sono passate 18 ore da quando l'hai acceso. Se ti serve, riaccendilo.")
+        case .oldVersion: String(localized: "Si è spento da solo: ora vale solo per la serata in cui lo accendi. Se ti serve, riaccendilo.")
+        }
+    }
+}
+
+/// What happened while nobody was looking. Kept as what it is, not as a
+/// sentence: it is said in the language of the moment it is read.
+enum Unsaid: Codable, Sendable, Hashable {
+    case autoSendEnded(AutoSendEnd)
+    /// How many videos the cleaning of an older version's queue took out.
+    case oldQueueCleaned(Int)
+
+    var text: String {
+        switch self {
+        case .autoSendEnded(let why): why.message
+        case .oldQueueCleaned(let count):
+            count == 1
+                ? String(localized: "Ho tolto dalla coda 1 video della galleria messo in automatico. È ancora nel telefono.")
+                : String(localized: "Ho tolto dalla coda \(String(count)) video della galleria messi in automatico. Sono ancora nel telefono.")
+        }
+    }
 }
 
 /// The one-time cleaning of the queue an older version filled by itself.
@@ -81,7 +104,7 @@ public struct AutomaticRemovalQuestion: Sendable, Hashable {
 
     public var text: String {
         ids.count == 1
-            ? "Togliere dalla coda il video messo in automatico?"
-            : "Togliere dalla coda i \(ids.count) video messi in automatico?"
+            ? String(localized: "Togliere dalla coda il video messo in automatico?")
+            : String(localized: "Togliere dalla coda i \(String(ids.count)) video messi in automatico?")
     }
 }

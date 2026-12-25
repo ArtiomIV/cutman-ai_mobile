@@ -20,7 +20,14 @@ struct FormatPanel: View {
 
     private var note: String? {
         if let lower = CameraWords.lowerRate(controller) { return lower }
-        return (controller.active?.fps ?? 0) > 60 ? "A 120 le luci a 50 Hz possono sfarfallare." : nil
+        return (controller.active?.fps ?? 0) > 60
+            ? String(localized: "A 120 le luci a 50 Hz possono sfarfallare.") : nil
+    }
+
+    private func spoken(_ lens: LensCapability, top: Int?) -> String {
+        let name = CameraWords.lens(lens.zoom)
+        guard let top else { return String(localized: "Obiettivo \(name), non disponibile") }
+        return String(localized: "Obiettivo \(name), massimo \(String(top)) fotogrammi")
     }
 
     private func lens(_ lens: LensCapability) -> some View {
@@ -31,7 +38,7 @@ struct FormatPanel: View {
         } label: {
             VStack(spacing: 0) {
                 Text(CameraWords.lens(lens.zoom)).condensed(.body)
-                Text(top.map { "max \($0)" } ?? "non c'è").font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                Text(top.map { String(localized: "max \(String($0))") } ?? String(localized: "non c'è")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(isOn ? Palette.yellow : Palette.text)
             .frame(maxWidth: .infinity, minHeight: 48)
@@ -41,7 +48,7 @@ struct FormatPanel: View {
         .buttonStyle(.plain)
         .disabled(top == nil)
         .opacity(top == nil ? 0.4 : 1)
-        .accessibilityLabel("Obiettivo \(CameraWords.lens(lens.zoom)), \(top.map { "massimo \($0) fotogrammi" } ?? "non disponibile")")
+        .accessibilityLabel(spoken(lens, top: top))
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

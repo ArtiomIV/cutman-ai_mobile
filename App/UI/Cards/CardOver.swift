@@ -7,7 +7,7 @@ struct CardOver<Content: View>: View {
     let isLandscape: Bool
     /// Of the screen, under the buttons of a phone held upright.
     let bottomInset: Double
-    var identifier = "card"
+    var identifier = "card"  // not translated: an identifier
     @ViewBuilder let content: Content
     @State private var height = 0.0
     @State private var field: CGRect?
@@ -76,7 +76,7 @@ struct CardTitle: View {
 
 /// «Annulla» and what is about to be done.
 struct CardButtons: View {
-    var cancel = "Annulla"
+    var cancel = String(localized: "Annulla")
     let action: String
     var kind = CutmanButtonStyle.Kind.primary
     var isBusy = false
@@ -94,7 +94,7 @@ struct CardButtons: View {
             }
             .buttonStyle(CutmanButtonStyle(kind: kind))
             .disabled(isBusy)
-            .accessibilityLabel(isBusy ? "Salvo" : action)
+            .accessibilityLabel(isBusy ? String(localized: "Salvo") : action)
             .accessibilityIdentifier("card.done")
         }
     }

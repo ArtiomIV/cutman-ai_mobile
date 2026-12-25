@@ -91,10 +91,21 @@ public struct AppPreferences: Sendable {
     }
 
     /// What happened while nobody was looking, still to say.
-    var unsaid: [String] {
-        get { read("unsaid", as: [String].self) ?? [] }
-        nonmutating set { write(newValue, "unsaid") }
+    var news: [Unsaid] {
+        get { read("unsaidNews", as: [Unsaid].self) ?? [] }
+        nonmutating set { write(newValue, "unsaidNews") }
     }
+
+    /// The same as an older version kept it: whole sentences, in Italian. Said
+    /// as they are, never written again.
+    var oldUnsaid: [String] {
+        get { read("unsaid", as: [String].self) ?? [] }
+        // not translated: a key
+        nonmutating set { write(newValue.isEmpty ? nil : newValue, "unsaid") }
+    }
+
+    /// All of it, in words.
+    var unsaid: [String] { oldUnsaid + news.map(\.text) }
 
     /// Recordings the videomaker took off the list: «Invio automatico» never
     /// queues them again (picking one by hand does).

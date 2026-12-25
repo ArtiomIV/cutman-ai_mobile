@@ -13,7 +13,7 @@ public struct PairingRequestSent: Sendable, Equatable {
     }
 }
 
-/// Why a pairing could not even start. Each case has its Italian sentence.
+/// Why a pairing could not even start. Each case has its sentence.
 public enum PairingFailure: Error, Sendable, Equatable {
     /// `POST /pairing` got no answer (the code may be spent).
     case unreachable
@@ -33,25 +33,25 @@ public enum PairingFailure: Error, Sendable, Equatable {
     /// The key of an earlier pairing is still in the Keychain and could not
     /// be deleted: it is never used again (PROTOCOL.md § 11.2).
     case oldKeyKept
-    /// Anything else, with the regia's sentence when it gave one.
+    /// Anything else, with the sentence of the regia's code (`APIError.sentence`).
     case other(String)
 
     public var message: String {
         switch self {
         case .unreachable, .noAnswer:
-            "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa."
+            String(localized: "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa.")
         case .identityMismatch:
-            "All'indirizzo del QR risponde un altro computer. In regia fai comparire un QR nuovo."
+            String(localized: "All'indirizzo del QR risponde un altro computer. In regia fai comparire un QR nuovo.")
         case .notARegia:
-            "All'indirizzo del QR non c'è una regia CutManAI compatibile: aggiorna l'app o la regia."
+            String(localized: "All'indirizzo del QR non c'è una regia CutManAI compatibile: aggiorna l'app o la regia.")
         case .codeInvalid:
-            "Questo QR è già stato usato. In regia premi di nuovo «Collega telefono…»."
+            String(localized: "Questo QR è già stato usato. In regia premi di nuovo «Collega telefono…».")
         case .windowClosed:
-            "In regia il QR non è più valido (dura 2 minuti). Fanne comparire uno nuovo."
+            String(localized: "In regia il QR non è più valido (dura 2 minuti). Fanne comparire uno nuovo.")
         case .keyUnavailable:
-            "Il telefono non ha potuto creare la sua chiave di sicurezza. Riavvia l'app e riprova."
+            String(localized: "Il telefono non ha potuto creare la sua chiave di sicurezza. Riavvia l'app e riprova.")
         case .oldKeyKept:
-            "La chiave del collegamento di prima non si è potuta cancellare e non la riuso. Riavvia il telefono e riprova."
+            String(localized: "La chiave del collegamento di prima non si è potuta cancellare e non la riuso. Riavvia il telefono e riprova.")
         case .other(let message): message
         }
     }
@@ -60,7 +60,7 @@ public enum PairingFailure: Error, Sendable, Equatable {
     /// iOS's «Rete locale» permission was refused at the first scan, and
     /// every address looks dead.
     public static let localNetworkMessage =
-        "Consenti «Rete locale» a CutManAI e riprova: Impostazioni › CutManAI › Rete locale. Telefono e PC devono stare sulla stessa rete Wi-Fi."
+        String(localized: "Consenti «Rete locale» a CutManAI e riprova: Impostazioni › CutManAI › Rete locale. Telefono e PC devono stare sulla stessa rete Wi-Fi.")
 
     /// The failure of `POST /pairing`.
     public init(_ error: MobileAPIError) {
@@ -72,7 +72,7 @@ public enum PairingFailure: Error, Sendable, Equatable {
             switch api.code {
             case .pairingInvalid: self = .codeInvalid
             case .pairingClosed: self = .windowClosed
-            default: self = .other(api.message)
+            default: self = .other(api.sentence)
             }
         }
     }
@@ -265,6 +265,6 @@ public actor LivePairingService: PairingService {
             $0.properties.generalCategory != .control && !bidi.contains($0.value)
         }
         let text = String(String.UnicodeScalarView(kept.prefix(64))).trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? "iPhone" : text
+        return text.isEmpty ? "iPhone" : text  // not translated: a name
     }
 }

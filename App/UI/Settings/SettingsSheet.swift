@@ -60,7 +60,7 @@ private struct SettingsPageContent: View {
             PhonePage(model: model, host: host)
         } else if let controller = host.controller {
             if controller.capabilities.lenses.isEmpty, [.format, .stabilization, .light].contains(page) {
-                SettingsNote(text: "La fotocamera non è disponibile su questo dispositivo.")
+                SettingsNote(text: String(localized: "La fotocamera non è disponibile su questo dispositivo."))
             } else {
                 switch page {
                 case .format: FormatPage(host: host, controller: controller)
@@ -75,7 +75,7 @@ private struct SettingsPageContent: View {
                 }
             }
         } else if host.failure != nil {
-            SettingsNote(text: "La fotocamera non si è accesa: chiudi le impostazioni e riprova.")
+            SettingsNote(text: String(localized: "La fotocamera non si è accesa: chiudi le impostazioni e riprova."))
         } else {
             ProgressView().tint(Palette.yellow).frame(maxWidth: .infinity).padding(40)
         }

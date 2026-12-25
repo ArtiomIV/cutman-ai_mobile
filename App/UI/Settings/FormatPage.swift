@@ -8,12 +8,12 @@ struct FormatPage: View {
 
     var body: some View {
         Card {
-            title("Risoluzione")
+            title(String(localized: "Risoluzione"))
             ResolutionSegments(host: host, controller: controller)
-            title("Fotogrammi al secondo")
+            title(String(localized: "Fotogrammi al secondo"))
             FrameRateSegments(host: host, controller: controller)
             if let why = CameraWords.missingRates(controller) { SettingsNote(text: why) }
-            if host.isRecording { SettingsNote(text: "Bloccato mentre registri.") }
+            if host.isRecording { SettingsNote(text: String(localized: "Bloccato mentre registri.")) }
         }
         .disabled(host.isRecording)
         if let left = controller.minutesLeft {
@@ -22,7 +22,7 @@ struct FormatPage: View {
                     PlainIcon(.film).frame(width: 30, height: 30).foregroundStyle(Palette.text)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(CameraWords.minutes(left)).condensed(.title).monospacedDigit().foregroundStyle(Palette.text)
-                        Text("ancora da registrare con \(CameraWords.resolution(controller.book.current.resolution)) \(controller.usedFPS)")
+                        Text("ancora da registrare con \(CameraWords.resolution(controller.book.current.resolution)) \(String(controller.usedFPS))")
                             .font(.footnote)
                             .foregroundStyle(Palette.muted)
                     }
@@ -32,7 +32,7 @@ struct FormatPage: View {
             }
         }
         if controller.usedFPS > 60 {
-            SettingsNote(text: "A \(controller.usedFPS) la stabilizzazione si spegne da sola.")
+            SettingsNote(text: String(localized: "A \(String(controller.usedFPS)) la stabilizzazione si spegne da sola."))
         }
     }
 

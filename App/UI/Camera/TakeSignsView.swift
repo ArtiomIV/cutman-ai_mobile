@@ -17,7 +17,10 @@ struct TakeSignsView: View {
                     .frame(height: 20)
                     .background(signs.isBadgeOff ? Palette.muted : Palette.yellow, in: RoundedRectangle(cornerRadius: 5))
                     .fixedSize()
-                    .accessibilityLabel("Salva \(badge.name)\(signs.isBadgeOff ? ", fermo" : "")")
+                    .accessibilityLabel(
+                        signs.isBadgeOff
+                            ? String(localized: "Salva \(badge.name), fermo")
+                            : String(localized: "Salva \(badge.name)"))
                     .accessibilityIdentifier("camera.saveFormat")
             }
             if let drive = signs.drive {
@@ -38,7 +41,8 @@ struct TakeSignsView: View {
                 }
                 .foregroundStyle(spaceColor)
                 .accessibilityElement()
-                .accessibilityLabel((signs.drive == nil ? "" : "Telefono. ") + CameraWords.minutesSpoken(left))
+                .accessibilityLabel((signs.drive == nil
+                        ? "" : String(localized: "Telefono.") + " ") + CameraWords.minutesSpoken(left))
                 .accessibilityIdentifier("camera.minutes")
             }
         }

@@ -1,3 +1,5 @@
+import Foundation
+
 /// «Salva»: the file the operator keeps. The regia always receives Standard.
 public enum SaveFormat: String, Codable, Sendable, CaseIterable {
     /// HEVC 8 bit Rec.709, with the LUT when «LUT nel video» is on.
@@ -20,9 +22,9 @@ public enum SaveFormat: String, Codable, Sendable, CaseIterable {
 
     public var detail: String {
         switch self {
-        case .standard: "Colori pronti, file leggero. Per pubblicare subito."
-        case .log: "Immagine piatta, più margine sui colori. Per il montaggio."
-        case .logProRes: "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD."
+        case .standard: String(localized: "Colori pronti, file leggero. Per pubblicare subito.")
+        case .log: String(localized: "Immagine piatta, più margine sui colori. Per il montaggio.")
+        case .logProRes: String(localized: "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD.")
         }
     }
 }
@@ -40,8 +42,8 @@ public enum SaveTarget: Codable, Sendable, Equatable {
     public var name: String {
         switch self {
         case .drive(_, let name): name
-        case .gallery: "Galleria"
-        case .noCopy: "Solo regia"
+        case .gallery: String(localized: "Galleria")
+        case .noCopy: String(localized: "Solo regia")
         }
     }
 

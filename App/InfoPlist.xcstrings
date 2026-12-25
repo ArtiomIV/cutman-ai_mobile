@@ -1,0 +1,74 @@
+{
+  "sourceLanguage" : "it",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI uses the camera to record videos and to scan the control room's QR code."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI usa la fotocamera per registrare i video e per inquadrare il codice QR della regia."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI uses the local network to send your videos to the control room computer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI usa la rete locale per inviare i tuoi video al computer di regia."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI uses the microphone to record the sound of the videos: the control room also finds the best moments from the roar of the crowd."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI usa il microfono per registrare l'audio dei video: la regia trova i momenti forti anche dal boato del pubblico."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI uses Photos to choose the videos to send to the control room and to save a copy of those you record here."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CutManAI accede alla galleria per scegliere i video da inviare alla regia e per salvarci una copia di quelli che registri qui."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

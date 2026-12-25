@@ -110,7 +110,7 @@ struct CreateLUTView: View {
                 .disabled(draft.recipe.isZero)
                 .accessibilityHint("Tutti i cursori a zero")
                 .accessibilityIdentifier("create.reset")
-            RoundButton(name: "Annulla", side: 44) {
+            RoundButton(name: String(localized: "Annulla"), side: 44) {
                 host.dismissCard()
             } icon: {
                 PlainIcon(.close).frame(width: 20, height: 20)
@@ -156,7 +156,7 @@ struct CreateLUTView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text(draft.baseID.map(controller.lutName) ?? "Zero").condensed(.body).lineLimit(1)
+                    Text(draft.baseID.map(controller.lutName) ?? String(localized: "Zero")).condensed(.body).lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.caption)
                 }
                 .foregroundStyle(Palette.yellow)
@@ -164,7 +164,7 @@ struct CreateLUTView: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Parti da")
-            .accessibilityValue(draft.baseID.map(controller.lutName) ?? "Zero")
+            .accessibilityValue(draft.baseID.map(controller.lutName) ?? String(localized: "Zero"))
             .accessibilityIdentifier("create.start")
         }
     }
@@ -182,7 +182,7 @@ struct CreateLUTView: View {
                 .buttonStyle(.primary)
                 .frame(width: 124)
                 .disabled(draft.isSaving)
-                .accessibilityLabel(draft.isSaving ? "Salvo" : "Salva e usa")
+                .accessibilityLabel(draft.isSaving ? String(localized: "Salvo") : String(localized: "Salva e usa"))
                 .accessibilityIdentifier("card.done")
             }
         }

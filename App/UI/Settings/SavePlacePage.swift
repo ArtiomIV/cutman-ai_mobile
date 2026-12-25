@@ -12,21 +12,21 @@ struct SavePlacePage: View {
     private var storage: TakeStorage { controller.storage }
 
     var body: some View {
-        title("SSD o disco esterno")
+        title(String(localized: "SSD o disco esterno"))
         if !storage.isSupported {
-            SettingsNote(text: "Questo iPhone non registra su un disco esterno.")
+            SettingsNote(text: String(localized: "Questo iPhone non registra su un disco esterno."))
         } else if storage.access != .granted {
             permission
         } else {
             drives
         }
-        title("Senza SSD")
+        title(String(localized: "Senza SSD"))
         VStack(spacing: 8) {
             choice(
-                .gallery, "Galleria di questo iPhone", detail: host.freeBytes.map(Self.free) ?? "", icon: .gallery,
+                .gallery, String(localized: "Galleria di questo iPhone"), detail: host.freeBytes.map(Self.free) ?? "", icon: .gallery,
                 identifier: "gallery")
             choice(
-                .noCopy, "Non tenere una copia", detail: "I video vanno solo alla regia.", icon: .monitor,
+                .noCopy, String(localized: "Non tenere una copia"), detail: String(localized: "I video vanno solo alla regia."), icon: .monitor,
                 identifier: "none")
         }
         .freesMovies(host, $toFree)
@@ -36,10 +36,10 @@ struct SavePlacePage: View {
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if host.isRecording { SettingsNote(text: "Vale dalla prossima ripresa.") }
+        if host.isRecording { SettingsNote(text: String(localized: "Vale dalla prossima ripresa.")) }
     }
 
-    private static func free(_ bytes: Int64) -> String { "\(ItalianFormat.bytes(bytes)) liberi" }
+    private static func free(_ bytes: Int64) -> String { String(localized: "\(ScreenFormat.bytes(bytes)) liberi") }
 
     private func title(_ text: String) -> some View {
         Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
@@ -68,8 +68,8 @@ struct SavePlacePage: View {
             }
             if isMissing {
                 choice(
-                    storage.target, storage.target.name, detail: "Collegalo alla porta USB-C del telefono.",
-                    warning: "Non collegato", icon: .usb, identifier: "drive.missing")
+                    storage.target, storage.target.name, detail: String(localized: "Collegalo alla porta USB-C del telefono."),
+                    warning: String(localized: "Non collegato"), icon: .usb, identifier: "drive.missing")
             }
             ForEach(storage.drives) { drive in
                 let state = DriveState(drive, of: host)
@@ -138,22 +138,22 @@ struct DriveState: Equatable {
     ///   - notWritable: it refuses every file, and this is what iOS says of it.
     ///   - tooSlow: for the format in use, as measured.
     init(_ drive: ExternalDrive, isBusy: Bool, notWritable: DriveVolume? = nil, isTested: Bool, tooSlow: String?) {
-        detail = drive.freeBytes.map { "\(ItalianFormat.bytes($0)) liberi" } ?? "Spazio libero non noto"
-        if isTested { detail += " · provo la velocità…" }
+        detail = drive.freeBytes.map { String(localized: "\(ScreenFormat.bytes($0)) liberi") } ?? String(localized: "Spazio libero non noto")
+        if isTested { detail += " · " + String(localized: "provo la velocità…") }
         if let notWritable {
             isUsable = false
             if let format = notWritable.format { detail += " · \(format)" }
             warning =
-                "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene."
+                String(localized: "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene.")
             return
         }
         switch drive.fitness {
         case .full:
             isUsable = false
-            warning = "Pieno. Svuotalo o scegline un altro."
-        case _ where isBusy: warning = "Non risponde. Staccalo e ricollegalo."
+            warning = String(localized: "Pieno. Svuotalo o scegline un altro.")
+        case _ where isBusy: warning = String(localized: "Non risponde. Staccalo e ricollegalo.")
         case _ where tooSlow != nil: warning = tooSlow
-        case .slow: warning = "Lento per registrare: puoi usarlo, ma il suo file può fermarsi."
+        case .slow: warning = String(localized: "Lento per registrare: puoi usarlo, ma il suo file può fermarsi.")
         case .good: break
         }
     }

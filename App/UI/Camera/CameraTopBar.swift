@@ -61,7 +61,9 @@ struct CameraTopBar: View {
                 .frame(height: 30)
                 .background(
                     controller.recordingSince == nil ? Color.clear : Palette.red, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel(controller.recordingSince == nil ? "Non registra" : "Registra da \(CameraWords.timer(seconds))")
+                .accessibilityLabel(controller.recordingSince == nil
+                        ? String(localized: "Non registra")
+                        : String(localized: "Registra da \(CameraWords.timer(seconds))"))
                 .accessibilityIdentifier("camera.timer")
         }
     }
@@ -101,8 +103,10 @@ struct CameraTopBar: View {
         .buttonStyle(.plain)
         .disabled(host.isRecording || controller.state == .off)
         .fixedSize()
-        .accessibilityLabel("Formato, \(resolution), \(fps) fps")
-        .accessibilityHint(host.isRecording ? "Bloccato mentre registri" : "Obiettivo, risoluzione e fotogrammi")
+        .accessibilityLabel("Formato, \(resolution), \(String(fps)) fps")
+        .accessibilityHint(host.isRecording
+                ? String(localized: "Bloccato mentre registri")
+                : String(localized: "Obiettivo, risoluzione e fotogrammi"))
         .accessibilityIdentifier("camera.format")
     }
 }

@@ -211,11 +211,11 @@ final class CameraHost {
     /// Why «Riprendi» does not work now; `nil` = it does.
     var resumeBlock: String? {
         guard let controller, !canRecord else { return nil }
-        if controller.isUnavailable { return "La fotocamera non si è accesa: tocca «Chiudi», poi «Riprova»." }
-        if controller.isSessionInterrupted { return "La fotocamera è ancora occupata: «Riprendi» si accende da solo." }
+        if controller.isUnavailable { return String(localized: "La fotocamera non si è accesa: tocca «Chiudi», poi «Riprova».") }
+        if controller.isSessionInterrupted { return String(localized: "La fotocamera è ancora occupata: «Riprendi» si accende da solo.") }
         if controller.isTooHotForRate { return CameraWords.tooHot(fps: controller.active?.fps ?? 0) }
-        if controller.space == .stop { return "Libera spazio sul telefono per riprendere." }
-        return "Riaccendo la fotocamera…"
+        if controller.space == .stop { return String(localized: "Libera spazio sul telefono per riprendere.") }
+        return String(localized: "Riaccendo la fotocamera…")
     }
 
     // MARK: - Life
@@ -565,9 +565,8 @@ final class CameraHost {
         let before = waitingForCopy.count
         for id in waitingForCopy where ids.contains(id) { parts.store?.deleteMovie(id) }
         countWaitingForCopy()
-        let freed = before - waitingForCopy.count
         model.toast.show(
-            freed == 1 ? "1 video cancellato dal telefono." : "\(freed) video cancellati dal telefono.", .done)
+            CameraWords.freed(before - waitingForCopy.count), .done)
         await space.refresh()
         freeBytes = space.bytes
     }
@@ -584,9 +583,9 @@ final class CameraHost {
             let fps = controller.active?.fps ?? 0
             show(
                 CameraNotice(
-                    tone: .warning, title: "\(CameraWords.lens(lens.zoom)) non disponibile adesso",
+                    tone: .warning, title: String(localized: "\(CameraWords.lens(lens.zoom)) non disponibile adesso"),
                     detail: controller.refusal(forLens: id)?.text
-                        ?? "Stai registrando a \(fps) fps e questo obiettivo non ci arriva."))
+                        ?? String(localized: "Stai registrando a \(String(fps)) fps e questo obiettivo non ci arriva.")))
             return
         }
         focusMark = nil
@@ -623,8 +622,8 @@ final class CameraHost {
     func showRefusal() {
         answer(
             CameraNotice(
-                tone: .bad, title: "Non cambiato",
-                detail: controller?.refusal?.text ?? "La fotocamera non ha accettato questa scelta."))
+                tone: .bad, title: String(localized: "Non cambiato"),
+                detail: controller?.refusal?.text ?? String(localized: "La fotocamera non ha accettato questa scelta.")))
     }
 
     /// What an action did, where the operator is looking: a sheet covers the
@@ -764,8 +763,12 @@ final class CameraHost {
         let isThere = controller.luts.contains { $0.id == id }
         let notice = CameraNotice(
             tone: .bad,
-            title: isThere ? "Il LUT «\(controller.lutName(id))» non si può leggere" : "Il LUT scelto non c'è più",
-            detail: "Si registra senza LUT. \(isThere ? "Importalo di nuovo o scegline" : "Scegline") un altro.")
+            title: isThere
+                ? String(localized: "Il LUT «\(controller.lutName(id))» non si può leggere")
+                : String(localized: "Il LUT scelto non c'è più"),
+            detail: isThere
+                ? String(localized: "Si registra senza LUT. Importalo di nuovo o scegline un altro.")
+                : String(localized: "Si registra senza LUT. Scegline un altro."))
         missingLUTNotice = notice
         waitingNotices.append(notice)
         tellWaiting()
@@ -779,7 +782,7 @@ final class CameraHost {
             seenRate = rate
             // The open panel says it already.
             if rate != nil, !isFormatOpen, let detail = CameraWords.lowerRate(controller) {
-                tell(CameraNotice(tone: .warning, title: "Si registra a \(active.fps) fps", detail: detail))
+                tell(CameraNotice(tone: .warning, title: String(localized: "Si registra a \(String(active.fps)) fps"), detail: detail))
             }
         }
         let steady = !controller.isStabilizationOffForRate
@@ -788,8 +791,8 @@ final class CameraHost {
             if !steady {
                 tell(
                     CameraNotice(
-                        tone: .warning, title: "A \(active.fps) fps la stabilizzazione è spenta",
-                        detail: "Torna da sola a 60 fps o meno."))
+                        tone: .warning, title: String(localized: "A \(String(active.fps)) fps la stabilizzazione è spenta"),
+                        detail: String(localized: "Torna da sola a 60 fps o meno.")))
             }
         }
     }
@@ -844,8 +847,10 @@ final class CameraHost {
         // At 9 % the warning of 20 % has nothing to add.
         warnedBattery.insert(20)
         batteryNotice = CameraNotice(
-            tone: level == 10 ? .bad : .warning, title: "Batteria al \(battery.percent) %",
-            detail: "Collega il telefono alla carica.")
+            tone: level == 10
+                ? .bad
+                : .warning, title: String(localized: "Batteria al \(ScreenFormat.percent(whole: battery.percent))"),
+            detail: String(localized: "Collega il telefono alla carica."))
         hideBattery?.cancel()
         hideBattery = Task { [weak self, seconds = parts.messageSeconds * 2] in
             try? await Task.sleep(for: .seconds(seconds))

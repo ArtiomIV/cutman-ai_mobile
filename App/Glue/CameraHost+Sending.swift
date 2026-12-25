@@ -1,5 +1,6 @@
 import CutmanAppModel
 import CutmanCamera
+import Foundation
 
 /// What becomes of a recording: the regia, or only the gallery
 /// («Invio automatico», «Usa la regia»).
@@ -34,11 +35,12 @@ extension CameraHost {
 
 extension CameraWords {
     static let onlyInGallery = CameraNotice(
-        tone: .warning, title: "Salvato in galleria", detail: "Non inviato: invio automatico spento.")
+        tone: .warning, title: String(localized: "Salvato in galleria"), detail: String(localized: "Non inviato: invio automatico spento."))
 
     /// Found again after a crash.
     static func recovered(_ name: String, isLeftOut: Bool, usesRegia: Bool) -> String {
-        "Registrazione recuperata dopo un'interruzione: \(name)."
-            + (isLeftOut && usesRegia ? " Non inviata: invio automatico spento." : "")
+        isLeftOut && usesRegia
+            ? String(localized: "Registrazione recuperata dopo un'interruzione: \(name). Non inviata: invio automatico spento.")
+            : String(localized: "Registrazione recuperata dopo un'interruzione: \(name).")
     }
 }

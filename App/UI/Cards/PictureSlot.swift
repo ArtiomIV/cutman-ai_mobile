@@ -36,7 +36,7 @@ struct PictureSlot: View {
             .accessibilityIdentifier("camera.slot")
     }
 
-    nonisolated static let space = "camera"
+    nonisolated static let space = "camera"  // not translated: an identifier
 }
 
 /// Where the card on screen wants the picture: the place of the last slot that

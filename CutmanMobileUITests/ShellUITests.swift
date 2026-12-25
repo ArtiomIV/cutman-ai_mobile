@@ -60,6 +60,8 @@ final class ShellUITests: CutmanUITestCase {
         let code = element(app, "camera.failure")
         XCTAssertTrue(code.waitForExistence(timeout: 60))
         XCTAssertEqual(code.label, "Codice: AVFoundation -11819")
+        XCTAssertTrue(
+            app.staticTexts["L'app continua a riprovare da sola. Se non basta, riavvia il telefono."].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'altra app'")).firstMatch.exists)
         keepScreenshot(of: app, named: "camera-non-accesa")
         app.buttons["Riprova"].tap()
@@ -79,7 +81,7 @@ final class ShellUITests: CutmanUITestCase {
 
         let taken = launch("cameraReady", ["-cutmanCameraBroken", "11815"])
         XCTAssertTrue(
-            taken.staticTexts["La sta usando un'altra app: chiudila, poi riprova."].waitForExistence(timeout: 60))
+            taken.staticTexts["La sta usando un'altra app: chiudila. L'app riprova da sola."].waitForExistence(timeout: 60))
         keepScreenshot(of: taken, named: "camera-altra-app")
     }
 

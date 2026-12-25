@@ -17,18 +17,21 @@ struct PhonePage: View {
 
     var body: some View {
         RowsCard {
-            InfoRow(title: "Regia", detail: regia, value: evening) { PlainIcon(.monitor) }
+            InfoRow(title: String(localized: "Regia"), detail: regia, value: evening) { PlainIcon(.monitor) }
             RowLine()
-            InfoRow(title: "Rete", value: "Solo Wi-Fi") { PlainIcon(.wifi) }
+            InfoRow(title: String(localized: "Rete"), value: String(localized: "Solo Wi-Fi")) { PlainIcon(.wifi) }
             RowLine()
-            InfoRow(title: "Copie temporanee", value: ItalianFormat.bytes(model.stagingBytes)) { PlainIcon(.file) }
+            InfoRow(title: String(localized: "Copie temporanee"), value: ScreenFormat.bytes(model.stagingBytes)) { PlainIcon(.file) }
             RowLine()
-            InfoRow(title: "Versione", detail: "Protocollo \(ProtocolVersion.current)", value: LiveComposition.appVersion) {
+            InfoRow(title: String(localized: "Versione"), detail: String(localized: "Protocollo \(String(ProtocolVersion.current))"), value: LiveComposition.appVersion) {
                 PlainIcon(.info)
             }
             RowLine()
             Button(action: share) {
-                InfoRow(title: "Registro errori", detail: "Fotocamera e SSD", value: isMaking ? "Preparo…" : "Condividi", leadsOn: true) {
+                InfoRow(
+                    title: String(localized: "Registro errori"), detail: String(localized: "Fotocamera e SSD"),
+                    value: isMaking ? String(localized: "Preparo…") : String(localized: "Condividi"), leadsOn: true
+                ) {
                     PlainIcon(.file)
                 }
             }
@@ -58,7 +61,7 @@ struct PhonePage: View {
     }
 
     private var evening: String {
-        guard model.record != nil else { return "Nessuna" }
+        guard model.record != nil else { return String(localized: "Nessuna") }
         return [model.connection.label, model.connection.eventName].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -92,14 +95,11 @@ struct PhonePage: View {
     }
 
     private var unpairMessage: String {
-        let live = model.liveItemCount
-        let videos =
-            live == 0
-            ? ""
-            : live == 1
-                ? "1 video non ancora consegnato viene tolto dalla lista. "
-                : "\(live) video non ancora consegnati vengono tolti dalla lista. "
-        return videos
-            + "Il telefono dimentica la regia e le sue chiavi, e lo dice alla regia, che libera la sua etichetta; per ricollegarlo serve un QR nuovo. I video in galleria restano."
+        let count = model.liveItemCount
+        let forgets: String =
+            String(localized: "Il telefono dimentica la regia e le sue chiavi, e lo dice alla regia, che libera la sua etichetta; per ricollegarlo serve un QR nuovo. I video in galleria restano.")
+        guard count > 0 else { return forgets }
+        let removed: String = String(localized: "\(count) video non ancora consegnati vengono tolti dalla lista.")
+        return "\(removed) \(forgets)"
     }
 }

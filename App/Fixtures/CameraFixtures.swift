@@ -453,7 +453,10 @@
                 if self == .cameraAidsLoud {
                     camera?.levels = [AudioLevel(decibels: -0.2, isClipping: true)]
                     host.panel = .aids
-                    host.show(CameraNotice(tone: .good, title: "Regia collegata", detail: "I video partono da soli."))
+                    host.show(
+                        CameraNotice(
+                            tone: .good, title: String(localized: "File sull'SSD salvato"),
+                            detail: String(localized: "Ora lo puoi staccare.")))
                 }
             case .cameraCreate:
                 host.createLUT()

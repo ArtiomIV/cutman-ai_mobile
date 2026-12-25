@@ -34,14 +34,19 @@ public enum PairingPhase: Sendable, Hashable {
     public var outcome: (title: String, message: String, role: ColorRole)? {
         switch self {
         case .accepted(let name, let label):
-            let place = label.map { "Nella serata sei \($0)." } ?? "In regia ti aggiungeranno alla serata."
-            return ("Collegato", "Questo telefono è collegato a \(name). \(place)", .delivered)
+            let message =
+                if let label {
+                    String(localized: "Questo telefono è collegato a \(name). Nella serata sei \(label).")
+                } else {
+                    String(localized: "Questo telefono è collegato a \(name). In regia ti aggiungeranno alla serata.")
+                }
+            return (String(localized: "Collegato"), message, .delivered)
         case .rejected:
-            return ("Rifiutato", "In regia hanno rifiutato questo telefono. Se è un errore, inquadra un QR nuovo.", .stopped)
+            return (String(localized: "Rifiutato"), String(localized: "In regia hanno rifiutato questo telefono. Se è un errore, inquadra un QR nuovo."), .stopped)
         case .expired:
-            return ("Tempo scaduto", "In regia non hanno premuto «Accetta» in tempo (2 minuti). Inquadra un QR nuovo.", .stopped)
+            return (String(localized: "Tempo scaduto"), String(localized: "In regia non hanno premuto «Accetta» in tempo (2 minuti). Inquadra un QR nuovo."), .stopped)
         case .failed(let message):
-            return ("Collegamento non riuscito", message, .stopped)
+            return (String(localized: "Collegamento non riuscito"), message, .stopped)
         case .idle, .connecting, .waiting, .joinNetworkByHand:
             return nil
         }
@@ -72,8 +77,8 @@ public final class PairingFlow {
     nonisolated public static let requestLifetime: TimeInterval = 120
     /// After a `403 pairing_closed` / `pairing_invalid` once the phone went
     /// to the regia's hotspot: its code expired meanwhile (§ 3).
-    nonisolated public static let rescanOnNetworkMessage = "Ora sei sulla rete della regia: inquadra di nuovo il QR."
-    nonisolated public static let otherKeyNote = "All'indirizzo risponde un altro computer: aspetto la regia giusta…"
+    nonisolated public static let rescanOnNetworkMessage = String(localized: "Ora sei sulla rete della regia: inquadra di nuovo il QR.")
+    nonisolated public static let otherKeyNote = String(localized: "All'indirizzo risponde un altro computer: aspetto la regia giusta…")
     /// Answers with another key in a row before `otherKeyNote` shows.
     nonisolated static let otherKeyNoteAfter = 3
 
@@ -408,7 +413,7 @@ public final class PairingFlow {
                 }
             case .accepted:
                 guard let deviceID = status.deviceID, !deviceID.isEmpty else {
-                    phase = .failed("La regia ha accettato senza dare un'identità al telefono: aggiorna la regia.")
+                    phase = .failed(String(localized: "La regia ha accettato senza dare un'identità al telefono: aggiorna la regia."))
                     return
                 }
                 let others = invite.hosts.filter { $0 != sent.endpoint.host }
@@ -424,7 +429,7 @@ public final class PairingFlow {
                     phase = .accepted(regiaName: invite.name, label: status.label)
                 } else {
                     phase = .failed(
-                        "In regia hanno accettato, ma il telefono non ha potuto salvare il collegamento. Inquadra un QR nuovo.")
+                        String(localized: "In regia hanno accettato, ma il telefono non ha potuto salvare il collegamento. Inquadra un QR nuovo."))
                 }
                 return
             case .rejected:

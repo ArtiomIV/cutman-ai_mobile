@@ -23,9 +23,14 @@ class CutmanUITestCase: XCTestCase {
         XCTAssertTrue(element(app, "screen.\(sheet)").waitForExistence(timeout: 10), sheet)
     }
 
-    func launch(_ fixture: String, landscape: Bool = false, _ more: [String] = []) -> XCUIApplication {
+    /// In Italian, whatever the simulator speaks: the tests read the texts.
+    func launch(
+        _ fixture: String, landscape: Bool = false, language: String = "it", region: String? = nil, _ more: [String] = []
+    ) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-cutmanFixture", fixture] + more
+        let locale = "\(language)_\(region ?? ["it": "IT", "fr": "FR"][language] ?? "US")"
+        app.launchArguments =
+            ["-cutmanFixture", fixture, "-AppleLanguages", "(\(language))", "-AppleLocale", locale] + more
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         app.launch()
         return app

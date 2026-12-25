@@ -1,3 +1,4 @@
+import CutmanProtocol
 import Foundation
 import SwiftData
 
@@ -25,6 +26,11 @@ final class TransferRecord {
     var stopReasonRaw: String?
     /// The regia's Italian sentence for the stop, when it gave one.
     var stopMessage: String?
+    /// The regia's code for the stop (`APIErrorCode.rawValue`), when it gave
+    /// one: the screen makes its sentence from it, in the phone's language.
+    /// Optional, with no value in a store written before it existed: SwiftData
+    /// adds the column by itself (`TransferStoreUpgradeTests`).
+    var stopCodeRaw: String?
 
     // Preparation (one pass over the source).
     var size: Int64?
@@ -63,6 +69,7 @@ final class TransferRecord {
         self.stateRaw = TransferState.toPrepare.rawValue
         self.stopReasonRaw = nil
         self.stopMessage = nil
+        self.stopCodeRaw = nil
         self.size = nil
         self.sha256 = nil
         self.partSize = partSize
@@ -114,6 +121,9 @@ public struct TransferItem: Sendable, Hashable, Identifiable {
     /// Set only when `state == .stopped`.
     public let stopReason: StopReason?
     public let stopMessage: String?
+    /// The regia's code for the stop; `nil` when it gave none, and for an
+    /// item stopped before the code was saved.
+    public let stopCode: APIErrorCode?
     public let size: Int64?
     public let sha256: String?
     public let partSize: Int64
@@ -142,6 +152,7 @@ public struct TransferItem: Sendable, Hashable, Identifiable {
         state = TransferState(rawValue: record.stateRaw) ?? .stopped
         stopReason = record.stopReasonRaw.map { StopReason(rawValue: $0) ?? .refused }
         stopMessage = record.stopMessage
+        stopCode = record.stopCodeRaw.map { APIErrorCode(rawValue: $0) }
         size = record.size
         sha256 = record.sha256
         partSize = record.partSize

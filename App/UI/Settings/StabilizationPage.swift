@@ -16,9 +16,9 @@ struct StabilizationChoice {
         modes = StabilizationMode.allCases.filter { $0 == .off || format?.stabilization.contains($0) ?? false }
         used = format.map { settings.fitted(to: $0, fps: fps).stabilization } ?? .off
         if fps > 60 {
-            reason = "A \(fps) fps si spegne da sola. Torna a 60 fps o meno."
+            reason = String(localized: "A \(String(fps)) fps si spegne da sola. Torna a 60 fps o meno.")
         } else if used != settings.stabilization {
-            reason = "«\(CameraWords.stabilization(settings.stabilization))» non c'è con questo obiettivo e questo formato."
+            reason = String(localized: "«\(CameraWords.stabilization(settings.stabilization))» non c'è con questo obiettivo e questo formato.")
         } else {
             reason = nil
         }
@@ -38,7 +38,7 @@ struct StabilizationPage: View {
         // Nothing but the picture moves while it records.
         .iconsStill(host.isRecording)
         if let reason = choice.reason { SettingsNote(text: reason) }
-        if host.isRecording { SettingsNote(text: "Bloccata mentre registri.") }
+        if host.isRecording { SettingsNote(text: String(localized: "Bloccata mentre registri.")) }
     }
 
     private func row(_ mode: StabilizationMode, isOn: Bool) -> some View {

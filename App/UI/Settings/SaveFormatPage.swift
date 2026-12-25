@@ -11,12 +11,13 @@ struct SaveFormatPage: View {
             ForEach(SaveFormat.allCases, id: \.self) { row($0) }
         }
         Text(
-            "Il Log non contiene il LUT: lo vedi "
-                + (controller.conditions.regia == .notInUse ? "solo sullo schermo." : "sullo schermo e nel video Standard."))
+            controller.conditions.regia == .notInUse
+                ? String(localized: "Il Log non contiene il LUT: lo vedi solo sullo schermo.")
+                : String(localized: "Il Log non contiene il LUT: lo vedi sullo schermo e nel video Standard."))
             .font(.footnote)
             .foregroundStyle(Palette.muted)
             .fixedSize(horizontal: false, vertical: true)
-        if host.isRecording { SettingsNote(text: "Bloccato mentre registri.") }
+        if host.isRecording { SettingsNote(text: String(localized: "Bloccato mentre registri.")) }
     }
 
     private func row(_ format: SaveFormat) -> some View {

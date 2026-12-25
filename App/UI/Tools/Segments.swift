@@ -54,7 +54,7 @@ struct ResolutionSegments: View {
             choices: [VideoResolution.hd1080, .uhd4K].map { resolution in
                 .init(
                     value: resolution, title: CameraWords.resolution(resolution),
-                    spoken: "Risoluzione \(CameraWords.resolution(resolution))",
+                    spoken: String(localized: "Risoluzione \(CameraWords.resolution(resolution))"),
                     isEnabled: !controller.capabilities.frameRates(lens: controller.lensID, resolution: resolution).isEmpty)
             },
             selected: controller.book.current.resolution
@@ -79,7 +79,7 @@ struct FrameRateSegments: View {
             resolution: controller.book.current.resolution)?.fps
         Segments(
             choices: all.map {
-                .init(value: $0, title: "\($0)", spoken: "\($0) fotogrammi al secondo", isEnabled: here.contains($0))
+                .init(value: $0, title: "\($0)", spoken: String(localized: "\(String($0)) fotogrammi al secondo"), isEnabled: here.contains($0))
             },
             selected: used
         ) { fps in

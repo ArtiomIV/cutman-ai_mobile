@@ -1,3 +1,4 @@
+import CutmanProtocol
 import Foundation
 import SwiftData
 
@@ -18,6 +19,8 @@ public struct TransferPatch: Sendable {
     public var alreadyReceived: Bool?
     /// The regia's sentence for a stop (kept only while stopped).
     public var stopMessage: String??
+    /// The regia's code for a stop (kept only while stopped).
+    public var stopCode: APIErrorCode??
 
     public init() {}
 }
@@ -60,9 +63,14 @@ public actor TransferStore: ModelActor {
             } else {
                 ModelConfiguration(isStoredInMemoryOnly: true)
             }
-        return try containerCreation.withLock {
-            try ModelContainer(for: TransferRecord.self, configurations: configuration)
-        }
+        return try makeContainer(of: TransferRecord.self, configuration)
+    }
+
+    /// Also for the test that writes the store of an earlier version.
+    static func makeContainer(of record: any PersistentModel.Type, _ configuration: ModelConfiguration) throws
+        -> ModelContainer
+    {
+        try containerCreation.withLock { try ModelContainer(for: record, configurations: configuration) }
     }
 
     private static let containerCreation = NSLock()
@@ -158,9 +166,11 @@ public actor TransferStore: ModelActor {
             case .stop(let reason):
                 record.stopReasonRaw = reason.rawValue
                 record.stopMessage = patch.stopMessage ?? nil
+                record.stopCodeRaw = (patch.stopCode ?? nil)?.rawValue
             default:
                 record.stopReasonRaw = nil
                 record.stopMessage = nil
+                record.stopCodeRaw = nil
             }
             switch next {
             case .queued where event == .prepared:

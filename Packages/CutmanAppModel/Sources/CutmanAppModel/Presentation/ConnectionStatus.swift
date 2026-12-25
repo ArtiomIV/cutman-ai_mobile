@@ -62,15 +62,15 @@ public enum ConnectionStatus: Sendable, Hashable {
     /// In large, under the drawing of «Connessioni».
     public var headline: String {
         switch self {
-        case .off: "Solo camera"
-        case .notPaired: "Nessuna regia"
-        case .checking, .unreachable: "Cerco la regia"
-        case .connected: "Collegata"
-        case .notInEvening: "Non sei nella serata"
-        case .noEvening: "Nessuna serata aperta"
-        case .regiaProblem: "La regia ha un problema"
-        case .pairingLost: "Telefono scollegato dalla regia"
-        case .identityChanged: "Risponde un altro computer"
+        case .off: String(localized: "Solo camera")
+        case .notPaired: String(localized: "Nessuna regia")
+        case .checking, .unreachable: String(localized: "Cerco la regia")
+        case .connected: String(localized: "Collegata")
+        case .notInEvening: String(localized: "Non sei nella serata")
+        case .noEvening: String(localized: "Nessuna serata aperta")
+        case .regiaProblem: String(localized: "La regia ha un problema")
+        case .pairingLost: String(localized: "Telefono scollegato dalla regia")
+        case .identityChanged: String(localized: "Risponde un altro computer")
         }
     }
 
@@ -85,20 +85,20 @@ public enum ConnectionStatus: Sendable, Hashable {
     /// What it means and what to do.
     public var detail: String {
         switch self {
-        case .off: "I video restano nella galleria."
+        case .off: String(localized: "I video restano nella galleria.")
         case .notPaired:
-            "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi."
-        case .checking: "Intanto puoi registrare."
-        case .connected(let label, let event): "Sei \(label) · \(event)"
+            String(localized: "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi.")
+        case .checking: String(localized: "Intanto puoi registrare.")
+        case .connected(let label, let event): String(localized: "Sei \(label) · \(event)")
         case .notInEvening(let event):
-            "\(event): in regia devono premere «Aggiungi». I video aspettano in coda."
-        case .noEvening: "I video aspettano in coda e partono quando la aprono."
+            String(localized: "\(event): in regia devono premere «Aggiungi». I video aspettano in coda.")
+        case .noEvening: String(localized: "I video aspettano in coda e partono quando la aprono.")
         case .unreachable:
-            "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa."
-        case .regiaProblem: "Ha risposto con un errore. Riprovo da solo."
-        case .pairingLost: "Non lo riconosce più: inquadra un QR nuovo."
+            String(localized: "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa.")
+        case .regiaProblem: String(localized: "Ha risposto con un errore. Riprovo da solo.")
+        case .pairingLost: String(localized: "Non lo riconosce più: inquadra un QR nuovo.")
         case .identityChanged:
-            "All'indirizzo della regia c'è un altro PC: riprovo da solo. Se la regia è cambiata, inquadra il suo QR."
+            String(localized: "All'indirizzo della regia c'è un altro PC: riprovo da solo. Se la regia è cambiata, inquadra il suo QR.")
         }
     }
 

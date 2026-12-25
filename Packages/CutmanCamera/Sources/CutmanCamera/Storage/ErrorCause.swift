@@ -19,6 +19,7 @@ public struct ErrorCause: Codable, Sendable, Equatable {
     var withoutNames: ErrorCause { isOurs ? self : ErrorCause(domain: domain, code: code, text: "") }
 
     /// «AVFoundation -11819».
+    // not translated: a code, as iOS writes it
     var short: String { isOurs ? text : "\(domain.replacing("ErrorDomain", with: "")) \(code)" }
 
     /// The error, then those under it.

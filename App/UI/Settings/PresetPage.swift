@@ -26,7 +26,7 @@ struct PresetPage: View {
                         .accessibilityIdentifier("preset.save")
                 }
             }
-            IconButton("Nuovo preset dai valori di adesso", .plus) { card = newPreset }
+            IconButton(String(localized: "Nuovo preset dai valori di adesso"), .plus) { card = newPreset }
                 .accessibilityIdentifier("preset.new")
         }
         .pageCard($card, host: host)
@@ -64,7 +64,7 @@ struct PresetPage: View {
             .buttonStyle(.plain)
             .opacity(refusal == nil ? 1 : 0.45)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(preset.name)\(isModified ? ", modificato" : ""). \(values)")
+            .accessibilityLabel("\(preset.name)\(isModified ? String(localized: ", modificato") : ""). \(values)")
             .accessibilityValue(isModified ? book.differences(lutName: controller.lutName).map(\.text).joined(separator: ". ") : "")
             .accessibilityHint(refusal?.text ?? "")
             .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -78,15 +78,15 @@ struct PresetPage: View {
     private func menu(_ preset: CameraPreset) -> some View {
         MoreMenu(name: preset.name) {
             Button("Rinomina", systemImage: "pencil") {
-                card = .name(title: "Rinomina il preset", start: preset.name, detail: nil, action: "Salva") {
+                card = .name(title: String(localized: "Rinomina il preset"), start: preset.name, detail: nil, action: String(localized: "Salva")) {
                     await host.rename(preset: preset, to: $0)
                 }
             }
             Button("Duplica", systemImage: "plus.square.on.square") { Task { await host.duplicate(preset: preset) } }
             Button("Elimina", systemImage: "trash", role: .destructive) {
                 card = .delete(
-                    title: "Eliminare il preset «\(preset.name)»?",
-                    text: "I valori in uso adesso non cambiano, e nemmeno i video già registrati."
+                    title: String(localized: "Eliminare il preset «\(preset.name)»?"),
+                    text: String(localized: "I valori in uso adesso non cambiano, e nemmeno i video già registrati.")
                 ) { await host.delete(preset: preset) }
             }
         }
@@ -95,8 +95,8 @@ struct PresetPage: View {
     /// O18a, from a page.
     private var newPreset: PageCard {
         .name(
-            title: "Nuovo preset", start: book.proposedName,
-            detail: book.current.longSummary(lutName: controller.lutName), action: "Salva"
+            title: String(localized: "Nuovo preset"), start: book.proposedName,
+            detail: book.current.longSummary(lutName: controller.lutName), action: String(localized: "Salva")
         ) { await host.createPreset(named: $0) }
     }
 }

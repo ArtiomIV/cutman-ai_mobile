@@ -72,8 +72,8 @@ extension CameraHost {
     /// The LUT chosen does not work, and the video goes without; `nil` = fine.
     var lutWarning: String? {
         guard let controller, let id = controller.book.current.lutID else { return nil }
-        guard let item = controller.luts.first(where: { $0.id == id }) else { return "non c'è più, si registra senza LUT" }
-        return item.isDamaged ? "non si può leggere, si registra senza LUT" : nil
+        guard let item = controller.luts.first(where: { $0.id == id }) else { return String(localized: "non c'è più, si registra senza LUT") }
+        return item.isDamaged ? String(localized: "non si può leggere, si registra senza LUT") : nil
     }
 
     func choose(lut id: String?) async {
@@ -81,7 +81,7 @@ extension CameraHost {
         if let id, controller.luts.contains(where: { $0.id == id && $0.isDamaged }) {
             return answer(
                 CameraNotice(
-                    tone: .bad, title: "Il LUT non si può usare",
+                    tone: .bad, title: String(localized: "Il LUT non si può usare"),
                     detail: LUTError.damagedFile.explanation(for: controller.lutName(id))))
         }
         await change { $0.lutID = id }
@@ -99,8 +99,8 @@ extension CameraHost {
         } else if !controller.compareLUT(true) {
             show(
                 CameraNotice(
-                    tone: .warning, title: "Niente da confrontare",
-                    detail: controller.compareOffText ?? "La fotocamera non è pronta."))
+                    tone: .warning, title: String(localized: "Niente da confrontare"),
+                    detail: controller.compareOffText ?? String(localized: "La fotocamera non è pronta.")))
         }
     }
 
@@ -122,8 +122,8 @@ extension CameraHost {
 
     /// Why nothing new can be made now; `nil` = it can.
     var newLUTBlock: String? {
-        if isRecording || isStarting { return "Mentre registri non si aggiungono LUT. Ferma la ripresa e riprova." }
-        if access != .ready { return "Serve il permesso Fotocamera: chiudi le impostazioni e dallo." }
+        if isRecording || isStarting { return String(localized: "Mentre registri non si aggiungono LUT. Ferma la ripresa e riprova.") }
+        if access != .ready { return String(localized: "Serve il permesso Fotocamera: chiudi le impostazioni e dallo.") }
         return nil
     }
 
@@ -135,7 +135,7 @@ extension CameraHost {
 
     func explainBlock() -> Bool {
         guard let reason = newLUTBlock else { return false }
-        answer(CameraNotice(tone: .warning, title: "Non adesso", detail: reason))
+        answer(CameraNotice(tone: .warning, title: String(localized: "Non adesso"), detail: reason))
         return true
     }
 
@@ -146,15 +146,16 @@ extension CameraHost {
         case .success(let url): importLUT(url)
         case .failure:
             guard !explainBlock() else { return }
-            goToCamera(with: .refused("iOS non ha dato il file. Prova a sceglierlo di nuovo."))
+            goToCamera(with: .refused(String(localized: "iOS non ha dato il file. Prova a sceglierlo di nuovo.")))
         }
     }
 
     func importLUT(_ url: URL) {
         guard !explainBlock() else { return }
         let name = url.lastPathComponent
+        // not translated: an extension
         guard url.pathExtension.lowercased() == "cube" else {
-            goToCamera(with: .refused("«\(name)» non è un file .cube. Scegli un LUT 3D con questa estensione."))
+            goToCamera(with: .refused(String(localized: "«\(name)» non è un file .cube. Scegli un LUT 3D con questa estensione.")))
             return
         }
         let reading = ReadingFile(name: name)
@@ -206,9 +207,11 @@ extension CameraHost {
         show(
             CameraNotice(
                 tone: isInUse ? .good : .warning,
-                title: isInUse ? "LUT «\(item.name)» in uso" : "LUT «\(item.name)» salvato, non in uso",
+                title: isInUse
+                    ? String(localized: "LUT «\(item.name)» in uso")
+                    : String(localized: "LUT «\(item.name)» salvato, non in uso"),
                 detail: isInUse
-                    ? item.origin == .imported ? "È copiato nell'app: il file originale si può cancellare." : nil
+                    ? item.origin == .imported ? String(localized: "È copiato nell'app: il file originale si può cancellare.") : nil
                     : controller.refusal?.text))
     }
 
@@ -243,7 +246,7 @@ extension CameraHost {
     func rename(lut item: LUTItem, to name: String) async -> String? {
         do {
             try await controller?.renameLUT(item.id, to: name)
-            answer(CameraNotice(tone: .good, title: "LUT rinominato", detail: nil))
+            answer(CameraNotice(tone: .good, title: String(localized: "LUT rinominato"), detail: nil))
             return nil
         } catch {
             return error.explanation(for: name)
@@ -253,9 +256,9 @@ extension CameraHost {
     func duplicate(lut item: LUTItem) async {
         do {
             let copy = try await controller?.duplicateLUT(item.id)
-            answer(CameraNotice(tone: .good, title: "Creato «\(copy?.name ?? "")»", detail: nil))
+            answer(CameraNotice(tone: .good, title: String(localized: "Creato «\(copy?.name ?? "")»"), detail: nil))
         } catch {
-            answer(CameraNotice(tone: .bad, title: "Non duplicato", detail: error.explanation(for: item.name)))
+            answer(CameraNotice(tone: .bad, title: String(localized: "Non duplicato"), detail: error.explanation(for: item.name)))
         }
     }
 
@@ -264,10 +267,10 @@ extension CameraHost {
             guard let gone = try await controller?.deleteLUT(item.id) else { return }
             answer(
                 CameraNotice(
-                    tone: .good, title: "LUT «\(gone.name)» eliminato",
-                    detail: gone.wasInUse ? "Era in uso: la camera passa a «Nessuno»." : nil))
+                    tone: .good, title: String(localized: "LUT «\(gone.name)» eliminato"),
+                    detail: gone.wasInUse ? String(localized: "Era in uso: la camera passa a «Nessuno».") : nil))
         } catch {
-            answer(CameraNotice(tone: .bad, title: "Non eliminato", detail: error.explanation(for: item.name)))
+            answer(CameraNotice(tone: .bad, title: String(localized: "Non eliminato"), detail: error.explanation(for: item.name)))
         }
     }
 
@@ -280,21 +283,21 @@ extension CameraHost {
             lastExport = file
             return file
         } catch {
-            answer(CameraNotice(tone: .bad, title: "Non esportato", detail: error.explanation(for: item.name)))
+            answer(CameraNotice(tone: .bad, title: String(localized: "Non esportato"), detail: error.explanation(for: item.name)))
             return nil
         }
     }
 
     /// «È usato nel preset «Interviste», che resterà senza LUT.»
     func deleteText(lut item: LUTItem) -> String {
-        let names = (controller?.presets(usingLUT: item.id) ?? []).map { "«\($0.name)»" }
-        let kept = "I video già registrati non cambiano."
+        let names = (controller?.presets(usingLUT: item.id) ?? []).map { String(localized: "«\($0.name)»") }
+        let kept = String(localized: "I video già registrati non cambiano.")
         switch names.count {
         case 0: return kept
-        case 1: return "È usato nel preset \(names[0]), che resterà senza LUT. \(kept)"
+        case 1: return String(localized: "È usato nel preset \(names[0]), che resterà senza LUT. \(kept)")
         default:
-            return "È usato nei preset \(names.dropLast().joined(separator: ", ")) e \(names[names.count - 1]), "
-                + "che resteranno senza LUT. \(kept)"
+            let others = names.dropLast().joined(separator: ", ")
+            return String(localized: "È usato nei preset \(others) e \(names[names.count - 1]), che resteranno senza LUT. \(kept)")
         }
     }
 }

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Screenshots of the app's screens on the Mac's simulator, one per fixture.
 #
-#   scripts/mac-screenshots.sh <local folder> [fixture[:land][:big] ...]
+#   scripts/mac-screenshots.sh <local folder> [fixture[:land][:big][:en] ...]
 #
 # Uses the Debug simulator build that scripts/mac-test.sh left in DerivedData
 # (run that first, and never at the same time). Each fixture is a screen state
 # loaded in memory with `-cutmanFixture <name>` (App/Fixtures, Debug only);
 # `name:big` launches it with a large accessibility text size, `name:land`
-# in landscape (`-cutmanLandscape YES`). The PNGs
+# in landscape (`-cutmanLandscape YES`), `name:en` in English; the others are
+# in Italian, whatever the simulator speaks. The PNGs
 # go to ~/dev/logs/screenshots/<run>/ on the Mac and are copied to <local
 # folder>. Without fixtures, every fixture is shot.
 #
@@ -20,7 +21,7 @@ local_env="$(git rev-parse --show-toplevel 2>/dev/null)/local.env"
 [ -f "$local_env" ] && . "$local_env"
 mac_host="${CUTMAN_MAC_HOST:?set CUTMAN_MAC_HOST (user@host) or local.env}"
 sim_name="${CUTMAN_SIM_NAME:-iPhone 17}"
-[ $# -ge 1 ] || { echo "usage: $0 <local folder> [fixture[:land][:big] ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <local folder> [fixture[:land][:big][:en] ...]" >&2; exit 2; }
 out="$1"
 shift
 if [ $# -eq 0 ]; then
@@ -43,7 +44,7 @@ if [ $# -eq 0 ]; then
         cameraLUTMissing cameraLUTMissing:land cameraLUT:big cameraPRO:big settingsPresets:big
 fi
 for fixture in "$@"; do
-    [[ "$fixture" =~ ^[A-Za-z]+(:land)?(:big)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }
+    [[ "$fixture" =~ ^[A-Za-z]+(:land)?(:big)?(:en)?$ ]] || { echo "bad fixture name: $fixture" >&2; exit 2; }
 done
 mkdir -p "$out"
 
@@ -79,11 +80,17 @@ for fixture in "$@"; do
     name="${fixture%%:*}"
     args=(-cutmanFixture "$name")
     file="$name"
+    if [[ "$fixture" == *:en ]]; then
+        args+=(-AppleLanguages "(en)" -AppleLocale en_US)
+        file="$file-en"
+    else
+        args+=(-AppleLanguages "(it)" -AppleLocale it_IT)
+    fi
     if [[ "$fixture" == *:land* ]]; then
         args+=(-cutmanLandscape YES)
         file="$file-land"
     fi
-    if [[ "$fixture" == *:big ]]; then
+    if [[ "$fixture" == *:big* ]]; then
         args+=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL)
         file="$file-big"
     fi

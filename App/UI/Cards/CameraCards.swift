@@ -14,7 +14,7 @@ struct CameraCardView: View {
         case .reading(let file):
             CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
                 VStack(alignment: .leading, spacing: 14) {
-                    CardTitle(text: "Leggo il LUT")
+                    CardTitle(text: String(localized: "Leggo il LUT"))
                     HStack(spacing: 12) {
                         ProgressView().tint(Palette.yellow)
                         Text("«\(file.name)»").font(.subheadline).foregroundStyle(Palette.muted).lineLimit(2)
@@ -31,8 +31,8 @@ struct CameraCardView: View {
             CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
                 if let controller = host.controller {
                     NameCard(
-                        title: "Nuovo preset", start: controller.book.proposedName,
-                        detail: controller.book.current.longSummary(lutName: controller.lutName), action: "Salva"
+                        title: String(localized: "Nuovo preset"), start: controller.book.proposedName,
+                        detail: controller.book.current.longSummary(lutName: controller.lutName), action: String(localized: "Salva")
                     ) {
                         await host.createPreset(named: $0)
                     } close: {
@@ -43,13 +43,13 @@ struct CameraCardView: View {
         case .refused(let reason):
             CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
                 VStack(alignment: .leading, spacing: 14) {
-                    CardTitle(text: "Questo file non si può importare")
+                    CardTitle(text: String(localized: "Questo file non si può importare"))
                     Text(reason)
                         .font(.subheadline)
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("card.reason")
-                    CardButtons(cancel: "Chiudi", action: "Scegli un altro file") {
+                    CardButtons(cancel: String(localized: "Chiudi"), action: String(localized: "Scegli un altro file")) {
                         host.dismissCard()
                     } done: {
                         host.dismissCard()
@@ -71,11 +71,11 @@ private struct ImportCard: View {
     var body: some View {
         CardOver(isLandscape: layout.isLandscape, bottomInset: host.place.insets.bottom, identifier: "camera.card") {
             VStack(alignment: .leading, spacing: 14) {
-                CardTitle(text: "Importa LUT")
+                CardTitle(text: String(localized: "Importa LUT"))
                 PictureSlot(place: $slot, state: host.controller?.state).frame(height: layout.isLandscape ? 116 : 150)
                 VStack(alignment: .leading, spacing: 6) {
                     NameField(name: $draft.name, problem: draft.problem)
-                    CardButtons(action: "Importa e usa", isBusy: draft.isSaving) {
+                    CardButtons(action: String(localized: "Importa e usa"), isBusy: draft.isSaving) {
                         host.dismissCard()
                     } done: {
                         Task { await host.saveImport() }

@@ -343,6 +343,17 @@ struct TransferCoordinatorTests {
         var testDescription: String { "\(error) → \(reason.rawValue)" }
     }
 
+    @Test("an answer that is not the regia's leaves neither a code nor a sentence")
+    func answers() {
+        let page = APIError.from(httpStatus: 400, body: Data("Bad Request".utf8))
+        #expect(page.code == .validationError)
+        #expect(UploadRules.answer(for: .api(page)) == nil)
+        #expect(UploadRules.answer(for: .transport(.timedOut)) == nil)
+        let refused = ContractFixtures.error(.validationError)
+        #expect(
+            UploadRules.answer(for: .api(refused)) == RegiaAnswer(code: .validationError, message: refused.message))
+    }
+
     static let refusals: [Refusal] = [
         Refusal(error: .api(ContractFixtures.error(.noEventOpen)), reason: .noEventOpen),
         Refusal(error: .api(ContractFixtures.error(.notAssigned)), reason: .notAssigned),
@@ -369,8 +380,10 @@ struct TransferCoordinatorTests {
         #expect(stopped.state == .stopped)
         #expect(stopped.stopReason == refusal.reason)
         if case .api(let api) = refusal.error {
-            #expect(stopped.stopText == api.message, "the regia's Italian sentence is shown as it is")
+            #expect(stopped.stopText == api.message, "the regia's Italian sentence is saved as it is")
+            #expect(stopped.stopCode == api.code, "and its code, for the screen")
         } else {
+            #expect(stopped.stopCode == nil)
             #expect(stopped.stopText == refusal.reason.label)
         }
         #expect(await transport.startCalls.isEmpty)
@@ -850,6 +863,7 @@ struct TransferCoordinatorTests {
         #expect(now.state == .stopped && now.stopReason == .notAssigned)
         #expect(now.stopReason?.clearsByItself == true, "a wait, not a hard stop")
         #expect(now.stopMessage == ContractFixtures.error(.notAssigned).message, "the regia's own sentence")
+        #expect(now.stopCode == .notAssigned)
         #expect(now.uploadID == uploadID, "the upload is kept: it resumes")
         #expect(await transport.cancelCalls.contains(uploadID), "nothing of it left travelling")
         #expect(env.scheduler.waits.isEmpty, "no resend of a refused part")
@@ -1002,6 +1016,8 @@ struct TransferCoordinatorTests {
         await env.settle()
         #expect(try await item(coordinator, a.id).stopReason == .pairingLost)
         #expect(try await item(coordinator, b.id).stopReason == .pairingLost)
+        #expect(try await item(coordinator, a.id).stopCode == .deviceRevoked)
+        #expect(try await item(coordinator, b.id).stopCode == .deviceRevoked)
         #expect(await transport.pending().isEmpty)
         #expect(env.secrets.keys.isEmpty, "revocation ends every upload token: none is kept")
     }
@@ -1018,6 +1034,7 @@ struct TransferCoordinatorTests {
         var now = try await item(coordinator, ready.id)
         #expect(now.state == .stopped && now.stopReason == .uploadFailed)
         #expect(now.stopText?.contains("checksum_mismatch") == true)
+        #expect(now.stopCode == .checksumMismatch)
         #expect(env.staging.itemIDsOnDisk().isEmpty)
         #expect(env.secrets.keys.isEmpty)
         #expect(now.uploadID == nil && now.eventID == nil, "a failed upload keeps nothing in its evening")

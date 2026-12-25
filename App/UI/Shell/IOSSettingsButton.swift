@@ -10,7 +10,8 @@ struct IOSSettingsButton: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Button(isRecording ? "Impostazioni: dopo la ripresa" : "Apri Impostazioni") {
+        Button(isRecording
+                ? String(localized: "Impostazioni: dopo la ripresa") : String(localized: "Apri Impostazioni")) {
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
         .buttonStyle(CutmanButtonStyle(kind: kind))

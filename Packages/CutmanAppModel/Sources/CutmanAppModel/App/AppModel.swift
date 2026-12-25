@@ -482,11 +482,11 @@ public final class AppModel {
 
     private func copy(_ password: Secret?) async {
         guard let password else {
-            toast.show("Nessuna password da copiare: inquadra di nuovo il QR della regia.", .refused)
+            toast.show(String(localized: "Nessuna password da copiare: inquadra di nuovo il QR della regia."), .refused)
             return
         }
         await deps.pasteboard.copy(password, expiresAfter: Self.passwordPasteLifetime)
-        toast.show("Password copiata: incollala in Impostazioni › Wi-Fi. Fra 2 minuti si cancella.", .done)
+        toast.show(String(localized: "Password copiata: incollala in Impostazioni › Wi-Fi. Fra 2 minuti si cancella."), .done)
     }
 
     /// The networks iOS keeps for the hotspots of every regia known here
@@ -517,7 +517,7 @@ public final class AppModel {
     /// The paired regia does not answer: join its hotspot again.
     public func joinRegiaHotspot() async {
         guard let network = regiaHotspot else { return }
-        toast.show("Mi collego alla rete «\(network.ssid)»: se iOS chiede, conferma…", .working)
+        toast.show(String(localized: "Mi collego alla rete «\(network.ssid)»: se iOS chiede, conferma…"), .working)
         let hotspot = deps.hotspot
         let outcome = await withTaskGroup(of: HotspotJoinOutcome?.self) { group in
             group.addTask { await hotspot.join(network) }
@@ -531,11 +531,11 @@ public final class AppModel {
         }
         switch outcome {
         case .joined:
-            toast.show("Collegato alla rete «\(network.ssid)»: cerco la regia…", .done)
+            toast.show(String(localized: "Collegato alla rete «\(network.ssid)»: cerco la regia…"), .done)
             await refresh()
         case .failed:
             toast.show(
-                "iOS non si è collegato da solo: Impostazioni › Wi-Fi › «\(network.ssid)», poi torna qui.", .refused)
+                String(localized: "iOS non si è collegato da solo: Impostazioni › Wi-Fi › «\(network.ssid)», poi torna qui."), .refused)
         }
     }
 
@@ -699,7 +699,7 @@ public final class AppModel {
             runtimePending = false
             await cleanOldQueue(using: offline)
             connection = .pairingLost
-            toast.show("Il collegamento salvato non si può usare: inquadra di nuovo il QR della regia.", .refused)
+            toast.show(String(localized: "Il collegamento salvato non si può usare: inquadra di nuovo il QR della regia."), .refused)
         }
     }
 
@@ -738,7 +738,7 @@ public final class AppModel {
     private func scanAgain(_ message: String) {
         guard !isCameraRecording else {
             scanAfterRecording = message
-            toast.show("Il codice QR è scaduto: quando fermi la registrazione si apre lo scanner.", .refused)
+            toast.show(String(localized: "Il codice QR è scaduto: quando fermi la registrazione si apre lo scanner."), .refused)
             return
         }
         openScanner()
@@ -759,7 +759,7 @@ public final class AppModel {
         isScannerOpen = true
     }
 
-    static let notWhileRecording = "Mentre registri non si può: ferma la ripresa e riprova."
+    static let notWhileRecording = String(localized: "Mentre registri non si può: ferma la ripresa e riprova.")
 
     /// «Modalità serata». Refused while recording: it closes the camera.
     public func setEveningMode(_ on: Bool) {
@@ -794,7 +794,7 @@ public final class AppModel {
     /// is being saved): no «annullato» for a pairing that went through.
     public func cancelPairing() {
         guard pairing.cancel() else { return }
-        toast.show("Collegamento annullato.", .done)
+        toast.show(String(localized: "Collegamento annullato."), .done)
     }
 
     /// The regia accepted: the record replaces the old one (kept until now,
@@ -805,7 +805,7 @@ public final class AppModel {
         do {
             try records.save(new)
         } catch {
-            toast.show("Il telefono non ha potuto salvare il collegamento: inquadra un QR nuovo.", .refused)
+            toast.show(String(localized: "Il telefono non ha potuto salvare il collegamento: inquadra un QR nuovo."), .refused)
             return false
         }
         deps.preferences.regiaReached = true
@@ -835,7 +835,7 @@ public final class AppModel {
         {
             _ = try? await engine.retry(item.id)
         }
-        toast.show("Collegato a \(new.regiaName).", .done)
+        toast.show(String(localized: "Collegato a \(new.regiaName)."), .done)
         await refresh()
         return true
     }
@@ -888,7 +888,7 @@ public final class AppModel {
         _ = wipePairing(old)
         record = nil
         connection = .pairingLost
-        toast.show("La regia ha tolto questo telefono: inquadra un QR nuovo della regia per collegarlo di nuovo.", .refused)
+        toast.show(String(localized: "La regia ha tolto questo telefono: inquadra un QR nuovo della regia per collegarlo di nuovo."), .refused)
     }
 
     /// Cancels the regia could not be told about when they were made: sent
@@ -945,7 +945,7 @@ public final class AppModel {
         isConfirmingUnpair = false
         guard let old = record, !isUnpairing else { return }
         isUnpairing = true
-        toast.show("Scollego il telefono…", .working)
+        toast.show(String(localized: "Scollego il telefono…"), .working)
         stopWatching()
         await reloadItems()
         let live = items.filter { !$0.state.isFinal }
@@ -986,7 +986,9 @@ public final class AppModel {
             }
         }
         if videosLeft > 0 {
-            failed.append(videosLeft == 1 ? "1 video della lista" : "\(videosLeft) video della lista")
+            failed.append(videosLeft == 1
+                    ? String(localized: "1 video della lista")
+                    : String(localized: "\(String(videosLeft)) video della lista"))
         }
         record = nil
         connection = usesRegia ? .notPaired : .off
@@ -1002,12 +1004,12 @@ public final class AppModel {
             await tellRegia(pending, session: session, announce: false, hotspots: hotspots)
             return
         }
-        toast.show("Telefono scollegato. Lo dico alla regia…", .working)
+        toast.show(String(localized: "Telefono scollegato. Lo dico alla regia…"), .working)
         await tellRegia(pending, session: session, announce: true, hotspots: hotspots)
     }
 
-    static let keyLeft = "la chiave del telefono"
-    static let recordLeft = "il collegamento salvato"
+    static let keyLeft = String(localized: "la chiave del telefono")
+    static let recordLeft = String(localized: "il collegamento salvato")
 
     /// What «Scollega» says when something stayed on the phone, and what to
     /// do about each: the saved pairing comes back at the next launch (so
@@ -1016,15 +1018,16 @@ public final class AppModel {
     static func wipeLeftMessage(_ failed: [String], videosLeft: Int) -> String {
         var advice: [String] = []
         if failed.contains(recordLeft) {
-            advice.append("Riavvia l'app: il collegamento ricompare, premi di nuovo «Scollega».")
+            advice.append(String(localized: "Riavvia l'app: il collegamento ricompare, premi di nuovo «Scollega»."))
         } else if failed.contains(keyLeft) {
-            advice.append("La chiave non verrà riusata: la cancello prima del prossimo collegamento.")
+            advice.append(String(localized: "La chiave non verrà riusata: la cancello prima del prossimo collegamento."))
         }
         if videosLeft > 0 {
-            advice.append("I video rimasti li togli dalla lista con «Togli».")
+            advice.append(String(localized: "I video rimasti li togli dalla lista con «Togli»."))
         }
-        return "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). "
-            + advice.joined(separator: " ")
+        return String(
+            localized:
+                "Scollegato, ma il telefono non ha potuto cancellare: \(failed.joined(separator: ", ")). \(advice.joined(separator: " "))")
     }
 
     /// The first `DELETE /me` of «Scollega», with the session it still holds
@@ -1056,13 +1059,13 @@ public final class AppModel {
         guard announce else { return }
         switch outcome {
         case .done:
-            toast.show("Telefono scollegato, anche in regia: la sua etichetta è di nuovo libera.", .done)
+            toast.show(String(localized: "Telefono scollegato, anche in regia: la sua etichetta è di nuovo libera."), .done)
         case .retryLater where pending != nil && !usesRegia:
-            toast.show("Telefono scollegato. La regia non risponde: glielo dico quando riaccendi «Usa la regia».", .done)
+            toast.show(String(localized: "Telefono scollegato. La regia non risponde: glielo dico quando riaccendi «Usa la regia»."), .done)
         case .retryLater where pending != nil:
-            toast.show("Telefono scollegato. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
+            toast.show(String(localized: "Telefono scollegato. La regia non risponde: glielo dico appena torna raggiungibile."), .done)
         case .giveUp, .retryLater:
-            toast.show("Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega».", .done)
+            toast.show(String(localized: "Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega»."), .done)
         }
     }
 
@@ -1258,7 +1261,7 @@ public final class AppModel {
             return true
         case .denied, .notDetermined:
             libraryNotice = .denied
-            toast.show("Serve l'accesso alla galleria: vedi la spiegazione qui sotto.", .refused)
+            toast.show(String(localized: "Serve l'accesso alla galleria: vedi la spiegazione qui sotto."), .refused)
             return false
         }
     }
@@ -1326,42 +1329,68 @@ public final class AppModel {
             Self.pickSummary(
                 added: added, already: already, refused: refused, unreadable: unreadable, originals: originals,
                 haveStandard: haveStandard,
-                waitsFor: !usesRegia ? "quando accendi «Usa la regia»" : record == nil ? "dopo il collegamento" : nil,
+                waitsFor: !usesRegia ? .regiaOn : record == nil ? .pairing : nil,
                 outsideSelection: outsideSelection),
             added > 0 || already > 0 ? .done : .refused)
+    }
+
+    /// What the videos just picked wait for.
+    enum PickWait {
+        case regiaOn, pairing
     }
 
     /// The toast after picking: `2 video in coda · 1 non si può leggere`.
     static func pickSummary(
         added: Int, already: Int, refused: Int, unreadable: Int, originals: Int = 0, haveStandard: Int = 0,
-        waitsFor: String?, outsideSelection: Bool = false
+        waitsFor: PickWait?, outsideSelection: Bool = false
     ) -> String {
         var parts: [String] = []
         if added > 0 {
-            let queued = added == 1 ? "1 video in coda" : "\(added) video in coda"
-            parts.append(waitsFor.map { "\(queued): \(added == 1 ? "parte" : "partono") \($0)" } ?? queued)
+            let queued =
+                switch waitsFor {
+                case nil: added == 1
+                    ? String(localized: "1 video in coda") : String(localized: "\(String(added)) video in coda")
+                case .regiaOn:
+                    added == 1
+                        ? String(localized: "1 video in coda: parte quando accendi «Usa la regia»")
+                        : String(localized: "\(String(added)) video in coda: partono quando accendi «Usa la regia»")
+                case .pairing:
+                    added == 1
+                        ? String(localized: "1 video in coda: parte dopo il collegamento")
+                        : String(localized: "\(String(added)) video in coda: partono dopo il collegamento")
+                }
+            parts.append(queued)
         }
-        if already > 0 { parts.append(already == 1 ? "1 era già in lista" : "\(already) erano già in lista") }
+        if already > 0 { parts.append(already == 1
+                ? String(localized: "1 era già in lista")
+                : String(localized: "\(String(already)) erano già in lista")) }
         if refused > 0 {
-            parts.append(refused == 1 ? "1 non accettato: vedi Invii" : "\(refused) non accettati: vedi Invii")
+            parts.append(refused == 1
+                    ? String(localized: "1 non accettato: vedi Invii")
+                    : String(localized: "\(String(refused)) non accettati: vedi Invii"))
         }
         if originals > 0 {
-            parts.append(originals == 1 ? "1 è in Log: non va in regia" : "\(originals) sono in Log: non vanno in regia")
+            parts.append(originals == 1
+                    ? String(localized: "1 è in Log: non va in regia")
+                    : String(localized: "\(String(originals)) sono in Log: non vanno in regia"))
         }
         if haveStandard > 0 {
             parts.append(
                 haveStandard == 1
-                    ? "1 è in Log: scegli il suo video Standard" : "\(haveStandard) sono in Log: scegli i loro video Standard")
+                    ? String(localized: "1 è in Log: scegli il suo video Standard")
+                    : String(localized: "\(String(haveStandard)) sono in Log: scegli i loro video Standard"))
         }
         if unreadable > 0 && outsideSelection {
             parts.append(
                 unreadable == 1
-                    ? "1 non è tra i video consentiti all'app: vedi Invii"
-                    : "\(unreadable) non sono tra i video consentiti all'app: vedi Invii")
+                    ? String(localized: "1 non è tra i video consentiti all'app: vedi Invii")
+                    : String(localized: "\(String(unreadable)) non sono tra i video consentiti all'app: vedi Invii"))
         } else if unreadable > 0 {
-            parts.append(unreadable == 1 ? "1 non si può leggere" : "\(unreadable) non si possono leggere")
+            parts.append(unreadable == 1
+                    ? String(localized: "1 non si può leggere")
+                    : String(localized: "\(String(unreadable)) non si possono leggere"))
         }
-        return parts.isEmpty ? "Nessun video aggiunto." : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "Nessun video aggiunto.") : parts.joined(separator: " · ")
     }
 
     // MARK: - Invii
@@ -1377,14 +1406,14 @@ public final class AppModel {
             busy.remove(id)
             if !safe {
                 pendingRemoval = RemovalQuestion(
-                    id: id, text: "Questo video è solo qui: non è in galleria né in regia. Eliminarlo per sempre?",
+                    id: id, text: String(localized: "Questo video è solo qui: non è in galleria né in regia. Eliminarlo per sempre?"),
                     deletesVideo: true)
                 return
             }
         }
         if item.uploadID != nil && !item.state.isFinal {
             pendingRemoval = RemovalQuestion(
-                id: id, text: "Il video è a metà invio (\(ItalianFormat.percent(item.progress))). Toglierlo?")
+                id: id, text: String(localized: "Il video è a metà invio (\(ScreenFormat.percent(item.progress))). Toglierlo?"))
             return
         }
         await perform(.remove, on: id)
@@ -1409,10 +1438,11 @@ public final class AppModel {
                 return
             }
             guard runtime != nil else {
-                toast.show("Collega prima il telefono alla regia, in Connessioni.", .refused)
+                toast.show(String(localized: "Collega prima il telefono alla regia, in Connessioni."), .refused)
                 return
             }
-            toast.show(action == .retry ? "Riprovo…" : "Lo mando nella serata aperta…", .working)
+            toast.show(action == .retry
+                    ? String(localized: "Riprovo…") : String(localized: "Lo mando nella serata aperta…"), .working)
             do {
                 let next: TransferItem
                 if action == .retry {
@@ -1423,14 +1453,17 @@ public final class AppModel {
                 if next.state == .stopped {
                     toast.show(TransferPresenter.row(next, eventNames: eventNames).statusText, .refused)
                 } else {
-                    let done = action == .retry ? "Di nuovo in invio" : "Mandato nella serata aperta"
-                    toast.show("\(done): \(item.originalName)", .done)
+                    toast.show(
+                        action == .retry
+                            ? String(localized: "Di nuovo in invio: \(item.originalName)")
+                            : String(localized: "Mandato nella serata aperta: \(item.originalName)"),
+                        .done)
                 }
             } catch {
-                toast.show("Non riuscito: riprova tra poco.", .refused)
+                toast.show(String(localized: "Non riuscito: riprova tra poco."), .refused)
             }
         case .remove:
-            toast.show("Tolgo…", .working)
+            toast.show(String(localized: "Tolgo…"), .working)
             // FIRST: «Invio automatico» must never bring it back, even if the
             // removal below fails half-way or a catch-up runs during it.
             var dismissed = deps.preferences.dismissedRecordings
@@ -1447,22 +1480,22 @@ public final class AppModel {
                     deps.camera.removed(recordingID: item.recordingID, deletingVideo: deletesVideo)
                 }
                 if deletesVideo {
-                    toast.show("Video eliminato.", .done)
+                    toast.show(String(localized: "Video eliminato."), .done)
                     break
                 }
                 switch regia {
                 case .alreadyDelivered:
-                    toast.show("Era già arrivato in regia: tolto solo dalla lista.", .done)
+                    toast.show(String(localized: "Era già arrivato in regia: tolto solo dalla lista."), .done)
                 case .notReached where record != nil && !usesRegia:
-                    toast.show("Tolto dalla lista. Lo dico alla regia quando riaccendi «Usa la regia».", .done)
+                    toast.show(String(localized: "Tolto dalla lista. Lo dico alla regia quando riaccendi «Usa la regia»."), .done)
                 case .notReached where record != nil:
                     toast.show(
-                        "Tolto dalla lista. La regia non risponde: glielo dico appena torna raggiungibile.", .done)
+                        String(localized: "Tolto dalla lista. La regia non risponde: glielo dico appena torna raggiungibile."), .done)
                 case .cancelled, .nothingOpen, .notReached:
-                    toast.show("Tolto dalla lista: il video resta in galleria.", .done)
+                    toast.show(String(localized: "Tolto dalla lista: il video resta in galleria."), .done)
                 }
             } catch {
-                toast.show("Non si è potuto togliere: riprova.", .refused)
+                toast.show(String(localized: "Non si è potuto togliere: riprova."), .refused)
             }
         }
         await reloadItems()

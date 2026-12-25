@@ -27,7 +27,7 @@ struct ConnectionsSheet: View {
 
     private var useRegia: some View {
         SwitchCard(
-            title: "Usa la regia", detail: model.regiaDetail,
+            title: String(localized: "Usa la regia"), detail: model.regiaDetail,
             isOn: Binding(get: { model.usesRegia }, set: { on in Task { await model.setUsesRegia(on) } })
         ) { PlainIcon(.film) }
         .accessibilityIdentifier("connection.useRegia")
@@ -35,7 +35,7 @@ struct ConnectionsSheet: View {
 
     private var autoSend: some View {
         SwitchCard(
-            title: "Invio automatico", detail: model.autoSendDetail,
+            title: String(localized: "Invio automatico"), detail: model.autoSendDetail,
             isOn: Binding(get: { model.autoSendSince != nil }, set: { on in Task { await model.setAutoSend(on) } })
         ) { SendIcon(isSending: false) }
         .disabled(!model.usesRegia)
@@ -49,7 +49,8 @@ struct ConnectionsSheet: View {
         } label: {
             HStack(spacing: 10) {
                 PlainIcon(.qr).frame(width: 22, height: 22)
-                Text(model.isCameraRecording ? "Inquadra il QR: dopo la ripresa" : "Inquadra il QR")
+                Text(model.isCameraRecording
+                        ? String(localized: "Inquadra il QR: dopo la ripresa") : String(localized: "Inquadra il QR"))
             }
         }
         .buttonStyle(model.connection.needsQR ? .primary : .ghost)

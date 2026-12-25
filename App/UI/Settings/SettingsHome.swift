@@ -14,7 +14,7 @@ struct SettingsHome: View {
         ) {
             ForEach(SettingsPage.tiles) { tile($0) }
         }
-        SwitchCard(title: "Modalità serata", detail: EveningSwitch.detail(model), isOn: EveningSwitch.isOn(model)) {
+        SwitchCard(title: String(localized: "Modalità serata"), detail: EveningSwitch.detail(model), isOn: EveningSwitch.isOn(model)) {
             PlainIcon(.moon)
         }
         .disabled(model.isCameraRecording)
@@ -135,7 +135,8 @@ struct SettingsList: View {
 enum EveningSwitch {
     static func detail(_ model: AppModel) -> String {
         model.isCameraRecording
-            ? "Dopo la ripresa: chiude la camera" : "Schermo scurito, app aperta. Tieni il telefono in carica"
+            ? String(localized: "Dopo la ripresa: chiude la camera")
+            : String(localized: "Schermo scurito, app aperta. Tieni il telefono in carica")
     }
 
     static func isOn(_ model: AppModel) -> Binding<Bool> {

@@ -44,7 +44,7 @@ private struct PageCardView: View {
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("card.reason")
-                    CardButtons(action: "Elimina", kind: .destructive, cancelled: close) {
+                    CardButtons(action: String(localized: "Elimina"), kind: .destructive, cancelled: close) {
                         close()
                         Task { await confirm() }
                     }

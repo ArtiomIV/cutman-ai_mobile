@@ -1,3 +1,4 @@
+import CutmanProtocol
 import Foundation
 import SwiftData
 import Testing
@@ -117,18 +118,32 @@ struct TransferStoreTests {
         #expect(updated.confirmedParts == [0, 1, 2, 3])
     }
 
-    @Test("stop keeps the reason and the regia's sentence; the next transition clears them")
+    @Test("stop keeps the reason, the regia's code and its sentence; the next transition clears them")
     func stopReason() async throws {
         let store = try memoryStore()
         let item = try await store.enqueue(video)
         var patch = TransferPatch()
         patch.stopMessage = "In regia non c'è una serata aperta."
+        patch.stopCode = .noEventOpen
         let stopped = try await store.update(item.id, event: .stop(.noEventOpen), patch)
         #expect(stopped.state == .stopped)
         #expect(stopped.stopReason == .noEventOpen)
         #expect(stopped.stopText == "In regia non c'è una serata aperta.")
+        #expect(stopped.stopCode == .noEventOpen)
         let back = try await store.update(item.id, event: .reprepare)
-        #expect(back.stopReason == nil && back.stopMessage == nil && back.stopText == nil)
+        #expect(back.stopReason == nil && back.stopMessage == nil && back.stopText == nil && back.stopCode == nil)
+    }
+
+    @Test("a stop without a code does not keep the one before; a code this build does not know is kept as it came")
+    func stopCodes() async throws {
+        let store = try memoryStore()
+        let item = try await store.enqueue(video)
+        var patch = TransferPatch()
+        patch.stopCode = .unknown("added_later")
+        let unknown = try await store.update(item.id, event: .stop(.refused), patch)
+        #expect(unknown.stopCode == .unknown("added_later"))
+        #expect(try await store.update(item.id).stopCode == .unknown("added_later"), "no transition: kept")
+        #expect(try await store.update(item.id, event: .stop(.regiaUnreachable)).stopCode == nil)
     }
 
     @Test("going back to «da preparare» forgets the old hashes and confirmations")

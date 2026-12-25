@@ -91,6 +91,7 @@ extension CameraMemory {
     static func read(_ data: Data) -> (memory: CameraMemory?, isWhole: Bool) {
         guard let memory = try? JSONDecoder().decode(CameraMemory.self, from: data) else { return (nil, false) }
         let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        // not translated: keys
         let presets = (raw?["book"] as? [String: Any])?["presets"]
         return (memory, presets == nil || (presets as? [Any])?.count == memory.book.presets.count)
     }
@@ -1111,6 +1112,7 @@ public final class CameraController {
         // `use` lets no NaN in; should one come, only its value is lost.
         let encoder = JSONEncoder()
         encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            // not translated: values of the file
             positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         if let data = try? encoder.encode(memory) { environment.save(data) }
     }

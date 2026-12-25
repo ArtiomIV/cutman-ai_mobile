@@ -16,10 +16,10 @@ public enum PresetError: Error, Sendable, Equatable {
     /// The reason, for the operator.
     public func explanation(for name: String) -> String {
         switch self {
-        case .emptyName: "Scrivi un nome."
-        case .nameTooLong: "Il nome è troppo lungo: al massimo \(PresetBook.maxNameLength) caratteri."
-        case .nameTaken: "C'è già un preset «\(name)». Scegli un altro nome."
-        case .notFound: "Il preset non c'è più."
+        case .emptyName: String(localized: "Scrivi un nome.")
+        case .nameTooLong: String(localized: "Il nome è troppo lungo: al massimo \(String(PresetBook.maxNameLength)) caratteri.")
+        case .nameTaken: String(localized: "C'è già un preset «\(name)». Scegli un altro nome.")
+        case .notFound: String(localized: "Il preset non c'è più.")
         }
     }
 }

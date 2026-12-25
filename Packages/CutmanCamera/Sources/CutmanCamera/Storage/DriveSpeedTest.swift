@@ -17,8 +17,9 @@ public struct DriveSpeed: Sendable, Equatable {
         let needed = Self.proRes(resolution, fps: fps)
         guard bytesPerSecond < needed else { return nil }
         let (has, wants) = (Int(bytesPerSecond / 1e6), Int((needed / 1e6).rounded(.up)))
-        return "Troppo lento per il ProRes \(resolution.text) \(fps): scrive \(has) MB al secondo, ne servono \(wants). "
-            + "Usa il Log."
+        return String(
+            localized:
+                "Troppo lento per il ProRes \(resolution.text) \(String(fps)): scrive \(String(has)) MB al secondo, ne servono \(String(wants)). Usa il Log.")
     }
 }
 
