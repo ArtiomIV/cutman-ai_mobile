@@ -47,7 +47,7 @@ extension CameraController {
     /// The reason to show, or `nil`.
     public var aidsOffText: String? {
         guard areAidsOffForRate, let active else { return nil }
-        return "A \(active.fps) fps fuoco e zebra sono spenti. Tornano a 60 fps o meno."
+        return String(localized: "A \(String(active.fps)) fps fuoco e zebra sono spenti. Tornano a 60 fps o meno.")
     }
 
     /// Reads the meter fifteen times a second into `live.audio`, while the

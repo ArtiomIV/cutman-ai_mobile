@@ -14,8 +14,8 @@ public final class LUTLibrary: @unchecked Sendable {
     // which is never held while the disk works.
     public static let maxNameLength = 40
     /// The choice that is not a LUT; no LUT can take this name.
-    public static let noneName = "Nessuno"
-    static let deletedName = "LUT eliminato"
+    public static let noneName = String(localized: "Nessuno")
+    static let deletedName = String(localized: "LUT eliminato")
 
     public let root: URL
     private let write: @Sendable (Data, URL) throws -> Void
@@ -54,7 +54,7 @@ public final class LUTLibrary: @unchecked Sendable {
             let card = (try? Data(contentsOf: sidecar(id))).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
             found.append(
                 LUTItem(
-                    id: id, name: card?.name ?? "LUT senza nome", origin: card?.origin ?? .imported,
+                    id: id, name: card?.name ?? String(localized: "LUT senza nome"), origin: card?.origin ?? .imported,
                     addedAt: card?.addedAt ?? .distantPast, isDamaged: !TableFile.isWhole(file)))
         }
         items = found.sorted { ($0.addedAt ?? .distantPast, $0.id) < ($1.addedAt ?? .distantPast, $1.id) }
@@ -135,7 +135,7 @@ public final class LUTLibrary: @unchecked Sendable {
 
     /// The name to propose for a LUT made here: «Il mio 1», «Il mio 2»...
     public var nextCreatedName: String {
-        Names.numbered("Il mio", from: 1) { isTaken($0, except: nil) }
+        Names.numbered(String(localized: "Il mio"), from: 1) { isTaken($0, except: nil) }
     }
 
     private func isTaken(_ name: String, except id: String?) -> Bool {
@@ -265,6 +265,7 @@ public final class LUTLibrary: @unchecked Sendable {
     static func fileName(_ name: String) -> String {
         let clean = String(name.map { "/\\:*?\"<>|".contains($0) ? "-" : $0 })
             .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        // not translated: a file name
         return "\(clean.isEmpty ? "LUT" : clean).cube"
     }
 

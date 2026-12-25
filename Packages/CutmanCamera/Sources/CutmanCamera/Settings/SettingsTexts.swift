@@ -5,21 +5,21 @@ import Foundation
 extension CameraSettings {
     /// «4K/30 · ISO 640 · Contrasto»: the line under a preset's name.
     public func summary(lutName: (String?) -> String) -> String {
-        "\(resolution.text)/\(wantedFPS) · ISO \(Self.text(iso: iso)) · \(lutID == nil ? "Nessun LUT" : lutName(lutID))"
+        "\(resolution.text)/\(wantedFPS) · ISO \(Self.text(iso: iso)) · \(lutID == nil ? String(localized: "Nessun LUT") : lutName(lutID))"
     }
 
     /// «4K · 30 fps · ISO 1600 · tempo 1/100 · LUT Contrasto»: what «Nuovo
     /// preset» is about to save. Only what is not automatic, after the ISO.
     public func longSummary(lutName: (String?) -> String) -> String {
         var parts = ["\(resolution.text)", "\(wantedFPS) fps", "ISO \(Self.text(iso: iso))"]
-        if case .fixed(let seconds) = shutter { parts.append("tempo \(Self.text(shutter: seconds))") }
-        if focus != .auto { parts.append("fuoco \(Self.text(focus: focus))") }
+        if case .fixed(let seconds) = shutter { parts.append(String(localized: "tempo \(Self.text(shutter: seconds))")) }
+        if focus != .auto { parts.append(String(localized: "fuoco \(Self.text(focus: focus))")) }
         if whiteBalance != .auto { parts.append(Self.text(white: whiteBalance)) }
         if let lutID {
             let name = lutName(lutID)
             parts.append(name == LUTLibrary.deletedName ? name : "LUT \(name)")
         } else {
-            parts.append("Nessun LUT")
+            parts.append(String(localized: "Nessun LUT"))
         }
         if saveFormat != .standard { parts.append(saveFormat.name) }
         return parts.joined(separator: " · ")
@@ -32,7 +32,7 @@ extension CameraSettings {
             guard !same else { return }
             found.append(SettingDifference(setting: setting, preset: text(preset), now: text(self)))
         }
-        func onOff(_ on: Bool) -> String { on ? "acceso" : "spento" }
+        func onOff(_ on: Bool) -> String { on ? String(localized: "acceso") : String(localized: "spento") }
         compare(.resolution, { $0.resolution.text }, resolution == preset.resolution)
         compare(.frameRate, { "\($0.wantedFPS)" }, wantedFPS == preset.wantedFPS)
         compare(.stabilization, { $0.stabilization.text }, stabilization == preset.stabilization)
@@ -42,7 +42,8 @@ extension CameraSettings {
         compare(.focus, { Self.text(focus: $0.focus) }, focus == preset.focus)
         compare(.whiteBalance, { Self.text(white: $0.whiteBalance) }, whiteBalance == preset.whiteBalance)
         compare(.lut, { lutName($0.lutID) }, lutID == preset.lutID)
-        compare(.lutIntensity, { "\(Self.whole(Double($0.lutIntensity) * 100)) %" }, lutIntensity == preset.lutIntensity)
+        compare(
+            .lutIntensity, { ScreenLanguage.percent(Self.whole(Double($0.lutIntensity) * 100)) }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
         compare(.saveFormat, { $0.saveFormat.name }, saveFormat == preset.saveFormat)
         return found
@@ -75,12 +76,12 @@ extension CameraSettings {
         return seconds < 0.4 ? "1/\(whole(1 / seconds))" : "\(whole(seconds.rounded(.up))) s"
     }
 
-    public static func text(lens position: Float) -> String { "\(whole(Double(position) * 100)) %" }
+    public static func text(lens position: Float) -> String { ScreenLanguage.percent(whole(Double(position) * 100)) }
 
     public static func text(white: WhiteBalance) -> String {
         let tint = Int(white.tint.clamped(to: -999...999).rounded())
         let kelvin = "\(whole(white.kelvin)) K"
-        return tint == 0 ? kelvin : "\(kelvin), tinta \(signed(tint))"
+        return tint == 0 ? kelvin : String(localized: "\(kelvin), tinta \(signed(tint))")
     }
 
     /// `Int` would close the app for what is not a number, or is too large.
@@ -101,10 +102,10 @@ extension VideoResolution {
 extension StabilizationMode {
     public var text: String {
         switch self {
-        case .off: "Spenta"
+        case .off: String(localized: "Spenta")
         case .standard: "Standard"
-        case .cinematic: "Cinematica"
-        case .cinematicExtended: "Cinematica estesa"
+        case .cinematic: String(localized: "Cinematica")
+        case .cinematicExtended: String(localized: "Cinematica estesa")
         }
     }
 }
@@ -117,18 +118,18 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
 
         public var name: String {
             switch self {
-            case .resolution: "Risoluzione"
+            case .resolution: String(localized: "Risoluzione")
             case .frameRate: "FPS"
-            case .stabilization: "Stabilizzazione"
+            case .stabilization: String(localized: "Stabilizzazione")
             case .iso: "ISO"
-            case .shutter: "Tempo"
-            case .antiflicker: "Antisfarfallio"
-            case .focus: "Fuoco"
+            case .shutter: String(localized: "Tempo")
+            case .antiflicker: String(localized: "Antisfarfallio")
+            case .focus: String(localized: "Fuoco")
             case .whiteBalance: "Kelvin"
             case .lut: "LUT"
-            case .lutIntensity: "Intensità del LUT"
-            case .lutInVideo: "LUT nel video"
-            case .saveFormat: "Salva"
+            case .lutIntensity: String(localized: "Intensità del LUT")
+            case .lutInVideo: String(localized: "LUT nel video")
+            case .saveFormat: String(localized: "Salva")
             }
         }
     }
@@ -139,7 +140,7 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
     public var id: Setting { setting }
 
     /// «ISO: 640 nel preset, 1600 adesso».
-    public var text: String { "\(setting.name): \(preset) nel preset, \(now) adesso" }
+    public var text: String { String(localized: "\(setting.name): \(preset) nel preset, \(now) adesso") }
 }
 
 /// Why a change of the settings, or a preset, was not applied.
@@ -153,11 +154,15 @@ public enum ChangeRefusal: Sendable, Equatable {
     public var text: String {
         switch self {
         case .whileRecording(let settings):
-            "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova"
-                + (settings.isEmpty ? "." : " (\(settings.map(\.name).joined(separator: ", "))).")
+            settings.isEmpty
+                ? String(localized: "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova.")
+                : String(
+                    localized:
+                        "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
+                )
         case .lensWithoutLog(let fps):
-            "Questo obiettivo non ha il Log a \(fps) fps. Ferma la ripresa e riprova."
-        case .cameraFailed: "La camera non ha accettato i valori: restano quelli di prima."
+            String(localized: "Questo obiettivo non ha il Log a \(String(fps)) fps. Ferma la ripresa e riprova.")
+        case .cameraFailed: String(localized: "La camera non ha accettato i valori: restano quelli di prima.")
         }
     }
 }

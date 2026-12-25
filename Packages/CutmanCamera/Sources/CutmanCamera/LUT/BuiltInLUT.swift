@@ -11,10 +11,10 @@ public enum BuiltInLUT: String, CaseIterable, Sendable {
     /// As the operator reads it.
     public var name: String {
         switch self {
-        case .contrast: "Contrasto"
-        case .warm: "Caldo"
-        case .cold: "Freddo"
-        case .blackAndWhite: "Bianco e nero"
+        case .contrast: String(localized: "Contrasto")
+        case .warm: String(localized: "Caldo")
+        case .cold: String(localized: "Freddo")
+        case .blackAndWhite: String(localized: "Bianco e nero")
         }
     }
 

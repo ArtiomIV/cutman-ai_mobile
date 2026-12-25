@@ -82,19 +82,20 @@ public struct APIError: Error, Sendable, Equatable {
         )
     }
 
-    /// The Italian sentence shown when the regia's answer has no usable body.
+    /// The sentence shown when the regia's answer has no usable body.
     public static func genericMessage(httpStatus: Int) -> String {
         switch httpStatus {
         case 500..<600:
-            "La regia ha un problema (errore \(httpStatus)): riprova tra poco."
+            String(localized: "La regia ha un problema (errore \(String(httpStatus))): riprova tra poco.")
         default:
-            "Risposta inattesa dalla regia (errore \(httpStatus)): aggiorna l'app."
+            String(localized: "Risposta inattesa dalla regia (errore \(String(httpStatus))): aggiorna l'app.")
         }
     }
 }
 
 extension APIError: CustomStringConvertible {
     public var description: String {
+        // not translated: for the developer
         "APIError(httpStatus: \(httpStatus), code: \(code.rawValue.isEmpty ? "<none>" : code.rawValue))"
     }
 }
@@ -125,6 +126,7 @@ extension MobileAPIError: CustomStringConvertible {
         case .api(let error): "MobileAPIError.api(\(error))"
         case .serverIdentityMismatch: "MobileAPIError.serverIdentityMismatch"
         case .transport(let code): "MobileAPIError.transport(\(code.rawValue))"
+        // not translated: for the developer
         case .invalidResponse(let status): "MobileAPIError.invalidResponse(\(status.map(String.init) ?? "not HTTP"))"
         case .invalidArgument(let what): "MobileAPIError.invalidArgument(\(what))"
         }

@@ -163,7 +163,7 @@ enum RetiredDeviceKey: Error {
     /// Recorded when the key could be neither read nor deleted: whatever
     /// key is stored at the next pairing is that one (none is made while a
     /// key is retired).
-    static let unknown = "unknown"
+    static let unknown = "unknown"  // not translated: it is kept in the Keychain
 
     /// Deletes the retired key if it is still the stored one. Throws
     /// `stillStored` when it may still be there: not deleted, or the

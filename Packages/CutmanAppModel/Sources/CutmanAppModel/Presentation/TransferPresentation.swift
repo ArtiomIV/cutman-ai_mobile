@@ -57,9 +57,9 @@ public enum TransferAction: String, Sendable, Hashable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .retry: "Riprova"
-        case .resendHere: "Manda in questa serata"
-        case .remove: "Togli"
+        case .retry: String(localized: "Riprova")
+        case .resendHere: String(localized: "Manda in questa serata")
+        case .remove: String(localized: "Togli")
         }
     }
 }
@@ -78,80 +78,80 @@ public struct StopPresentation: Sendable, Hashable {
         retriesByItself = reason.clearsByItself
         switch reason {
         case .noEventOpen:
-            headline = "Fermo: nessuna serata aperta"
-            advice = "In regia non c'è una serata aperta. Riparte da solo quando la aprono."
+            headline = String(localized: "Fermo: nessuna serata aperta")
+            advice = String(localized: "In regia non c'è una serata aperta. Riparte da solo quando la aprono.")
             actions = [.remove]
         case .notAssigned:
-            headline = "Fermo: non sei nella serata"
-            advice = "In regia devono premere «Aggiungi» su questo telefono. Riparte da solo."
+            headline = String(localized: "Fermo: non sei nella serata")
+            advice = String(localized: "In regia devono premere «Aggiungi» su questo telefono. Riparte da solo.")
             actions = [.remove]
         case .regiaUnreachable:
-            headline = "Fermo: la regia non risponde"
-            advice = "Telefono e PC devono stare sulla stessa rete Wi-Fi. Riparte da solo."
+            headline = String(localized: "Fermo: la regia non risponde")
+            advice = String(localized: "Telefono e PC devono stare sulla stessa rete Wi-Fi. Riparte da solo.")
             actions = [.retry, .remove]
         case .regiaNotReady:
-            headline = "Fermo: la regia è occupata"
-            advice = "La regia non può ricevere adesso. Riparte da solo tra poco."
+            headline = String(localized: "Fermo: la regia è occupata")
+            advice = String(localized: "La regia non può ricevere adesso. Riparte da solo tra poco.")
             actions = [.retry, .remove]
         case .eventChanged:
-            headline = "Aspetta la sua serata"
-            advice = "È stato iniziato in un'altra serata. Riparte quando la riaprono, o mandalo in questa."
+            headline = String(localized: "Aspetta la sua serata")
+            advice = String(localized: "È stato iniziato in un'altra serata. Riparte quando la riaprono, o mandalo in questa.")
             actions = [.resendHere, .remove]
         case .keychainUnavailable:
-            headline = "Fermo: telefono bloccato"
-            advice = "Il telefono non ha potuto salvare la chiave d'invio. Sbloccalo: riparte da solo."
+            headline = String(localized: "Fermo: telefono bloccato")
+            advice = String(localized: "Il telefono non ha potuto salvare la chiave d'invio. Sbloccalo: riparte da solo.")
             actions = [.retry, .remove]
         case .regiaDiskFull:
-            headline = "Fermo: la regia ha poco spazio"
-            advice = "In regia devono liberare spazio sul disco. Riprovo da solo ogni pochi minuti."
+            headline = String(localized: "Fermo: la regia ha poco spazio")
+            advice = String(localized: "In regia devono liberare spazio sul disco. Riprovo da solo ogni pochi minuti.")
             actions = [.retry, .remove]
         case .phoneSpaceLow:
-            headline = "Fermo: poco spazio sul telefono"
-            advice = "Serve lo spazio del video più 1 GB. Libera spazio, poi premi Riprova."
+            headline = String(localized: "Fermo: poco spazio sul telefono")
+            advice = String(localized: "Serve lo spazio del video più 1 GB. Libera spazio, poi premi Riprova.")
             actions = [.retry, .remove]
         case .originalInICloud:
-            headline = "Fermo: l'originale è su iCloud"
-            advice = "Il video non è sul telefono. Scaricalo in Foto con internet, poi premi Riprova."
+            headline = String(localized: "Fermo: l'originale è su iCloud")
+            advice = String(localized: "Il video non è sul telefono. Scaricalo in Foto con internet, poi premi Riprova.")
             actions = [.retry, .remove]
         case .originalUnavailable:
-            headline = "Fermo: il video non si legge"
-            advice = "Forse è stato cancellato dalla galleria. Premi Riprova o toglilo."
+            headline = String(localized: "Fermo: il video non si legge")
+            advice = String(localized: "Forse è stato cancellato dalla galleria. Premi Riprova o toglilo.")
             actions = [.retry, .remove]
         case .phoneStorageError:
-            headline = "Fermo: errore sul telefono"
-            advice = "Non si è potuta scrivere la copia temporanea. Premi Riprova."
+            headline = String(localized: "Fermo: errore sul telefono")
+            advice = String(localized: "Non si è potuta scrivere la copia temporanea. Premi Riprova.")
             actions = [.retry, .remove]
         case .fileTooLarge:
-            headline = "Fermo: video oltre i 20 GB"
-            advice = "La regia non accetta video così grandi. Toglilo dalla lista."
+            headline = String(localized: "Fermo: video oltre i 20 GB")
+            advice = String(localized: "La regia non accetta video così grandi. Toglilo dalla lista.")
             actions = [.remove]
         case .formatNotAllowed:
-            headline = "Fermo: formato non accettato"
-            advice = "La regia accetta solo video .mov, .mp4 e .m4v. Toglilo dalla lista."
+            headline = String(localized: "Fermo: formato non accettato")
+            advice = String(localized: "La regia accetta solo video .mov, .mp4 e .m4v. Toglilo dalla lista.")
             actions = [.remove]
         case .uploadFailed:
-            headline = "Fermo: la regia ha rifiutato il file"
-            advice = "Il controllo del file in regia non è tornato. Premi Riprova: si rimanda da capo."
+            headline = String(localized: "Fermo: la regia ha rifiutato il file")
+            advice = String(localized: "Il controllo del file in regia non è tornato. Premi Riprova: si rimanda da capo.")
             actions = [.retry, .remove]
         case .cancelledByRegia:
-            headline = "Fermo: annullato dalla regia"
-            advice = "In regia hanno annullato questo invio. Premi Riprova per rimandarlo."
+            headline = String(localized: "Fermo: annullato dalla regia")
+            advice = String(localized: "In regia hanno annullato questo invio. Premi Riprova per rimandarlo.")
             actions = [.retry, .remove]
         case .pairingLost:
-            headline = "Fermo: telefono scollegato"
-            advice = "La regia non riconosce più questo telefono. In Connessioni inquadra un QR nuovo: poi riparte."
+            headline = String(localized: "Fermo: telefono scollegato")
+            advice = String(localized: "La regia non riconosce più questo telefono. In Connessioni inquadra un QR nuovo: poi riparte.")
             actions = [.remove]
         case .serverIdentityChanged:
-            headline = "Fermo: risponde un altro computer"
+            headline = String(localized: "Fermo: risponde un altro computer")
             advice =
-                "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata, in Connessioni inquadra il suo QR."
+                String(localized: "All'indirizzo della regia risponde un altro computer: riprovo da solo. Se la regia è cambiata, in Connessioni inquadra il suo QR.")
             actions = [.remove]
         case .refused:
-            headline = "Fermo: la regia ha rifiutato l'invio"
+            headline = String(localized: "Fermo: la regia ha rifiutato l'invio")
             if let regiaMessage, !regiaMessage.isEmpty {
-                advice = regiaMessage + " Premi Riprova; se si ripete, aggiorna l'app."
+                advice = String(localized: "\(regiaMessage) Premi Riprova; se si ripete, aggiorna l'app.")
             } else {
-                advice = "Premi Riprova; se si ripete, aggiorna l'app."
+                advice = String(localized: "Premi Riprova; se si ripete, aggiorna l'app.")
             }
             actions = [.retry, .remove]
         }
@@ -200,7 +200,7 @@ public struct TransferRow: Sendable, Hashable, Identifiable {
 
     /// `64 %`, only while it travels.
     public var percent: String? {
-        role == .sending ? progress.map(ItalianFormat.percent) : nil
+        role == .sending ? progress.map(ScreenFormat.percent) : nil
     }
 
     /// The whole row for VoiceOver.
@@ -223,7 +223,7 @@ public enum TransferPresenter {
         _ item: TransferItem, eventNames: [String: String] = [:], isHeld: Bool = false
     ) -> TransferRow {
         let phase = TransferPhase(item, isHeld: isHeld)
-        let size = (item.size ?? item.expectedSize).map(ItalianFormat.bytes)
+        let size = (item.size ?? item.expectedSize).map(ScreenFormat.bytes)
         func make(
             _ status: String, _ role: ColorRole, progress: Double? = nil, short: String? = nil,
             advice: String? = nil, actions: [TransferAction] = [], highlighted: Bool = false
@@ -237,22 +237,32 @@ public enum TransferPresenter {
         }
         switch phase {
         case .toPrepare, .queued:
-            return make("In coda", .neutral, actions: [.remove])
+            return make(String(localized: "In coda"), .neutral, actions: [.remove])
         case .preparing:
-            return make("Preparo la copia da inviare…", .sending, actions: [.remove])
+            return make(String(localized: "Preparo la copia da inviare…"), .sending, actions: [.remove])
         case .sending(let progress):
             return make(
-                "In invio · " + ItalianFormat.percent(progress), .sending, progress: progress, short: "",
+                String(localized: "In invio · \(ScreenFormat.percent(progress))"), .sending, progress: progress, short: "",
                 actions: [.remove])
         case .verifying:
-            return make("In verifica sulla regia…", .verifying, progress: 1)
+            return make(String(localized: "In verifica sulla regia…"), .verifying, progress: 1)
         case .delivered(let already):
-            let when = item.deliveredAt.map { " alle " + ItalianFormat.time($0) } ?? ""
-            return make(
-                already ? "Già in regia: consegnato" + when : "Consegnato alla regia" + when, .delivered,
-                short: (already ? "già in regia" : "consegnato") + when, actions: [.remove])
+            let status: String
+            let short: String
+            if let time = item.deliveredAt.map({ ScreenFormat.time($0) }) {
+                status = already
+                    ? String(localized: "Già in regia: consegnato alle \(time)")
+                    : String(localized: "Consegnato alla regia alle \(time)")
+                short = already
+                    ? String(localized: "già in regia alle \(time)") : String(localized: "consegnato alle \(time)")
+            } else {
+                status = already
+                    ? String(localized: "Già in regia: consegnato") : String(localized: "Consegnato alla regia")
+                short = already ? String(localized: "già in regia") : String(localized: "consegnato")
+            }
+            return make(status, .delivered, short: short, actions: [.remove])
         case .cancelled:
-            return make("Annullato", .neutral, actions: [.remove])
+            return make(String(localized: "Annullato"), .neutral, actions: [.remove])
         case .waitingForItsEvening(let eventID):
             let stop = StopPresentation(.eventChanged)
             let name = eventID.flatMap { eventNames[$0] }
@@ -289,16 +299,26 @@ public enum TransferPresenter {
                 done += Double(size) * (item.plan != nil && item.missingParts.isEmpty ? 1 : item.progress)
             }
             let fraction = total > 0 ? done / Double(total) : 0
-            return (ItalianFormat.count(travelling.count, "video in invio", "video in invio") + " · "
-                + ItalianFormat.percent(fraction), fraction)
+            let percent = ScreenFormat.percent(fraction)
+            return (
+                travelling.count == 1
+                    ? String(localized: "1 video in invio · \(percent)")
+                    : String(localized: "\(String(travelling.count)) video in invio · \(percent)"), fraction
+            )
         }
         if stopped > 0 {
-            return (ItalianFormat.count(stopped, "video fermo", "video fermi") + ": guarda Invii", nil)
+            return (
+                stopped == 1
+                    ? String(localized: "1 video fermo: guarda Invii")
+                    : String(localized: "\(String(stopped)) video fermi: guarda Invii"), nil
+            )
         }
         if queued > 0 {
-            return (ItalianFormat.count(queued, "video in coda", "video in coda"), nil)
+            return (queued == 1
+                    ? String(localized: "1 video in coda") : String(localized: "\(String(queued)) video in coda"), nil)
         }
         let delivered = live.filter { if case .delivered = $0.1 { true } else { false } }.count
-        return (delivered > 0 ? "Tutto consegnato" : "Nessun video da inviare", nil)
+        return (delivered > 0
+                ? String(localized: "Tutto consegnato") : String(localized: "Nessun video da inviare"), nil)
     }
 }

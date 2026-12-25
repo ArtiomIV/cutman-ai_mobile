@@ -1,3 +1,5 @@
+import Foundation
+
 /// What becomes of the Standard of a take. The files depend on whether the
 /// regia is in use, the sending on «Invio automatico».
 public enum RegiaUse: Sendable, Equatable {
@@ -28,24 +30,24 @@ public struct SaveConditions: Sendable, Equatable {
 /// when it can be made.
 public enum SaveRules {
     public static func refusal(_ format: SaveFormat, _ now: SaveConditions) -> String? {
-        if format.isLog, !now.hasLog { return "Non disponibile con questo obiettivo, risoluzione e FPS." }
-        if format == .logProRes, !now.hasDrives { return "Si salva solo su un SSD, e questo iPhone non lo usa." }
+        if format.isLog, !now.hasLog { return String(localized: "Non disponibile con questo obiettivo, risoluzione e FPS.") }
+        if format == .logProRes, !now.hasDrives { return String(localized: "Si salva solo su un SSD, e questo iPhone non lo usa.") }
         return nil
     }
 
     public static func refusal(_ target: SaveTarget, for format: SaveFormat, _ now: SaveConditions) -> String? {
         switch target {
         case .drive:
-            now.hasDrives ? nil : "Questo iPhone non registra su un disco esterno."
+            now.hasDrives ? nil : String(localized: "Questo iPhone non registra su un disco esterno.")
         case .gallery:
-            format == .logProRes ? "Il ProRes si salva solo su SSD." : nil
+            format == .logProRes ? String(localized: "Il ProRes si salva solo su SSD.") : nil
         case .noCopy:
             if format != .standard {
-                "Solo quando il file salvato è lo stesso che va in regia."
+                String(localized: "Solo quando il file salvato è lo stesso che va in regia.")
             } else {
                 switch now.regia {
-                case .notInUse: "Senza la regia il video non resterebbe da nessuna parte."
-                case .byHand: "L'invio automatico è spento: il video per la regia va in galleria."
+                case .notInUse: String(localized: "Senza la regia il video non resterebbe da nessuna parte.")
+                case .byHand: String(localized: "L'invio automatico è spento: il video per la regia va in galleria.")
                 case .byItself: nil
                 }
             }

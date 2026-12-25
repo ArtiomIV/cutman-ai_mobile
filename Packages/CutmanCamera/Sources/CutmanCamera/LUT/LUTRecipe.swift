@@ -28,12 +28,12 @@ public struct LUTRecipe: Codable, Sendable, Equatable {
 
         public var name: String {
             switch self {
-            case .contrast: "Contrasto"
-            case .saturation: "Saturazione"
-            case .temperature: "Temperatura"
-            case .tint: "Tinta"
-            case .shadows: "Ombre"
-            case .lights: "Luci"
+            case .contrast: String(localized: "Contrasto")
+            case .saturation: String(localized: "Saturazione")
+            case .temperature: String(localized: "Temperatura")
+            case .tint: String(localized: "Tinta")
+            case .shadows: String(localized: "Ombre")
+            case .lights: String(localized: "Luci")
             }
         }
     }

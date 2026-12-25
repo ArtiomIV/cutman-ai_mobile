@@ -95,6 +95,7 @@ public struct PendingUnpair: Codable, Sendable, Hashable {
 // The key never prints, not even in a failed test expectation.
 extension PendingUnpair: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public var description: String {
+        // not translated: for the developer
         "PendingUnpair(regia: \(regiaName), hosts: \(hosts), attempts: \(attempts), key: <private>)"
     }
 

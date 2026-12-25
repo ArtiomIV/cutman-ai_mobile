@@ -34,7 +34,7 @@ public struct SystemDrives: DriveProviding {
     }
 
     private static func id(_ device: AVExternalStorageDevice) -> String {
-        device.uuid?.uuidString ?? device.displayName ?? "drive"
+        device.uuid?.uuidString ?? device.displayName ?? "drive"  // not translated: an id
     }
 
     public func changes() -> AsyncStream<Void> {

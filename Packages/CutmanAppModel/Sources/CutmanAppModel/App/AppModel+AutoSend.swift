@@ -11,12 +11,12 @@ extension AppModel {
 
     /// Under the switch.
     public var autoSendDetail: String {
-        if !usesRegia { return "Per usarlo accendi «Usa la regia»." }
+        if !usesRegia { return String(localized: "Per usarlo accendi «Usa la regia».") }
         if autoSend.session == nil, let ended = autoSend.ended { return ended.detail }
         // On without the gallery: the notice under it says so.
         return autoSend.session == nil
-            ? "I video nuovi restano in galleria: li invii tu"
-            : "Fino a fine serata, solo i video nuovi. Non chiudere l'app scorrendola via."
+            ? String(localized: "I video nuovi restano in galleria: li invii tu")
+            : String(localized: "Fino a fine serata, solo i video nuovi. Non chiudere l'app scorrendola via.")
     }
 
     /// With less than full access the gallery's new videos are not seen: only
@@ -60,8 +60,8 @@ extension AppModel {
         startWatching()
         toast.show(
             access == .full
-                ? "Invio automatico acceso: partono solo i video registrati da adesso."
-                : "Invio automatico acceso: partono solo i video registrati con l'app da adesso.", .done)
+                ? String(localized: "Invio automatico acceso: partono solo i video registrati da adesso.")
+                : String(localized: "Invio automatico acceso: partono solo i video registrati con l'app da adesso."), .done)
     }
 
     private func turnAutoSendOff() async {
@@ -73,9 +73,9 @@ extension AppModel {
         }
         let waiting = ((try? await deps.store.items()) ?? []).filter(Self.goesOnByItself).count
         switch waiting {
-        case 0: toast.show("Invio automatico spento.", .done)
-        case 1: toast.show("Invio automatico spento. Finisco il video già in coda.", .done)
-        default: toast.show("Invio automatico spento. Finisco i \(waiting) video già in coda.", .done)
+        case 0: toast.show(String(localized: "Invio automatico spento."), .done)
+        case 1: toast.show(String(localized: "Invio automatico spento. Finisco il video già in coda."), .done)
+        default: toast.show(String(localized: "Invio automatico spento. Finisco i \(String(waiting)) video già in coda."), .done)
         }
     }
 
@@ -151,7 +151,7 @@ extension AppModel {
     func endAutoSend(_ why: AutoSendEnd) {
         autoSend = AutoSendState(ended: why)
         stopWatching()
-        sayOnce(why.message)
+        sayOnce(.autoSendEnded(why))
     }
 
     /// Before anything is queued by itself: is it still that evening? With
@@ -266,7 +266,7 @@ extension AppModel {
         do {
             _ = try await engine.enqueue(new)
         } catch {
-            toast.show("Nuovo video non messo in coda: \(new.originalName)", .refused)
+            toast.show(String(localized: "Nuovo video non messo in coda: \(new.originalName)"), .refused)
             return false
         }
         if deps.preferences.dismissedRecordings.contains(new.recordingID) {
@@ -279,7 +279,7 @@ extension AppModel {
             }
             return false
         }
-        toast.show("Nuovo video in coda: \(new.originalName)", .done)
+        toast.show(String(localized: "Nuovo video in coda: \(new.originalName)"), .done)
         return true
     }
 
@@ -308,10 +308,12 @@ extension AppModel {
         let ids = Set(question.ids).subtracting(busy)
         let rows = automaticVideos.filter { ids.contains($0.id) }
         guard !rows.isEmpty else {
-            toast.show("Nessun video da togliere: la coda è già cambiata.", .done)
+            toast.show(String(localized: "Nessun video da togliere: la coda è già cambiata."), .done)
             return
         }
-        toast.show(rows.count == 1 ? "Tolgo il video dalla coda…" : "Tolgo \(rows.count) video dalla coda…", .working)
+        toast.show(rows.count == 1
+                ? String(localized: "Tolgo il video dalla coda…")
+                : String(localized: "Tolgo \(String(rows.count)) video dalla coda…"), .working)
         busy.formUnion(rows.map(\.id))
         defer { busy.subtract(rows.map(\.id)) }
         dismiss(rows)
@@ -335,12 +337,12 @@ extension AppModel {
         }
         await reloadItems()
         var said: [String] = []
-        if removed == 1 { said.append("Tolto dalla coda 1 video: è ancora nella galleria del telefono.") }
-        if removed > 1 { said.append("Tolti dalla coda \(removed) video: sono ancora nella galleria del telefono.") }
-        if delivered == 1 { said.append("1 era già arrivato in regia.") }
-        if delivered > 1 { said.append("\(delivered) erano già arrivati in regia.") }
-        if failed == 1 { said.append("1 non si è potuto togliere: riprova.") }
-        if failed > 1 { said.append("\(failed) non si sono potuti togliere: riprova.") }
+        if removed == 1 { said.append(String(localized: "Tolto dalla coda 1 video: è ancora nella galleria del telefono.")) }
+        if removed > 1 { said.append(String(localized: "Tolti dalla coda \(String(removed)) video: sono ancora nella galleria del telefono.")) }
+        if delivered == 1 { said.append(String(localized: "1 era già arrivato in regia.")) }
+        if delivered > 1 { said.append(String(localized: "\(String(delivered)) erano già arrivati in regia.")) }
+        if failed == 1 { said.append(String(localized: "1 non si è potuto togliere: riprova.")) }
+        if failed > 1 { said.append(String(localized: "\(String(failed)) non si sono potuti togliere: riprova.")) }
         toast.show(said.joined(separator: " "), failed > 0 ? .refused : .done)
     }
 
@@ -386,16 +388,10 @@ extension AppModel {
             }
         }
         guard isClean else { return }
-        var said: [String] = []
-        if cleanup.found == 1 {
-            said.append("Ho tolto dalla coda 1 video della galleria messo in automatico. È ancora nel telefono.")
-        } else if cleanup.found > 1 {
-            said.append(
-                "Ho tolto dalla coda \(cleanup.found) video della galleria messi in automatico. Sono ancora nel telefono.")
-        }
+        var said: [Unsaid] = cleanup.found > 0 ? [.oldQueueCleaned(cleanup.found)] : []
         if deps.preferences.oldAutoSendSince != nil {
             autoSend = AutoSendState(ended: .oldVersion)
-            if said.isEmpty { said.append(AutoSendEnd.oldVersion.message) }
+            if said.isEmpty { said.append(.autoSendEnded(.oldVersion)) }
         }
         said.forEach(sayOnce)
         cleanup.isDone = true
@@ -406,8 +402,8 @@ extension AppModel {
     // MARK: - Said once
 
     /// Said now, or when the user is looking again.
-    func sayOnce(_ text: String) {
-        if !deps.preferences.unsaid.contains(text) { deps.preferences.unsaid.append(text) }
+    func sayOnce(_ news: Unsaid) {
+        if !deps.preferences.news.contains(news) { deps.preferences.news.append(news) }
         sayWaiting()
     }
 
@@ -415,7 +411,8 @@ extension AppModel {
         guard isActive else { return }
         let waiting = deps.preferences.unsaid
         guard !waiting.isEmpty else { return }
-        deps.preferences.unsaid = []
+        deps.preferences.news = []
+        deps.preferences.oldUnsaid = []
         waiting.forEach { toast.announce($0) }
     }
 }

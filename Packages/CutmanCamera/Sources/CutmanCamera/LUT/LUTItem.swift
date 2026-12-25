@@ -23,11 +23,11 @@ public struct LUTItem: Sendable, Equatable, Identifiable {
 
     /// The line under the name.
     public var originText: String {
-        if isDamaged { return "File rovinato: eliminalo o importalo di nuovo" }
+        if isDamaged { return String(localized: "File rovinato: eliminalo o importalo di nuovo") }
         return switch origin {
-        case .builtIn: "Già nell'app"
-        case .imported: "Importato da File"
-        case .created: "Creato qui"
+        case .builtIn: String(localized: "Già nell'app")
+        case .imported: String(localized: "Importato da File")
+        case .created: String(localized: "Creato qui")
         }
     }
 
@@ -74,24 +74,24 @@ public enum LUTError: Error, Sendable, Equatable {
     /// - Parameter name: of the file or of the LUT it is about.
     public func explanation(for name: String) -> String {
         switch self {
-        case .unreadable: "iOS non ha aperto «\(name)». Prova a sceglierlo di nuovo."
+        case .unreadable: String(localized: "iOS non ha aperto «\(name)». Prova a sceglierlo di nuovo.")
         case .damaged(.wrongCount(let expected, let found)) where found < expected:
-            "«\(name)» è incompleto: mancano dei colori. Esportalo di nuovo dal programma con cui l'hai creato."
+            String(localized: "«\(name)» è incompleto: mancano dei colori. Esportalo di nuovo dal programma con cui l'hai creato.")
         case .damaged(.badLine(let line)):
-            "«\(name)» è rovinato alla riga \(line). Esportalo di nuovo dal programma con cui l'hai creato."
-        case .damaged: "«\(name)» non è un file .cube valido. Esportalo di nuovo dal programma con cui l'hai creato."
-        case .oneDimensional: "«\(name)» è un LUT 1D. Serve un LUT 3D: scegli «3D» quando lo esporti."
-        case .tooLarge: "«\(name)» supera 20 MB. Esportalo con 33 punti per lato."
-        case .tooManyPoints(let size): "«\(name)» ha \(size) punti per lato, il massimo è 65. Esportalo con 33."
-        case .emptyName: "Scrivi un nome."
-        case .nameTooLong: "Il nome è troppo lungo: al massimo \(LUTLibrary.maxNameLength) caratteri."
-        case .nameTaken: "C'è già un LUT «\(name)». Scegli un altro nome."
-        case .builtIn: "«\(name)» fa parte dell'app: non si rinomina e non si elimina."
-        case .notCreatedHere: "Si esportano solo i LUT creati qui: «\(name)» viene da un file."
-        case .notFound: "«\(name)» non c'è più."
-        case .damagedFile: "Il file di «\(name)» è rovinato. Eliminalo, poi importalo o crealo di nuovo."
-        case .diskFull: "Spazio finito sul telefono: «\(name)» non è stato salvato. Libera spazio e riprova."
-        case .cannotWrite: "Il telefono non ha salvato «\(name)». Riprova."
+            String(localized: "«\(name)» è rovinato alla riga \(String(line)). Esportalo di nuovo dal programma con cui l'hai creato.")
+        case .damaged: String(localized: "«\(name)» non è un file .cube valido. Esportalo di nuovo dal programma con cui l'hai creato.")
+        case .oneDimensional: String(localized: "«\(name)» è un LUT 1D. Serve un LUT 3D: scegli «3D» quando lo esporti.")
+        case .tooLarge: String(localized: "«\(name)» supera 20 MB. Esportalo con 33 punti per lato.")
+        case .tooManyPoints(let size): String(localized: "«\(name)» ha \(String(size)) punti per lato, il massimo è 65. Esportalo con 33.")
+        case .emptyName: String(localized: "Scrivi un nome.")
+        case .nameTooLong: String(localized: "Il nome è troppo lungo: al massimo \(String(LUTLibrary.maxNameLength)) caratteri.")
+        case .nameTaken: String(localized: "C'è già un LUT «\(name)». Scegli un altro nome.")
+        case .builtIn: String(localized: "«\(name)» fa parte dell'app: non si rinomina e non si elimina.")
+        case .notCreatedHere: String(localized: "Si esportano solo i LUT creati qui: «\(name)» viene da un file.")
+        case .notFound: String(localized: "«\(name)» non c'è più.")
+        case .damagedFile: String(localized: "Il file di «\(name)» è rovinato. Eliminalo, poi importalo o crealo di nuovo.")
+        case .diskFull: String(localized: "Spazio finito sul telefono: «\(name)» non è stato salvato. Libera spazio e riprova.")
+        case .cannotWrite: String(localized: "Il telefono non ha salvato «\(name)». Riprova.")
         }
     }
 }

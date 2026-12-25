@@ -7,9 +7,9 @@ import Foundation
 extension AppModel {
     /// Under the switch.
     public var regiaDetail: String {
-        guard !usesRegia else { return "Spenta: i video restano in galleria" }
+        guard !usesRegia else { return String(localized: "Spenta: i video restano in galleria") }
         let waiting = Self.waitText(waitingCount)
-        return ["I video restano in galleria.", waiting].compactMap { $0 }.joined(separator: " ")
+        return [String(localized: "I video restano in galleria."), waiting].compactMap { $0 }.joined(separator: " ")
     }
 
     /// The videos that go on by themselves when it is on.
@@ -19,12 +19,12 @@ extension AppModel {
     static func waitText(_ count: Int) -> String? {
         switch count {
         case 0: nil
-        case 1: "1 video in coda aspetta: riparte quando la riaccendi."
-        default: "\(count) video in coda aspettano: ripartono quando la riaccendi."
+        case 1: String(localized: "1 video in coda aspetta: riparte quando la riaccendi.")
+        default: String(localized: "\(String(count)) video in coda aspettano: ripartono quando la riaccendi.")
         }
     }
 
-    static let regiaIsOff = "Accendi prima «Usa la regia», in Connessioni."
+    static let regiaIsOff = String(localized: "Accendi prima «Usa la regia», in Connessioni.")
 
     /// The switch. Off also turns «Invio automatico» off; on does not turn it
     /// on again.
@@ -49,7 +49,7 @@ extension AppModel {
     }
 
     private func startUsingRegia() async {
-        toast.show("Regia in uso: la cerco…", .working)
+        toast.show(String(localized: "Regia in uso: la cerco…"), .working)
         connection = record == nil && !isRecordUnreadable ? .notPaired : .checking
         // Turned off and on in one breath: it is still open.
         if let record, runtime == nil { await openRuntime(record) }
@@ -57,11 +57,14 @@ extension AppModel {
         guard usesRegia else { return }
         let waiting = waitingCount
         if record == nil {
-            toast.show("Regia in uso: inquadra il suo QR per collegarti.", .done)
+            toast.show(String(localized: "Regia in uso: inquadra il suo QR per collegarti."), .done)
         } else {
             toast.show(
-                waiting == 0 ? "Regia in uso." : waiting == 1
-                    ? "Regia in uso: il video in coda riparte." : "Regia in uso: i \(waiting) video in coda ripartono.",
+                waiting == 0
+                    ? String(localized: "Regia in uso.")
+                    : waiting == 1
+                        ? String(localized: "Regia in uso: il video in coda riparte.")
+                        : String(localized: "Regia in uso: i \(String(waiting)) video in coda ripartono."),
                 .done)
         }
         await retryUnpairings(force: true)
@@ -78,6 +81,6 @@ extension AppModel {
         await catchUpRecordings()
         await reloadItems()
         guard !usesRegia else { return }
-        toast.show(["Regia non in uso.", Self.waitText(waitingCount)].compactMap { $0 }.joined(separator: " "), .done)
+        toast.show([String(localized: "Regia non in uso."), Self.waitText(waitingCount)].compactMap { $0 }.joined(separator: " "), .done)
     }
 }

@@ -9,9 +9,9 @@ public enum QRScanOutcome: Sendable, Equatable {
 }
 
 public enum QRScan {
-    public static let notCutman = "Questo non è un QR di CutManAI"
-    public static let otherVersion = "Questo QR è di un'altra versione di CutManAI: aggiorna l'app."
-    public static let invalid = "QR di CutManAI non valido: in regia fanne comparire uno nuovo."
+    public static let notCutman = String(localized: "Questo non è un QR di CutManAI")
+    public static let otherVersion = String(localized: "Questo QR è di un'altra versione di CutManAI: aggiorna l'app.")
+    public static let invalid = String(localized: "QR di CutManAI non valido: in regia fanne comparire uno nuovo.")
 
     /// Any text a QR can hold (untrusted: anyone can print a QR).
     public static func evaluate(_ payload: String) -> QRScanOutcome {

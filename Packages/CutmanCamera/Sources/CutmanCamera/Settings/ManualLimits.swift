@@ -46,10 +46,12 @@ public enum AntiflickerState: Sendable, Equatable {
         case .off: nil
         case .limits(let shutters):
             shutters.count > 1
-                ? "Antisfarfallio: solo tempi 1/50 e 1/100."
-                : "Antisfarfallio: con questi FPS solo tempo \(shutters.first.map { CameraSettings.text(shutter: $0) } ?? "")."
-        case .tooFast(let fps): "A \(fps) fps l'antisfarfallio non è possibile: le luci possono lampeggiare."
-        case .notWithFixedISO: "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a 1/50 o 1/100."
+                ? String(localized: "Antisfarfallio: solo tempi 1/50 e 1/100.")
+                : String(
+                    localized:
+                        String(localized: "Antisfarfallio: con questi FPS solo tempo \(shutters.first.map { CameraSettings.text(shutter: $0) } ?? "")."))
+        case .tooFast(let fps): String(localized: "A \(String(fps)) fps l'antisfarfallio non è possibile: le luci possono lampeggiare.")
+        case .notWithFixedISO: String(localized: "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a 1/50 o 1/100.")
         }
     }
 }

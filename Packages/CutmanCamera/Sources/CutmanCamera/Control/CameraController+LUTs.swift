@@ -30,7 +30,7 @@ extension CameraController {
     }
 
     /// The name to propose in «Crea il tuo LUT».
-    public var proposedNameForCreatedLUT: String { environment.library?.nextCreatedName ?? "Il mio 1" }
+    public var proposedNameForCreatedLUT: String { environment.library?.nextCreatedName ?? String(localized: "Il mio") + " 1" }
 
     /// «Importa e usa», «Salva e usa».
     /// - Returns: the new LUT. It is in use unless the camera refused it

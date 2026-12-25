@@ -25,12 +25,13 @@ extension CameraController {
         guard !isSplitOffForRate, !isOnlyPicture else { return nil }
         if let adjusting {
             let name = adjusting.control == .iso ? "ISO " : ""
+            let now = name + text(adjusting.control)
             return Comparison(
-                kind: .adjusting(adjusting.control), left: "Prima · \(name)\(adjusting.before)",
-                right: "Adesso · \(name)\(text(adjusting.control))")
+                kind: .adjusting(adjusting.control), left: String(localized: "Prima · \(name + adjusting.before)"),
+                right: String(localized: "Adesso · \(now)"))
         }
-        if candidate != nil { return Comparison(kind: .candidate, left: "Prima", right: "Dopo") }
-        if isComparingLUT { return Comparison(kind: .lut, left: "Senza LUT", right: "Con il LUT") }
+        if candidate != nil { return Comparison(kind: .candidate, left: String(localized: "Prima"), right: String(localized: "Dopo")) }
+        if isComparingLUT { return Comparison(kind: .lut, left: String(localized: "Senza LUT"), right: String(localized: "Con il LUT")) }
         return nil
     }
 
@@ -43,8 +44,8 @@ extension CameraController {
 
     /// The reason to show next to «Confronta» when it cannot be used, or `nil`.
     public var compareOffText: String? {
-        if isSplitOffForRate { return "Mentre registri a \(active?.fps ?? 0) fps il confronto è spento." }
-        return book.current.lutID == nil || isLUTMissing ? "Scegli un LUT per confrontarlo." : nil
+        if isSplitOffForRate { return String(localized: "Mentre registri a \(String(active?.fps ?? 0)) fps il confronto è spento.") }
+        return book.current.lutID == nil || isLUTMissing ? String(localized: "Scegli un LUT per confrontarlo.") : nil
     }
 
     /// With «Nessuno» there is nothing to compare.
