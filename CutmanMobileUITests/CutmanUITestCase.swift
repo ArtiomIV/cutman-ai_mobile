@@ -4,6 +4,23 @@ import XCTest
 /// Keychain, no network and a false camera.
 @MainActor
 class CutmanUITestCase: XCTestCase {
+    /// The simulator can lose the end of the first touch made after it started:
+    /// its touch service sets itself up twice at that moment, and the finger
+    /// that went down never comes up (T16.39: iOS then cancels the touch, as it
+    /// should). So the first touch of a run is for the home screen, before any
+    /// test: a tap that is lost in the app still fails its test.
+    private static var isTouchReady = false
+
+    override func setUp() async throws {
+        await MainActor.run {
+            guard !Self.isTouchReady else { return }
+            Self.isTouchReady = true
+            // The empty top of the screen: nothing answers there.
+            XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
+        }
+    }
+
     override func tearDown() async throws {
         await MainActor.run { XCUIDevice.shared.orientation = .portrait }
     }
