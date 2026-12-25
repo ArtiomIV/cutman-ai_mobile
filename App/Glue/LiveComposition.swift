@@ -18,7 +18,7 @@ enum LiveComposition {
         do {
             container = try TransferStore.makeContainer(url: queueURL())
         } catch {
-            warning = "La lista dei video non si è potuta aprire: questa volta resta solo in memoria."
+            warning = String(localized: "La lista dei video non si è potuta aprire: questa volta resta solo in memoria.")
             // In memory cannot fail but for a broken model: then nothing can work.
             container = try! TransferStore.makeContainer(url: nil)
         }

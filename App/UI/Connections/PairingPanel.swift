@@ -36,7 +36,7 @@ struct PairingPanel: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let left = max(0, expiresAt.timeIntervalSince(context.date))
                 StatusPill(
-                    text: "In attesa della regia… (\(ItalianFormat.countdown(seconds: left)))", role: .sending)
+                    text: String(localized: "In attesa della regia… (\(ScreenFormat.countdown(seconds: left)))"), role: .sending)
             }
             // Its room is kept: the screen does not move when it shows.
             Text(PairingFlow.otherKeyNote)
@@ -115,7 +115,7 @@ private struct JoinByHandPanel: View {
                 .foregroundStyle(Palette.text)
                 .accessibilityLabel("Password")
         }
-        Button(showsPassword ? "Nascondi" : "Mostra") { showsPassword.toggle() }
+        Button(showsPassword ? String(localized: "Nascondi") : String(localized: "Mostra")) { showsPassword.toggle() }
             .buttonStyle(.ghost)
         HStack(spacing: 12) {
             ProgressView().tint(Palette.yellow)

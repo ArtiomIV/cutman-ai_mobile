@@ -7,10 +7,10 @@ struct TransfersSheet: View {
 
     var body: some View {
         if !model.usesRegia {
-            note("La regia non è in uso: l'invio aspetta.", Palette.border)
+            note(String(localized: "La regia non è in uso: l'invio aspetta."), Palette.border)
                 .accessibilityIdentifier("transfers.off")
         } else if model.isSendingPausedForHeat {
-            note("Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda.", Palette.orange)
+            note(String(localized: "Invio in pausa: il telefono è caldo. Riprende da solo quando si raffredda."), Palette.orange)
                 .accessibilityIdentifier("transfers.heat")
         }
         if model.items.isEmpty {
@@ -53,15 +53,15 @@ private struct RemovalQuestion: ViewModifier {
         content.confirmationDialog(model.pendingRemoval?.text ?? "", isPresented: isAsked, titleVisibility: .visible) {
             // Read now: the dialog clears `pendingRemoval` as it closes.
             let deletes = model.pendingRemoval?.deletesVideo ?? false
-            Button(deletes ? "Elimina il video" : "Togli", role: .destructive) {
+            Button(deletes ? String(localized: "Elimina il video") : String(localized: "Togli"), role: .destructive) {
                 Task { await model.confirmRemoval(id, deletesVideo: deletes) }
             }
             Button("Annulla", role: .cancel) {}
         } message: {
             Text(
                 model.pendingRemoval?.deletesVideo ?? false
-                    ? "Non si può tornare indietro. Per tenerlo, permetti all'app di salvare in galleria e riprova."
-                    : "In regia l'invio a metà viene annullato. Il video resta in galleria.")
+                    ? String(localized: "Non si può tornare indietro. Per tenerlo, permetti all'app di salvare in galleria e riprova.")
+                    : String(localized: "In regia l'invio a metà viene annullato. Il video resta in galleria."))
         }
     }
 
@@ -81,7 +81,7 @@ private struct AutomaticVideosCard: View {
     var body: some View {
         let count = model.automaticVideos.count
         Card {
-            Text(count == 1 ? "1 video messo in coda in automatico." : "\(count) video messi in coda in automatico.")
+            Text("\(count) video messi in coda in automatico.")
                 .font(.subheadline)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)

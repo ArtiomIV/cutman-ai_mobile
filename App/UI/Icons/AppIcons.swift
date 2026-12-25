@@ -35,6 +35,7 @@ struct SettingsIcon: View {
         .circle(12, 12, radius: 3.1) + .circle(12, 12, radius: 6.4)
         + Path(
             svg: "M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9"
+                // not translated: a drawing
                 + "M16.5 7.5l1.9-1.9")
 }
 

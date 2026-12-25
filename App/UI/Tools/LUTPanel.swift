@@ -30,7 +30,8 @@ struct LUTPanel: View {
         let value = Double(controller.book.current.lutIntensity)
         let percent = Int((value * 100).rounded())
         return HStack(spacing: 10) {
-            ValueSlider(name: "Intensità del LUT", value: value, text: isOff ? "Nessun LUT in uso" : "\(percent) %") { new in
+            ValueSlider(name: String(localized: "Intensità del LUT"), value: value, text: isOff
+                    ? String(localized: "Nessun LUT in uso") : ScreenFormat.percent(whole: percent)) { new in
                 host.slide("intensity") { $0.lutIntensity = Float((new * 100).rounded() / 100) }
             }
             .accessibilityIdentifier("camera.lut.intensity")
@@ -58,8 +59,8 @@ struct LUTPanel: View {
         .buttonStyle(.plain)
         .opacity(controller.canCompareLUT ? 1 : 0.45)
         .accessibilityLabel("Confronta")
-        .accessibilityValue(host.isComparing ? "Acceso" : "Spento")
-        .accessibilityHint(controller.compareOffText ?? "A sinistra senza LUT, a destra con il LUT")
+        .accessibilityValue(host.isComparing ? String(localized: "Acceso") : String(localized: "Spento"))
+        .accessibilityHint(controller.compareOffText ?? String(localized: "A sinistra senza LUT, a destra con il LUT"))
         .accessibilityIdentifier("camera.lut.compare")
     }
 }
@@ -113,8 +114,8 @@ private struct LUTStrip: View {
         }
         .buttonStyle(.plain)
         .id(id ?? "")
-        .accessibilityLabel(id == nil ? "Nessun LUT" : "LUT \(name)")
-        .accessibilityHint(isDamaged ? "File rovinato" : "")
+        .accessibilityLabel(id == nil ? String(localized: "Nessun LUT") : "LUT \(name)")
+        .accessibilityHint(isDamaged ? String(localized: "File rovinato") : "")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

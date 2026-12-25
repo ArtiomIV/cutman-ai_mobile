@@ -27,10 +27,12 @@ struct CameraPermissionsPanel: View {
 
     var body: some View {
         CameraPage {
-            title("Per registrare servono tre permessi")
-            row("camera", "Fotocamera", "Per riprendere.")
-            row("mic", "Microfono", "La regia trova i momenti forti anche dal boato del pubblico.")
-            row("photo.on.rectangle", "Foto", "Per la copia di sicurezza in galleria.")
+            title(String(localized: "Per registrare servono tre permessi"))
+            // not translated: the name of the symbol
+            row("camera", String(localized: "Fotocamera"), String(localized: "Per riprendere."))
+            // not translated: the name of the symbol
+            row("mic", String(localized: "Microfono"), String(localized: "La regia trova i momenti forti anche dal boato del pubblico."))
+            row("photo.on.rectangle", String(localized: "Foto"), String(localized: "Per la copia di sicurezza in galleria."))
             Button {
                 Task { await host.askPermissions() }
             } label: {
@@ -67,9 +69,9 @@ struct CameraPermissionsPanel: View {
 struct CameraRefusedPanel: View {
     var body: some View {
         CameraPage {
-            title("CutManAI non può usare la fotocamera")
+            title(String(localized: "CutManAI non può usare la fotocamera"))
             detail(
-                "Apri le Impostazioni di iOS e accendi «Fotocamera» per CutManAI. Quando torni qui la camera riparte da sola.")
+                String(localized: "Apri le Impostazioni di iOS e accendi «Fotocamera» per CutManAI. Quando torni qui la camera riparte da sola."))
             IOSSettingsButton(kind: .primary)
         }
     }
@@ -82,15 +84,15 @@ struct CameraStartPanel: View {
     var body: some View {
         if host.failure == .noFolder {
             CameraPage {
-                title("Non c'è posto per i video")
-                detail("Libera spazio sul telefono, poi chiudi e riapri l'app.")
+                title(String(localized: "Non c'è posto per i video"))
+                detail(String(localized: "Libera spazio sul telefono, poi chiudi e riapri l'app."))
             }
         } else if host.controller?.state == .unavailable(.noCamera) {
-            CameraPage { title("La fotocamera non è disponibile su questo dispositivo") }
+            CameraPage { title(String(localized: "La fotocamera non è disponibile su questo dispositivo")) }
         } else if host.failure == .noEngine || host.controller?.isUnavailable == true {
             CameraPage {
-                title("La fotocamera non si è accesa")
-                detail("Se un'altra app la sta usando, chiudila. Se succede ancora, riavvia il telefono.")
+                title(String(localized: "La fotocamera non si è accesa"))
+                detail(String(localized: "Se un'altra app la sta usando, chiudila. Se succede ancora, riavvia il telefono."))
                 Button("Riprova") { host.reopen() }.buttonStyle(.primary)
             }
         } else {

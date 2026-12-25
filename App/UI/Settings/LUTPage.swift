@@ -18,22 +18,22 @@ struct LUTPage: View {
     var body: some View {
         Group {
             SwitchCard(
-                title: "LUT nel video", detail: "Spento: lo vedi solo sullo schermo",
+                title: String(localized: "LUT nel video"), detail: String(localized: "Spento: lo vedi solo sullo schermo"),
                 isOn: Binding(
                     get: { controller.book.current.lutInVideo },
                     set: { on in Task { await host.change { $0.lutInVideo = on } } })
             ) { PlainIcon(.film) }
             .accessibilityIdentifier("lut.inVideo")
-            if let warning = host.lutWarning { SettingsNote(text: "Il LUT \(warning).") }
+            if let warning = host.lutWarning { SettingsNote(text: String(localized: "Il LUT \(warning).")) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 tile(nil)
                 ForEach(controller.luts) { tile($0) }
             }
             if let block = host.newLUTBlock { SettingsNote(text: block) }
             ButtonPair {
-                IconButton("Crea", .edit) { host.createLUT() }
+                IconButton(String(localized: "Crea"), .edit) { host.createLUT() }
                     .accessibilityIdentifier("lut.create")
-                IconButton("Importa .cube", .file) { isPicking = true }
+                IconButton(String(localized: "Importa .cube"), .file) { isPicking = true }
                     .accessibilityIdentifier("lut.import")
             }
             .disabled(host.newLUTBlock != nil)
@@ -78,7 +78,7 @@ struct LUTPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name). \(item?.originText ?? "Colori del telefono")")
+        .accessibilityLabel("\(name). \(item?.originText ?? String(localized: "Colori del telefono"))")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("lut.\(name)")
         .overlay(alignment: .topTrailing) {
@@ -89,7 +89,7 @@ struct LUTPage: View {
     private func menu(_ item: LUTItem) -> some View {
         MoreMenu(name: item.name, isOverPicture: true) {
             Button("Rinomina", systemImage: "pencil") {
-                card = .name(title: "Rinomina il LUT", start: item.name, detail: nil, action: "Salva") {
+                card = .name(title: String(localized: "Rinomina il LUT"), start: item.name, detail: nil, action: String(localized: "Salva")) {
                     await host.rename(lut: item, to: $0)
                 }
             }
@@ -106,7 +106,7 @@ struct LUTPage: View {
     }
 
     private func ask(toDelete item: LUTItem) {
-        card = .delete(title: "Eliminare il LUT «\(item.name)»?", text: host.deleteText(lut: item)) {
+        card = .delete(title: String(localized: "Eliminare il LUT «\(item.name)»?"), text: host.deleteText(lut: item)) {
             await host.delete(lut: item)
         }
     }

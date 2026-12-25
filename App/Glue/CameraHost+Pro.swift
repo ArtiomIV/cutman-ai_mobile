@@ -14,7 +14,7 @@ extension CameraHost {
     var fixedText: String {
         guard let controller else { return "" }
         let fixed = ManualControl.allCases.filter(controller.isFixed)
-        guard !fixed.isEmpty else { return "Tutto automatico" }
+        guard !fixed.isEmpty else { return String(localized: "Tutto automatico") }
         return fixed.map { "\(Self.name($0)) \(controller.text($0))" }.joined(separator: ", ")
     }
 
@@ -46,8 +46,8 @@ extension CameraHost {
         if controller.refusal != nil { return showRefusal() }
         answer(
             CameraNotice(
-                tone: .warning, title: "Resta su Auto",
-                detail: "La fotocamera non dà ancora i suoi valori. Riprova fra un momento."))
+                tone: .warning, title: String(localized: "Resta su Auto"),
+                detail: String(localized: "La fotocamera non dà ancora i suoi valori. Riprova fra un momento.")))
     }
 
     /// The values of now, for the panel and for the page of the settings.
@@ -130,7 +130,7 @@ extension CameraHost {
                 case .focus: CameraSettings.text(focus: chosen.focus)
                 case .whiteBalance: CameraSettings.text(white: chosen.whiteBalance)
                 }
-            return ("Hai scelto \(wanted), qui si usa \(controller.text(control)): di più non si può con questo formato.", true)
+            return (String(localized: "Hai scelto \(wanted), qui si usa \(controller.text(control)): di più non si può con questo formato."), true)
         }
         if let state = limits?.antiflicker, let text = state.text {
             switch (control, state) {
@@ -140,18 +140,19 @@ extension CameraHost {
             }
         }
         switch control {
-        case .iso: return ("Più alto = più luce ma più grana.", false)
-        case .shutter: return ("Più breve = movimento più nitido ma meno luce.", false)
-        case .focus: return ("0 % vicino, 100 % lontano.", false)
-        case .whiteBalance: return ("Fisso non cambia durante la ripresa.", false)
+        case .iso: return (String(localized: "Più alto = più luce ma più grana."), false)
+        case .shutter: return (String(localized: "Più breve = movimento più nitido ma meno luce."), false)
+        case .focus:
+            return (String(localized: "\(ScreenFormat.percent(whole: 0)) vicino, \(ScreenFormat.percent(whole: 100)) lontano."), false)
+        case .whiteBalance: return (String(localized: "Fisso non cambia durante la ripresa."), false)
         }
     }
 
     static func name(_ control: ManualControl) -> String {
         switch control {
         case .iso: "ISO"
-        case .shutter: "Tempo"
-        case .focus: "Fuoco"
+        case .shutter: String(localized: "Tempo")
+        case .focus: String(localized: "Fuoco")
         case .whiteBalance: "Kelvin"
         }
     }

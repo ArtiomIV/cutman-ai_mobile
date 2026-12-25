@@ -97,10 +97,11 @@ struct ManualSlider: View {
     private func one(
         _ value: Double, range: ClosedRange<Double> = 0...1, step: Double = 0.05, moved: @escaping (Double) -> Void
     ) -> some View {
-        let name = control == .whiteBalance && part == .tint ? "Tinta" : CameraHost.name(control)
+        let name = control == .whiteBalance && part == .tint ? String(localized: "Tinta") : CameraHost.name(control)
         return ValueSlider(
             name: name, value: value, range: range, step: step, track: control == .whiteBalance && part == .kelvin ? .light : .level,
-            text: controller.isFixed(control) ? text : "Automatico, adesso \(text)", touched: { host.touch(control) },
+            text: controller.isFixed(control)
+                ? text : String(localized: "Automatico, adesso \(text)"), touched: { host.touch(control) },
             moved: moved, left: { host.letGo() }
         )
         .accessibilityIdentifier("camera.slider.\(control.rawValue)")

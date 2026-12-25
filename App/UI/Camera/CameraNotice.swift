@@ -20,8 +20,8 @@ struct CameraNotice: Equatable, Sendable {
     }
 
     static let notStarted = CameraNotice(
-        tone: .bad, title: "La registrazione non è partita",
-        detail: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app.")
+        tone: .bad, title: String(localized: "La registrazione non è partita"),
+        detail: String(localized: "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app."))
 
     var spoken: String { [title, detail].compactMap { $0 }.joined(separator: ". ") }
 
@@ -71,34 +71,34 @@ struct CameraNotice: Equatable, Sendable {
         if let closing = s.closing { return closing }
         if s.isSessionInterrupted {
             return CameraNotice(
-                tone: .bad, title: "Fotocamera occupata",
-                detail: "La sta usando una chiamata o un'altra app. Torna da sola quando finisce.")
+                tone: .bad, title: String(localized: "Fotocamera occupata"),
+                detail: String(localized: "La sta usando una chiamata o un'altra app. Torna da sola quando finisce."))
         }
         if s.isTooHotForRate {
-            return CameraNotice(tone: .bad, title: "Telefono troppo caldo", detail: CameraWords.tooHot(fps: s.fps))
+            return CameraNotice(tone: .bad, title: String(localized: "Telefono troppo caldo"), detail: CameraWords.tooHot(fps: s.fps))
         }
         if s.space == .stop {
             return CameraNotice(
-                tone: .bad, title: "Spazio finito", detail: "Non si può registrare: libera spazio sul telefono.")
+                tone: .bad, title: String(localized: "Spazio finito"), detail: String(localized: "Non si può registrare: libera spazio sul telefono."))
         }
         if s.isPausedForHeat {
             return CameraNotice(
-                tone: .hot, title: "Telefono caldo: invio in pausa",
+                tone: .hot, title: String(localized: "Telefono caldo: invio in pausa"),
                 detail: s.isRecording
-                    ? "La registrazione continua. L'invio riprende quando si raffredda."
-                    : "Puoi registrare. L'invio riprende quando si raffredda.")
+                    ? String(localized: "La registrazione continua. L'invio riprende quando si raffredda.")
+                    : String(localized: "Puoi registrare. L'invio riprende quando si raffredda."))
         }
         if case .warning(let minutes) = s.space {
             return CameraNotice(
-                tone: .warning, title: minutes == 1 ? "Resta circa 1 minuto" : "Restano circa \(minutes) minuti",
-                detail: "Poi la registrazione si ferma da sola e il video è salvo.")
+                tone: .warning, title: String(localized: "Restano circa \(minutes) minuti"),
+                detail: String(localized: "Poi la registrazione si ferma da sola e il video è salvo."))
         }
         if let battery = s.battery { return battery }
         if let before = s.beforeTake { return before }
         if !s.hasAudio {
             return CameraNotice(
-                tone: .warning, title: "Video senza audio",
-                detail: "Manca il permesso Microfono: Impostazioni › CutManAI.")
+                tone: .warning, title: String(localized: "Video senza audio"),
+                detail: String(localized: "Manca il permesso Microfono: Impostazioni › CutManAI."))
         }
         return nil
     }
@@ -106,47 +106,48 @@ struct CameraNotice: Equatable, Sendable {
 
 /// The camera's sentences that depend on what happened.
 enum CameraWords {
-    static let photosMissing = "Manca il permesso Foto. I video partono lo stesso per la regia."
+    static let photosMissing = String(localized: "Manca il permesso Foto. I video partono lo stesso per la regia.")
 
-    static let photosNeeded = "Manca il permesso Foto: dallo in Impostazioni › CutManAI › Foto."
+    static let photosNeeded = String(localized: "Manca il permesso Foto: dallo in Impostazioni › CutManAI › Foto.")
+
+    static let photosNeededThenCopied =
+        String(localized: "Manca il permesso Foto: dallo in Impostazioni › CutManAI › Foto. Poi lo copio da solo.")
 
     /// Before recording, without the Photos permission.
     static func noPhotos(isSent: Bool) -> CameraNotice {
         isSent
-            ? CameraNotice(tone: .warning, title: "Senza copia in galleria", detail: photosMissing)
-            : CameraNotice(tone: .bad, title: "I video restano solo nell'app", detail: photosNeeded)
+            ? CameraNotice(tone: .warning, title: String(localized: "Senza copia in galleria"), detail: photosMissing)
+            : CameraNotice(tone: .bad, title: String(localized: "I video restano solo nell'app"), detail: photosNeeded)
     }
 
     /// The gallery copy of a recording failed: the video is still in the app.
     static func copyFailed(isSent: Bool, hasPhotos: Bool) -> CameraNotice {
         if isSent {
             return CameraNotice(
-                tone: .warning, title: "Video salvato, ma non in galleria",
+                tone: .warning, title: String(localized: "Video salvato, ma non in galleria"),
                 detail: hasPhotos
-                    ? "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app." : photosMissing)
+                    ? String(localized: "Parte lo stesso per la regia. Riprovo la copia alla prossima apertura dell'app.")
+                    : photosMissing)
         }
         return CameraNotice(
-            tone: .bad, title: "Video salvato solo nell'app",
+            tone: .bad, title: String(localized: "Video salvato solo nell'app"),
             detail: hasPhotos
-                ? "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app."
-                : photosNeeded + " Poi lo copio da solo.")
+                ? String(localized: "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app.")
+                : photosNeededThenCopied)
     }
 
     static func onlyInApp(_ count: Int) -> String {
-        count == 1 ? "1 video è solo nell'app, non in galleria." : "\(count) video sono solo nell'app, non in galleria."
+        String(localized: "\(count) video sono solo nell'app, non in galleria.")
     }
 
     static func tooHot(fps: Int) -> String {
         fps > 60
-            ? "A \(fps) fps scalda troppo: passa a 60 fps, o aspetta che si raffreddi."
-            : "Aspetta che si raffreddi per registrare."
+            ? String(localized: "A \(String(fps)) fps scalda troppo: passa a 60 fps, o aspetta che si raffreddi.")
+            : String(localized: "Aspetta che si raffreddi per registrare.")
     }
 
     /// `0,5x`, `1x`, `1,4x`.
-    static func lens(_ zoom: Double) -> String {
-        let tenths = Int((zoom * 10).rounded())
-        return tenths % 10 == 0 ? "\(tenths / 10)x" : "\(tenths / 10),\(tenths % 10)x"
-    }
+    static func lens(_ zoom: Double) -> String { ScreenFormat.decimal(tenths: Int((zoom * 10).rounded())) + "x" }
 
     /// «5600K»: over the picture there is little room.
     static func tight(_ text: String) -> String { text.replacingOccurrences(of: " K", with: "K") }
@@ -157,19 +158,19 @@ enum CameraWords {
 
     static func stabilization(_ mode: StabilizationMode) -> String {
         switch mode {
-        case .off: "Spenta"
+        case .off: String(localized: "Spenta")
         case .standard: "Standard"
-        case .cinematic: "Cinematica"
-        case .cinematicExtended: "Cinematica estesa"
+        case .cinematic: String(localized: "Cinematica")
+        case .cinematicExtended: String(localized: "Cinematica estesa")
         }
     }
 
     static func stabilizationHelp(_ mode: StabilizationMode) -> String {
         switch mode {
-        case .off: "Per il telefono sul treppiede."
-        case .standard: "Toglie il tremolio della mano. Va bene quasi sempre."
-        case .cinematic: "Più morbida quando ti muovi. Stringe un po'."
-        case .cinematicExtended: "La più morbida. Stringe di più."
+        case .off: String(localized: "Per il telefono sul treppiede.")
+        case .standard: String(localized: "Toglie il tremolio della mano. Va bene quasi sempre.")
+        case .cinematic: String(localized: "Più morbida quando ti muovi. Stringe un po'.")
+        case .cinematicExtended: String(localized: "La più morbida. Stringe di più.")
         }
     }
 
@@ -189,13 +190,15 @@ enum CameraWords {
 
     /// «42 min», «3 h 20»: how long it can still record.
     static func minutes(_ left: Int) -> String {
-        if left > day { return "oltre 24 h" }
+        if left > day { return String(localized: "oltre 24 h") }
         return left < 100 ? "\(left) min" : String(format: "%d h %02d", left / 60, left % 60)
     }
 
     static func minutesSpoken(_ left: Int) -> String {
-        if left > day { return "Restano oltre 24 ore di registrazione" }
-        return left == 1 ? "Resta 1 minuto di registrazione" : "Restano \(left) minuti di registrazione"
+        if left > day { return String(localized: "Restano oltre 24 ore di registrazione") }
+        return left == 1
+            ? String(localized: "Resta 1 minuto di registrazione")
+            : String(localized: "Restano \(String(left)) minuti di registrazione")
     }
 
     // MARK: - After a recording
@@ -203,9 +206,11 @@ enum CameraWords {
     /// Where the video goes from here.
     private static func destination(_ connection: ConnectionStatus, isHot: Bool) -> String {
         if case .connected = connection {
-            return isHot ? "in coda: parte quando il telefono si raffredda" : "in invio alla regia"
+            return isHot
+                ? String(localized: "in coda: parte quando il telefono si raffredda")
+                : String(localized: "in invio alla regia")
         }
-        return "in coda: parte quando la regia è collegata"
+        return String(localized: "in coda: parte quando la regia è collegata")
     }
 
     /// The operator pressed stop.
@@ -214,43 +219,44 @@ enum CameraWords {
     ) -> CameraNotice {
         guard closed.files > 0 else {
             return CameraNotice(
-                tone: .bad, title: "Nessun video salvato",
+                tone: .bad, title: String(localized: "Nessun video salvato"),
                 detail: closed.problem == .damaged
-                    ? connection == .off ? "Il file non si può leggere." : "Il file non si può leggere: non è stato inviato."
-                    : "La registrazione è durata troppo poco.")
+                    ? connection == .off ? String(localized: "Il file non si può leggere.") : String(localized: "Il file non si può leggere: non è stato inviato.")
+                    : String(localized: "La registrazione è durata troppo poco."))
         }
         if connection == .off {
-            let place = copy ? "va in galleria" : "resta nell'app"
+            let place = copy ? String(localized: "va in galleria") : String(localized: "resta nell'app")
             return closed.problem == nil
-                ? CameraNotice(tone: .good, title: "Video salvato", detail: "\(length(closed.seconds)) · \(place)")
+                ? CameraNotice(tone: .good, title: String(localized: "Video salvato"), detail: "\(length(closed.seconds)) · \(place)")
                 : CameraNotice(
-                    tone: .warning, title: "Video salvato solo in parte",
-                    detail: "\(length(closed.seconds)): \(place). Il resto non si può leggere.")
+                    tone: .warning, title: String(localized: "Video salvato solo in parte"),
+                    detail: String(localized: "\(length(closed.seconds)): \(place). Il resto non si può leggere."))
         }
         let connected = if case .connected = connection { true } else { false }
         if closed.problem != nil {
             return CameraNotice(
-                tone: .warning, title: "Video salvato solo in parte",
-                detail: "\(length(closed.seconds)) \(destination(connection, isHot: isHot)). Il resto non si può leggere.")
+                tone: .warning, title: String(localized: "Video salvato solo in parte"),
+                detail: String(localized: "\(length(closed.seconds)) \(destination(connection, isHot: isHot)). Il resto non si può leggere."))
         }
         return CameraNotice(
-            tone: .good, title: connected && !isHot ? "Video salvato, in invio" : "Video salvato, in coda",
+            tone: .good, title: connected && !isHot
+                ? String(localized: "Video salvato, in invio") : String(localized: "Video salvato, in coda"),
             detail: [
                 !connected
-                    ? "Parte quando la regia è collegata"
-                    : isHot ? "Parte quando il telefono si raffredda" : length(closed.seconds),
-                copy ? "copia in galleria" : nil,
+                    ? String(localized: "Parte quando la regia è collegata")
+                    : isHot ? String(localized: "Parte quando il telefono si raffredda") : length(closed.seconds),
+                copy ? String(localized: "copia in galleria") : nil,
             ].compactMap { $0 }.joined(separator: " · "))
     }
 
     static func cutTitle(_ cause: InterruptionCause?) -> String {
         switch cause {
-        case .phoneCall: "Registrazione interrotta da una chiamata"
-        case .otherApp: "Registrazione interrotta da un'altra app"
-        case .background: "Registrazione interrotta: hai lasciato la camera"
-        case .heat: "Registrazione fermata: telefono troppo caldo"
-        case .noSpace: "Registrazione fermata: spazio finito"
-        case .failure, nil: "Registrazione interrotta da un errore"
+        case .phoneCall: String(localized: "Registrazione interrotta da una chiamata")
+        case .otherApp: String(localized: "Registrazione interrotta da un'altra app")
+        case .background: String(localized: "Registrazione interrotta: hai lasciato la camera")
+        case .heat: String(localized: "Registrazione fermata: telefono troppo caldo")
+        case .noSpace: String(localized: "Registrazione fermata: spazio finito")
+        case .failure, nil: String(localized: "Registrazione interrotta da un errore")
         }
     }
 
@@ -261,36 +267,38 @@ enum CameraWords {
     ) -> String {
         guard closed.files > 0 else {
             return closed.problem == .damaged
-                ? connection == .off ? "Il video non si può leggere." : "Il video non si può leggere: non è stato inviato."
-                : "Non c'è nessun video: si è fermata prima della prima immagine."
+                ? connection == .off ? String(localized: "Il video non si può leggere.") : String(localized: "Il video non si può leggere: non è stato inviato.")
+                : String(localized: "Non c'è nessun video: si è fermata prima della prima immagine.")
         }
         if connection == .off {
             let one = closed.files == 1
-            let place = copy ? (one ? "va in galleria" : "vanno in galleria") : (one ? "resta nell'app" : "restano nell'app")
+            let place = copy ? (one ? String(localized: "va in galleria") : String(localized: "vanno in galleria")) : (one ? String(localized: "resta nell'app") : String(localized: "restano nell'app"))
             let safe =
                 one
-                ? "Il video di \(length(closed.seconds)) è salvo e \(place)."
-                : "I \(closed.files) video, \(length(closed.seconds)) in tutto, sono salvi e \(place)."
-            return closed.problem == nil ? safe : safe + " Un pezzo non si può leggere."
+                ? String(localized: "Il video di \(length(closed.seconds)) è salvo e \(place).")
+                : String(localized: "I \(String(closed.files)) video, \(length(closed.seconds)) in tutto, sono salvi e \(place).")
+            return closed.problem == nil ? safe : String(localized: "\(safe) Un pezzo non si può leggere.")
         }
         let going = destination(connection, isHot: isHot)
         let safe =
             closed.files == 1
-            ? "Il video di \(length(closed.seconds)) è salvo ed è \(going)."
-            : "I \(closed.files) video, \(length(closed.seconds)) in tutto, sono salvi e sono \(going)."
-        return closed.problem == nil ? safe : safe + " Un pezzo non si può leggere e non parte."
+            ? String(localized: "Il video di \(length(closed.seconds)) è salvo ed è \(going).")
+            : String(localized: "I \(String(closed.files)) video, \(length(closed.seconds)) in tutto, sono salvi e sono \(going).")
+        return closed.problem == nil ? safe : String(localized: "\(safe) Un pezzo non si può leggere e non parte.")
     }
 
     // MARK: - Movies waiting for a copy
 
-    static func freeButton(_ count: Int) -> String { "Libera spazio: \(count) video già in regia" }
+    static func freeButton(_ count: Int) -> String { String(localized: "Libera spazio: \(count) video già in regia") }
 
-    static func freeTitle(_ count: Int) -> String { "Cancellare \(count) video dal telefono?" }
+    static func freeTitle(_ count: Int) -> String { String(localized: "Cancellare \(count) video dal telefono?") }
+
+    static func freed(_ count: Int) -> String { String(localized: "\(count) video cancellati dal telefono.") }
 
     static func freeText(_ count: Int) -> String {
         count == 1
-            ? "La regia l'ha già ricevuto, ma in galleria non c'è: resta solo in regia."
-            : "La regia li ha già ricevuti, ma in galleria non ci sono: restano solo in regia."
+            ? String(localized: "La regia l'ha già ricevuto, ma in galleria non c'è: resta solo in regia.")
+            : String(localized: "La regia li ha già ricevuti, ma in galleria non ci sono: restano solo in regia.")
     }
 
     /// «4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K»: what a preset
@@ -298,11 +306,12 @@ enum CameraWords {
     static func values(_ settings: CameraSettings, lutName: (String?) -> String) -> String {
         var parts = [
             "\(resolution(settings.resolution)) \(settings.wantedFPS)",
-            settings.lutID == nil ? "Nessun LUT" : lutName(settings.lutID), stabilization(settings.stabilization),
-            settings.iso.value == nil ? "ISO auto" : "ISO \(CameraSettings.text(iso: settings.iso))",
+            settings.lutID == nil
+                ? String(localized: "Nessun LUT") : lutName(settings.lutID), stabilization(settings.stabilization),
+            settings.iso.value == nil ? String(localized: "ISO auto") : "ISO \(CameraSettings.text(iso: settings.iso))",
         ]
         if settings.shutter.value != nil { parts.append(CameraSettings.text(shutter: settings.shutter)) }
-        if settings.focus.value != nil { parts.append("Fuoco \(CameraSettings.text(focus: settings.focus))") }
+        if settings.focus.value != nil { parts.append(String(localized: "Fuoco \(CameraSettings.text(focus: settings.focus))")) }
         if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
         if settings.saveFormat.isLog { parts.append(settings.saveFormat.name) }
         return parts.joined(separator: " · ")
@@ -320,8 +329,10 @@ enum CameraWords {
         }
         guard let last = missing.last, let lens = controller.capabilities.lens(controller.lensID) else { return nil }
         let first = missing.dropLast().map(String.init).joined(separator: ", ")
-        let which = first.isEmpty ? "non c'è \(last)" : "non ci sono \(first) e \(last)"
-        return "Con \(self.lens(lens.zoom)) in \(self.resolution(resolution)) \(which)."
+        let (zoom, size) = (self.lens(lens.zoom), self.resolution(resolution))
+        return first.isEmpty
+            ? String(localized: "Con \(zoom) in \(size) non c'è \(String(last)).")
+            : String(localized: "Con \(zoom) in \(size) non ci sono \(first) e \(String(last)).")
     }
 
     /// «Il 5x arriva a 60 fps. Con 1x torna 120.»
@@ -332,10 +343,10 @@ enum CameraWords {
         else { return nil }
         let settings = controller.book.current
         let wanted = settings.wantedFPS
-        let reach = "Il \(self.lens(lens.zoom)) arriva a \(active.fps) fps."
+        let reach = String(localized: "Il \(self.lens(lens.zoom)) arriva a \(String(active.fps)) fps.")
         let back = controller.capabilities.lenses
             .filter { $0.supports(fps: wanted, at: settings.resolution) }
             .min { abs($0.zoom - 1) < abs($1.zoom - 1) }
-        return back.map { "\(reach) Con \(self.lens($0.zoom)) torna \(wanted)." } ?? reach
+        return back.map { String(localized: "\(reach) Con \(self.lens($0.zoom)) torna \(String(wanted)).") } ?? reach
     }
 }

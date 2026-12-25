@@ -12,13 +12,13 @@ struct AidsPanel: View {
             // Above 60 fps the choice is kept for later.
             if off, let text = controller.aidsOffText { PanelWarning(text: text, identifier: "camera.aids.line") }
             HStack(spacing: 8) {
-                aid("Fuoco", \.peaking, isOff: off, help: "Un contorno verde su quello che è nitido", id: "camera.aids.focus") {
+                aid(String(localized: "Fuoco"), \.peaking, isOff: off, help: String(localized: "Un contorno verde su quello che è nitido"), id: "camera.aids.focus") {
                     FocusIcon(isInFocus: $0)
                 }
-                aid("Zebra", \.zebra, isOff: off, help: "Righe sulle zone troppo chiare", id: "camera.aids.zebra") { _ in
+                aid("Zebra", \.zebra, isOff: off, help: String(localized: "Righe sulle zone troppo chiare"), id: "camera.aids.zebra") { _ in
                     PlainIcon(.zebra)
                 }
-                aid("Audio", \.audio, isOff: false, help: "I livelli del microfono", id: "camera.aids.audio") { _ in
+                aid(String(localized: "Audio"), \.audio, isOff: false, help: String(localized: "I livelli del microfono"), id: "camera.aids.audio") { _ in
                     PlainIcon(.audio)
                 }
             }
@@ -46,7 +46,7 @@ struct AidsPanel: View {
         .buttonStyle(.plain)
         .opacity(isOff ? 0.45 : 1)
         .accessibilityLabel(title)
-        .accessibilityValue(isOn ? "Acceso" : "Spento")
+        .accessibilityValue(isOn ? String(localized: "Acceso") : String(localized: "Spento"))
         .accessibilityHint(isOff ? controller.aidsOffText ?? help : help)
         .accessibilityIdentifier(id)
     }

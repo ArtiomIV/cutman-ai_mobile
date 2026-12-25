@@ -26,7 +26,8 @@ struct LensRow: View {
                 }
                 .opacity(isAllowed ? 1 : 0.35)
                 .accessibilityLabel("Obiettivo \(CameraWords.lens(lens.zoom))")
-                .accessibilityHint(isAllowed ? "" : "Non arriva ai fotogrammi al secondo di questa registrazione")
+                .accessibilityHint(isAllowed
+                        ? "" : String(localized: "Non arriva ai fotogrammi al secondo di questa registrazione"))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -53,8 +54,9 @@ struct FocusLock: View {
         }
         .buttonStyle(.plain)
         .disabled(controller.state == .off)
-        .accessibilityLabel(controller.isFixed(.focus) ? "Blocca l'esposizione" : "Blocca fuoco ed esposizione")
-        .accessibilityValue(controller.isFocusLocked ? "Bloccati" : "Automatici")
+        .accessibilityLabel(controller.isFixed(.focus)
+                ? String(localized: "Blocca l'esposizione") : String(localized: "Blocca fuoco ed esposizione"))
+        .accessibilityValue(controller.isFocusLocked ? String(localized: "Bloccati") : String(localized: "Automatici"))
         .accessibilityIdentifier("camera.lock")
     }
 }

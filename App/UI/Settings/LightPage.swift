@@ -21,7 +21,7 @@ struct LightPage: View {
             Text("È lo stesso ISO del pannello PRO.").font(.footnote).foregroundStyle(Palette.muted)
         }
         SwitchCard(
-            title: "Antisfarfallio 50 Hz", detail: "Per le luci del palazzetto: solo 1/50 e 1/100",
+            title: String(localized: "Antisfarfallio 50 Hz"), detail: String(localized: "Per le luci del palazzetto: solo 1/50 e 1/100"),
             isOn: Binding(
                 get: { controller.book.current.antiflicker },
                 set: { on in Task { await host.change { $0.antiflicker = on } } })

@@ -48,7 +48,10 @@ struct ShellControls: View {
         }
         // Before the badge: after it they would tell it to VoiceOver.
         .accessibilityValue(
-            (count == 0 ? "nessun video in coda" : "\(count) video in coda") + (model.sendsByHand ? ", invio a mano" : ""))
+            [
+                count == 0 ? String(localized: "nessun video in coda") : String(localized: "\(count) video in coda"),
+                model.sendsByHand ? String(localized: "invio a mano") : nil,
+            ].compactMap(\.self).joined(separator: ", "))
         .accessibilityIdentifier("camera.transfers")
         .overlay(alignment: .topTrailing) {
             if count > 0 {
@@ -142,7 +145,7 @@ private struct RecordButton: View {
         .disabled(!isOn && !host.canRecord)
         .opacity(isOn || host.canRecord || isBusy ? 1 : 0.4)
         .animation(.easeOut(duration: 0.15), value: isOn)
-        .accessibilityLabel(host.isClosing ? "Salvo il video" : isOn ? "Ferma" : "Registra")
+        .accessibilityLabel(host.isClosing ? String(localized: "Salvo il video") : isOn ? String(localized: "Ferma") : String(localized: "Registra"))
         .accessibilityIdentifier("camera.record")
     }
 }

@@ -78,7 +78,9 @@ struct CameraPicture: View {
             .position(x: x, y: y)
             .accessibilityHidden(true)
             if controller.isFocusLocked {
-                Text(mark.isLightOnly ? "Esposizione bloccata" : "Fuoco ed esposizione bloccati")
+                Text(mark.isLightOnly
+                        ? String(localized: "Esposizione bloccata")
+                        : String(localized: "Fuoco ed esposizione bloccati"))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.yellow)
                     .padding(.horizontal, 14)

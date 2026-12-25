@@ -46,7 +46,9 @@ struct CleanScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Mostra i comandi")
             .accessibilityValue(
-                [isRecording ? "Sta registrando" : "Non registra", host.lastingNotice?.spoken].compactMap { $0 }.joined(separator: ". "))
+                [isRecording
+                        ? String(localized: "Sta registrando")
+                        : String(localized: "Non registra"), host.lastingNotice?.spoken].compactMap { $0 }.joined(separator: ". "))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { host.showControls() }
             .accessibilityIdentifier("camera.showControls")

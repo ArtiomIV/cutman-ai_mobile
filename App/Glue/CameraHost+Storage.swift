@@ -25,8 +25,8 @@ extension CameraHost {
         }
         tellNext(
             CameraNotice(
-                tone: .good, title: "Video recuperato sull'SSD",
-                detail: "Si era interrotto: \(last.fileName), su \(last.driveName)."))
+                tone: .good, title: String(localized: "Video recuperato sull'SSD"),
+                detail: String(localized: "Si era interrotto: \(last.fileName), su \(last.driveName).")))
     }
 
     // MARK: - Lasting notices
@@ -44,7 +44,7 @@ extension CameraHost {
         let isFree = word == .savedAndFree || word == .free
         guard isDrive || isFree else { return nil }
         var notice = isDrive ? CameraWords.storage(.driveDidNotOpen) : .notStarted
-        if isFree { notice.detail? += " L'SSD lo puoi staccare." }
+        if isFree { notice.detail? += " " + String(localized: "L'SSD lo puoi staccare.") }
         return notice
     }
 
@@ -119,7 +119,7 @@ extension CameraHost {
             closed, connection: connectionForLastTake, isHot: isTooHotToSend, copy: isLastTakeCopied)
         if closed.files > 0, isLastTakeOnlyOnDrive {
             notice = CameraNotice(
-                tone: .good, title: "Video salvato", detail: "\(CameraWords.length(closed.seconds)) · sull'SSD")
+                tone: .good, title: String(localized: "Video salvato"), detail: String(localized: "\(CameraWords.length(closed.seconds)) · sull'SSD"))
         }
         return notice
     }
@@ -139,7 +139,7 @@ extension CameraHost {
             return closingNotice == nil ? text : text + " " + CameraWords.doNotUnplug
         }
         if let closing = storage.closingNotice { return CameraWords.storage(closing).spoken }
-        return "Il video di \(CameraWords.length(closed.seconds)) è salvo sull'SSD."
+        return String(localized: "Il video di \(CameraWords.length(closed.seconds)) è salvo sull'SSD.")
     }
 
     /// The copies of a recording were tried.
@@ -182,20 +182,20 @@ extension CameraWords {
     static func drive(_ word: DriveWord) -> CameraNotice {
         switch word {
         case .doNotUnplug: storage(.stillWriting)
-        case .savedAndFree: CameraNotice(tone: .good, title: "File sull'SSD salvato", detail: "Ora lo puoi staccare.")
-        case .free: CameraNotice(tone: .good, title: "Ora puoi staccare l'SSD")
+        case .savedAndFree: CameraNotice(tone: .good, title: String(localized: "File sull'SSD salvato"), detail: String(localized: "Ora lo puoi staccare."))
+        case .free: CameraNotice(tone: .good, title: String(localized: "Ora puoi staccare l'SSD"))
         }
     }
 
     /// Added to what takes the place of `drive(.doNotUnplug)`.
-    static let doNotUnplug = "Non staccare l'SSD: sta ancora scrivendo."
+    static let doNotUnplug = String(localized: "Non staccare l'SSD: sta ancora scrivendo.")
 
     static func logNotCopied(hasPhotos: Bool) -> CameraNotice {
         CameraNotice(
-            tone: .warning, title: "Il Log è solo nell'app",
+            tone: .warning, title: String(localized: "Il Log è solo nell'app"),
             detail: hasPhotos
-                ? "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app."
-                : photosNeeded + " Poi lo copio da solo.")
+                ? String(localized: "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app.")
+                : photosNeededThenCopied)
     }
 
     /// At launch, after the app was closed while it recorded; `nil` = nothing
@@ -210,7 +210,7 @@ extension CameraWords {
             parts.append(self.recovered(last.originalName, isLeftOut: isLeftOut, usesRegia: model.usesRegia))
         }
         if let lost = lostOnDrive.compactMap(\.kind.drive).last {
-            parts.append("Interrotto sull'SSD \(lost.driveName): \(lost.fileName).")
+            parts.append(String(localized: "Interrotto sull'SSD \(lost.driveName): \(lost.fileName)."))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }

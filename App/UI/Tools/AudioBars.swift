@@ -61,9 +61,9 @@ struct AudioBars: View {
     @ViewBuilder
     private func words(_ isLoud: Bool) -> some View {
         if isLoud {
-            note("Troppo forte", Palette.red, icon: "exclamationmark.triangle.fill")
+            note(String(localized: "Troppo forte"), Palette.red, icon: "exclamationmark.triangle.fill")
         } else if !host.hasMicrophone {
-            note("Senza microfono", Palette.card, icon: nil)
+            note(String(localized: "Senza microfono"), Palette.card, icon: nil)
         }
     }
 
@@ -81,9 +81,9 @@ struct AudioBars: View {
     }
 
     private func value(_ levels: [AudioLevel], _ isLoud: Bool) -> String {
-        if !host.hasMicrophone { return "Senza microfono" }
-        if isLoud { return "Troppo forte" }
-        guard let loudest = levels.map(\.decibels).max() else { return "Nessun suono" }
-        return "\(Int(loudest.rounded())) decibel"
+        if !host.hasMicrophone { return String(localized: "Senza microfono") }
+        if isLoud { return String(localized: "Troppo forte") }
+        guard let loudest = levels.map(\.decibels).max() else { return String(localized: "Nessun suono") }
+        return String(localized: "\(String(Int(loudest.rounded()))) decibel")
     }
 }

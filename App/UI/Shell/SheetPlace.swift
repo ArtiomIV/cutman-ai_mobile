@@ -100,7 +100,7 @@ struct SheetHeader: View {
     var body: some View {
         HStack(spacing: 10) {
             if let back {
-                RoundButton(name: "Indietro", side: 44, action: back) { PlainIcon(.back).frame(width: 20, height: 20) }
+                RoundButton(name: String(localized: "Indietro"), side: 44, action: back) { PlainIcon(.back).frame(width: 20, height: 20) }
                     .accessibilityIdentifier("sheet.back")
             }
             Text(title)
@@ -112,7 +112,7 @@ struct SheetHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(page)
             Spacer(minLength: 0)
-            RoundButton(name: "Chiudi", side: 44, action: close) { PlainIcon(.close).frame(width: 20, height: 20) }
+            RoundButton(name: String(localized: "Chiudi"), side: 44, action: close) { PlainIcon(.close).frame(width: 20, height: 20) }
                 .accessibilityIdentifier("sheet.close")
         }
         .frame(minHeight: 44)

@@ -28,8 +28,9 @@ struct FilePage: View {
     private var explained: String? {
         switch controller.conditions.regia {
         case .byItself: nil
-        case .byHand: "L'invio automatico è spento."
-        case .notInUse: host.model.usesRegia ? "La regia non è collegata." : "La regia non è in uso."
+        case .byHand: String(localized: "L'invio automatico è spento.")
+        case .notInUse: host.model.usesRegia
+            ? String(localized: "La regia non è collegata.") : String(localized: "La regia non è in uso.")
         }
     }
 
@@ -56,8 +57,8 @@ struct FilePage: View {
             if controller.copiesToGallery, isBlocked {
                 SettingsNote(
                     text: !host.model.sendsCameraVideos
-                        ? "Senza il permesso Foto i video restano solo nell'app. Quando lo dai, li copio in galleria."
-                        : "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio.")
+                        ? String(localized: "Senza il permesso Foto i video restano solo nell'app. Quando lo dai, li copio in galleria.")
+                        : String(localized: "Senza il permesso Foto le copie non si fanno e i video restano sul telefono, anche dopo l'invio."))
                 IOSSettingsButton(isRecording: host.isRecording)
             }
             if !host.waitingForCopy.isEmpty, isBlocked || !controller.copiesToGallery {
