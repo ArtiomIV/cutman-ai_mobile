@@ -16,7 +16,7 @@
         var intensity: Float = 1
         var light = Light()
         var setup = PreviewSetup()
-        /// The left half of a frozen comparison.
+        /// The left half of a PRO comparison.
         var before = Light()
     }
 

@@ -11124,6 +11124,23 @@
         }
       }
     },
+    "Simulazione" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulazione"
+          }
+        }
+      }
+    },
     "Solo Wi-Fi" : {
       "extractionState" : "manual",
       "localizations" : {

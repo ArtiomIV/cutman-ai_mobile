@@ -9,13 +9,16 @@ public struct Comparison: Sendable, Equatable {
         case lut
         /// «Importa LUT», «Crea il tuo LUT».
         case candidate
-        /// The PRO panel: the left half is still.
+        /// The PRO panel: on the left the light of before the change.
         case adjusting(ManualControl)
     }
 
     public var kind: Kind
     public var left: String
     public var right: String
+    /// The left half is worked out from the picture of now; otherwise, for
+    /// `adjusting`, it is a still of before.
+    public var isSimulated = false
 }
 
 /// Only on the screen: none of this ever reaches the file.
@@ -28,7 +31,7 @@ extension CameraController {
             let now = name + text(adjusting.control)
             return Comparison(
                 kind: .adjusting(adjusting.control), left: String(localized: "Prima · \(name + adjusting.before)"),
-                right: String(localized: "Adesso · \(now)"))
+                right: String(localized: "Adesso · \(now)"), isSimulated: isBeforeSimulated)
         }
         if candidate != nil { return Comparison(kind: .candidate, left: String(localized: "Prima"), right: String(localized: "Dopo")) }
         if isComparingLUT { return Comparison(kind: .lut, left: String(localized: "Senza LUT"), right: String(localized: "Con il LUT")) }
@@ -74,10 +77,11 @@ extension CameraController {
         showPreview()
     }
 
-    /// The finger touched ISO, shutter or white: the picture of now stays on
+    /// The finger touched ISO, shutter or white: the light of now stays on
     /// the left. Before the first change; more calls do nothing.
     /// - Returns: false for the focus and while recording: the picture stays
-    ///   whole, the control works the same.
+    ///   whole, the control works the same. No sum gives back what is out of
+    ///   focus, and to focus the whole picture is needed.
     @discardableResult
     public func beginAdjusting(_ control: ManualControl) async -> Bool {
         guard control != .focus, state == .ready else { return false }

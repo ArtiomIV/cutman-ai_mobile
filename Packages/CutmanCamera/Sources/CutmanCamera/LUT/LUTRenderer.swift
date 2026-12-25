@@ -18,7 +18,7 @@ public final class LUTRenderer: @unchecked Sendable {
     // only inside `render`, on the frames' queue.
 
     /// How to read the codes and the colours. Same layout as in the shader.
-    private struct Reading {
+    struct Reading {
         /// Codes from 0...1; zero and range of the light; range of the colour.
         var codes: SIMD4<Float>
         /// R from Cr, G from Cb and from Cr, B from Cb.
@@ -63,7 +63,9 @@ public final class LUTRenderer: @unchecked Sendable {
         pipeline = try device.makeComputePipelineState(function: function)
     }
 
-    var hasLUT: Bool { lock.withLock { lut != nil } }
+    var hasLUT: Bool { current != nil }
+    /// The one in use, for the preview.
+    var current: LoadedLUT? { lock.withLock { lut } }
 
     /// `nil` = «Nessuno»: the frames pass through untouched, or are only
     /// converted from the Log.

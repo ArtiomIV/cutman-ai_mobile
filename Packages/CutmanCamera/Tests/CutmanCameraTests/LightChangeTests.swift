@@ -1,0 +1,58 @@
+import Testing
+
+@testable import CutmanCamera
+
+/// How much light there was before, over how much there is now.
+struct LightChangeTests {
+    private func light(_ iso: Double, _ shutter: Double, _ white: SIMD3<Double> = [2, 1, 1.5]) -> SensorLight {
+        SensorLight(exposure: iso * shutter, white: white)
+    }
+
+    @Test func theRatios() throws {
+        let start = light(400, 1 / 50)
+        // One stop more of ISO, one stop less of shutter, both together.
+        #expect(LightChange(start: start, now: light(800, 1 / 50)).gain(isLog: false) == [0.5, 0.5, 0.5])
+        #expect(LightChange(start: start, now: light(400, 1 / 100)).gain(isLog: false) == [2, 2, 2])
+        #expect(LightChange(start: start, now: light(800, 1 / 100)).gain(isLog: false) == .one)
+        // The white, channel by channel, and with an ISO that moves as well.
+        let warm = LightChange(start: start, now: light(400, 1 / 50, [1, 1, 3]))
+        #expect(warm.gain(isLog: false) == [2, 1, 0.5])
+        let both = LightChange(start: start, now: light(800, 1 / 50, [1, 1, 3]))
+        #expect(both.gain(isLog: false) == [1, 0.5, 0.25])
+    }
+
+    /// The sensor never gives twice the same number: that is no change.
+    @Test func nothingChanged() {
+        let start = light(400, 1 / 50)
+        #expect(LightChange(start: start, now: start).gain(isLog: false) == .one)
+        #expect(LightChange(start: start, now: light(402, 1 / 50)).gain(isLog: true) == .one)
+        #expect(LightChange(start: start, now: light(410, 1 / 50)).gain(isLog: true) != .one)
+    }
+
+    @Test func tooFarIsNoPicture() {
+        let start = light(400, 1 / 50)
+        let limits: [(iso: Double, standard: Bool, log: Bool)] = [
+            (1599, true, true), (1700, false, true), (3300, false, false),
+            (101, true, true), (90, false, true), (45, false, false),
+        ]
+        for (iso, standard, log) in limits {
+            let change = LightChange(start: start, now: light(iso, 1 / 50))
+            #expect((change.gain(isLog: false) != nil) == standard, "ISO \(iso)")
+            #expect((change.gain(isLog: true) != nil) == log, "ISO \(iso), Log")
+        }
+        // One channel is enough.
+        #expect(LightChange(start: start, now: light(400, 1 / 50, [2, 1, 0.3])).gain(isLog: false) == nil)
+    }
+
+    @Test func whatIsNotKnownIsNoPicture() {
+        let start = light(400, 1 / 50)
+        let unknown = [
+            light(0, 1 / 50), light(400, .nan), light(400, .infinity), light(400, 1 / 50, [0, 1, 1]),
+            light(400, 1 / 50, [1, .nan, 1]),
+        ]
+        for bad in unknown {
+            #expect(LightChange(start: start, now: bad).gain(isLog: true) == nil)
+            #expect(LightChange(start: bad, now: start).gain(isLog: true) == nil)
+        }
+    }
+}

@@ -64,6 +64,9 @@ public enum CaptureEvent: Sendable, Equatable {
     /// The session died. `isMicrophone` only when iOS says that it was the
     /// device of the sound.
     case sessionFailed([ErrorCause], isMicrophone: Bool = false)
+    /// The left half of `.frozen` is live now, made from the frame of now; or
+    /// it is not any more.
+    case simulating(Bool)
 }
 
 public enum HeatLevel: String, Codable, Sendable {

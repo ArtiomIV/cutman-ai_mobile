@@ -15,6 +15,8 @@ final class FrameRouter: @unchecked Sendable {
         var renderSeconds: Double
         /// The LUT failed: the frame went on without it.
         var renderFailed: Bool
+        /// The left half is live: see `PreviewSetup.Split.frozen`.
+        var isSimulated = false
     }
 
     let lut: LUTRenderer
@@ -50,11 +52,12 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     /// - Parameters:
+    ///   - light: for the left half of `.frozen`; `nil` = not known yet.
     ///   - write: the Rec.709 frame for the file, at once; `nil` = a Log that
     ///     could not be converted.
     ///   - deliver: a picture for the screen, later and on another queue.
     func route(
-        _ original: CVPixelBuffer, isRecording: Bool, write: (CVPixelBuffer?) -> Void,
+        _ frame: CVPixelBuffer, isRecording: Bool, light: LightChange? = nil, write: (CVPixelBuffer?) -> Void,
         deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) -> Result {
         let started = DispatchTime.now().uptimeNanoseconds
@@ -64,7 +67,7 @@ final class FrameRouter: @unchecked Sendable {
         }
         // A second pass only for who needs the picture without the LUT.
         let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.isPlain == false)
-        guard let (original, shown, failed) = pictures(original, needsPlain: needsPlain) else {
+        guard let (original, shown, failed) = pictures(frame, needsPlain: needsPlain) else {
             write(nil)
             asked.forEach { $0.reply.send(nil) }
             return Result(screen: nil, renderSeconds: 0, renderFailed: true)
@@ -72,9 +75,16 @@ final class FrameRouter: @unchecked Sendable {
         let spent = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
         write(lutInVideo ? shown : original)
         for request in asked { request.reply.send(SmallFrame(original, rotation: request.rotation)) }
+        let before = light.map {
+            // Without the LUT on the right, neither on the left.
+            PreviewComposer.Before(change: $0, source: frame, lut: failed ? nil : lut.current)
+        }
         let outcome =
-            composer?.submit(original: original, shown: shown, isRecording: isRecording, deliver: deliver) ?? .plain
-        return Result(screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed)
+            composer?.submit(
+                original: original, shown: shown, isRecording: isRecording, before: before, deliver: deliver) ?? .plain
+        return Result(
+            screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed,
+            isSimulated: composer?.isSimulating ?? false)
     }
 
     /// The frame in Rec.709 without and with the LUT: the other one is better

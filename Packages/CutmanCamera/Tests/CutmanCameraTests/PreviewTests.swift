@@ -27,11 +27,12 @@ import Testing
 
     /// Routes one frame and waits for its picture.
     private func picture(
-        _ router: FrameRouter, _ source: CVPixelBuffer, recording: Bool = false
+        _ router: FrameRouter, _ source: CVPixelBuffer, recording: Bool = false, light: LightChange? = nil
     ) async throws -> CVPixelBuffer {
         let before = router.composer?.passes ?? 0
         let screen = screen
-        let result = router.route(source, isRecording: recording, write: { _ in }, deliver: { screen.show($0.value) })
+        let result = router.route(
+            source, isRecording: recording, light: light, write: { _ in }, deliver: { screen.show($0.value) })
         if let plain = result.screen { return plain }
         try await settle(router, passes: before + 1)
         return try #require(screen.last)
@@ -58,7 +59,8 @@ import Testing
                     let screen = screen
                     let before = try #require(router.composer).passes
                     _ = router.route(
-                        source, isRecording: isRecording, write: { if let frame = $0 { written.append(frame) } },
+                        source, isRecording: isRecording, light: Self.dimmer,
+                        write: { if let frame = $0 { written.append(frame) } },
                         deliver: { screen.show($0.value) })
                     // After the drawing is over: it could have come late.
                     for _ in 0..<2000 where router.composer?.passes == before { try await Task.sleep(for: .milliseconds(1)) }
@@ -184,6 +186,142 @@ import Testing
         }
     }
 
+    // MARK: - The light of before
+
+    /// Before there was half the light of now.
+    private static let dimmer = LightChange(times: [0.5, 0.5, 0.5])
+
+    /// ITU-R BT.709 there and back, with the light multiplied in between.
+    private func relit(_ rgb: SIMD3<Float>, _ gain: SIMD3<Float>) -> SIMD3<Float> {
+        func one(_ v: Float, _ gain: Float) -> Float {
+            let light = (v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1 / 0.45)) * gain
+            return min(1, light < 0.018 ? 4.5 * light : 1.099 * pow(light, 0.45) - 0.099)
+        }
+        return SIMD3(one(rgb.x, gain.x), one(rgb.y, gain.y), one(rgb.z, gain.z))
+    }
+
+    private func halves(_ picture: CVPixelBuffer) throws -> (left: SIMD3<Float>, right: SIMD3<Float>) {
+        (try color(of: picture, x: 10, y: 100), try color(of: picture, x: 600, y: 100))
+    }
+
+    /// The left moves with the frame, in the light of before; the right is
+    /// the frame itself.
+    @Test(arguments: [[0.5, 0.5, 0.5], [2, 2, 2], [0.7, 1, 1.4], [4, 4, 4], [0.25, 0.25, 0.25]] as [SIMD3<Double>])
+    func theLeftIsLiveInTheLightOfBefore(gain: SIMD3<Double>) async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .frozen })
+        for colour in [[0.2, 0.2, 0.2], [0.35, 0.3, 0.25], [0.05, 0.06, 0.07]] as [SIMD3<Float>] {
+            let source = try frame(colour)
+            let seen = try color(of: source, x: 10, y: 100)
+            let made = try halves(await picture(router, source, light: LightChange(times: gain)))
+            #expect(router.composer?.isSimulating == true)
+            let wanted = relit(seen, SIMD3<Float>(gain))
+            #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
+            #expect(made.right == seen)
+        }
+    }
+
+    /// The two halves are one picture, to the byte, LUT included.
+    @Test func nothingChangedNothingToSee() async throws {
+        let router = try FrameRouter()
+        try router.lut.setLUT(table)
+        router.setPreview(setup { $0.split = .frozen })
+        let source = try chart()
+        let made = try await picture(router, source, light: LightChange(times: .one))
+        #expect(try bytes(of: made) == bytes(of: router.lut.render(source)))
+        #expect(router.composer?.isSimulating == true)
+    }
+
+    /// First the light, then the LUT, as on the right: with a negative the two
+    /// orders are far apart.
+    @Test(arguments: [1, 0.6] as [Float]) func theLightComesBeforeTheLUT(intensity: Float) async throws {
+        let router = try FrameRouter()
+        let negative = CubeLUT { 1 - $0 }
+        try router.lut.setLUT(negative, intensity: intensity)
+        router.setPreview(setup { $0.split = .frozen })
+        let source = try frame([0.5, 0.45, 0.4])
+        let seen = try color(of: source, x: 10, y: 100)
+        func graded(_ rgb: SIMD3<Float>) -> SIMD3<Float> { rgb + (negative.color(for: rgb) - rgb) * intensity }
+        let made = try halves(await picture(router, source, light: LightChange(times: [2, 2, 2])))
+        #expect(abs(made.left - graded(relit(seen, [2, 2, 2]))).max() < 4.0 / 255, "\(made.left)")
+        #expect(abs(made.left - relit(graded(seen), [2, 2, 2])).max() > 20.0 / 255)
+        #expect(abs(made.right - graded(seen)).max() < 4.0 / 255)
+    }
+
+    /// From the frame of the sensor: the conversion bends what is over white.
+    @Test(arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange])
+    func theLightOfALog(format: OSType) async throws {
+        let gain = SIMD3<Double>(0.25, 0.3, 0.2)
+        for lut in [nil, CubeLUT { 1 - $0 }] {
+            let router = try FrameRouter()
+            try router.lut.setLUT(lut)
+            router.setPreview(setup { $0.split = .frozen })
+            // The last one is over white: only the Log still knows how much.
+            for log in [[0.488, 0.488, 0.488], [0.55, 0.5, 0.47], [0.8, 0.8, 0.8]] as [SIMD3<Float>] {
+                let source = try logFrame(log, format: format)
+                let codes = LogPathTests.inCodes(log)
+                func dimmed(_ value: Float, _ gain: Double) -> Float {
+                    Float(AppleLog.value(AppleLog.light(Double(value)) * gain))
+                }
+                let plain = AppleLog.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
+                let made = try halves(await picture(router, source, light: LightChange(times: gain)))
+                let wanted = lut.map { $0.color(for: plain) } ?? plain
+                #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(log): \(made.left), not \(wanted)")
+            }
+        }
+    }
+
+    /// How much light a burnt lamp had is not known: not grey, white.
+    @Test func whatIsBurntStaysWhite() async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .frozen })
+        let made = try halves(await picture(router, frame(.one), light: LightChange(times: [0.3, 0.3, 0.3])))
+        #expect(abs(made.left - .one).max() < 2.0 / 255)
+    }
+
+    /// Not known yet, or too far: the still. Once it is too far it stays so,
+    /// until another comparison.
+    @Test func theStillWhereItCannotBe() async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .frozen })
+        func left(_ grey: Float, _ light: LightChange?) async throws -> Float {
+            let made = try halves(await picture(router, frame(SIMD3(repeating: grey)), light: light))
+            #expect(abs(made.right.y - grey) < 0.01)
+            return (made.left.y * 10).rounded() / 10
+        }
+        #expect(try await left(0.2, nil) == 0.2)
+        #expect(try await left(0.6, nil) == 0.2)
+        #expect(router.composer?.isSimulating == false)
+        #expect(try await left(0.6, LightChange(times: .one)) == 0.6)
+        #expect(router.composer?.isSimulating == true)
+        let others: [LightChange?] = [LightChange(times: [0.1, 0.1, 0.1]), LightChange(times: .one), nil, Self.dimmer]
+        for light in others {
+            #expect(try await left(0.6, light) == 0.2)
+            #expect(router.composer?.isSimulating == false)
+        }
+        router.setPreview(setup { _ in })
+        router.setPreview(setup { $0.split = .frozen })
+        #expect(try await left(0.6, LightChange(times: .one)) == 0.6, "another finger")
+        #expect(router.composer?.isSimulating == true)
+        #expect(try await left(0.6, LightChange(times: [.nan, 1, 1])) == 0.6, "the new still")
+        #expect(router.composer?.isSimulating == false)
+        router.setPreview(setup { _ in })
+        #expect(router.composer?.isSimulating == false)
+    }
+
+    /// Only the PRO comparison knows of the light.
+    @Test func theOtherComparisonsDoNotChange() async throws {
+        let source = try chart()
+        for split in [PreviewSetup.Split.off, .lut, .candidate(BuiltInLUT.warm.table, intensity: 0.8)] {
+            let router = try FrameRouter()
+            try router.lut.setLUT(table)
+            router.setPreview(setup { ($0.split, $0.zebra) = (split, true) })
+            let without = try bytes(of: await picture(router, source))
+            #expect(try bytes(of: await picture(router, source, light: Self.dimmer)) == without)
+            #expect(router.composer?.isSimulating == false)
+        }
+    }
+
     // MARK: - The still half
 
     @Test func theLeftStaysAsItWas() async throws {
@@ -214,11 +352,11 @@ import Testing
     @Test func aRecordingNeverHasAStillHalf() async throws {
         let router = try FrameRouter()
         router.setPreview(setup { $0.split = .frozen })
-        _ = try await picture(router, frame(red))
-        #expect(router.composer?.isFrozen == true)
+        _ = try await picture(router, frame(red), light: Self.dimmer)
+        #expect(router.composer?.isFrozen == true && router.composer?.isSimulating == true)
         let source = try frame(SIMD3(repeating: 0.8))
-        #expect(try await picture(router, source, recording: true) === source)
-        #expect(router.composer?.isFrozen == false)
+        #expect(try await picture(router, source, recording: true, light: Self.dimmer) === source)
+        #expect(router.composer?.isFrozen == false && router.composer?.isSimulating == false)
         #expect(try await picture(router, source) === source, "nor after it")
     }
 
@@ -279,6 +417,13 @@ import Testing
     }
 }
 
+extension LightChange {
+    /// Before there was so many times the light of now.
+    init(times gain: SIMD3<Double>) {
+        self.init(start: SensorLight(exposure: 8, white: gain), now: SensorLight(exposure: 8, white: .one))
+    }
+}
+
 @MainActor
 struct ComparisonTests {
     private let outside = Outside()
@@ -299,6 +444,7 @@ struct ComparisonTests {
         await camera.record(rotation: 90)
         #expect(camera.compareLUT(true))
         #expect(driver.previews.last?.split == .lut)
+        await camera.handle(.simulating(true))
         #expect(camera.comparison == Comparison(kind: .lut, left: "Senza LUT", right: "Con il LUT"))
         camera.setPreviewRotation(180)
         #expect(driver.previews.last?.rotation == 180 && driver.previews.last?.split == .lut)
@@ -314,6 +460,10 @@ struct ComparisonTests {
         await camera.change { $0.iso = .fixed(1600) }
         #expect(
             camera.comparison == Comparison(kind: .adjusting(.iso), left: "Prima · ISO 640", right: "Adesso · ISO 1600"))
+        await camera.handle(.simulating(true))
+        #expect(camera.comparison?.isSimulated == true && camera.comparison?.left == "Prima · ISO 640")
+        await camera.handle(.simulating(false))
+        #expect(camera.comparison?.isSimulated == false, "the still: it does not say what it is not")
         let calls = driver.previews.count
         #expect(await camera.beginAdjusting(.iso))
         #expect(driver.previews.count == calls, "one picture of before, not one per step")
