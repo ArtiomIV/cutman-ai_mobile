@@ -94,8 +94,8 @@ struct CameraStartPanel: View {
                 title(String(localized: "La fotocamera non si è accesa"))
                 detail(
                     host.cameraFailure?.isInUseElsewhere == true
-                        ? String(localized: "La sta usando un'altra app: chiudila, poi riprova.")
-                        : String(localized: "Riprova. Se succede ancora, riavvia il telefono."))
+                        ? String(localized: "La sta usando un'altra app: chiudila. L'app riprova da sola.")
+                        : String(localized: "L'app continua a riprovare da sola. Se non basta, riavvia il telefono."))
                 Button("Riprova") { host.reopen() }.buttonStyle(.primary)
                 if let code = host.cameraFailure?.code {
                     Text("Codice: \(code)")

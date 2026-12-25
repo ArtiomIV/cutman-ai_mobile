@@ -5993,6 +5993,23 @@
         }
       }
     },
+    "L'app continua a riprovare da sola. Se non basta, riavvia il telefono." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app keeps trying by itself. If that isn't enough, restart the phone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'app continua a riprovare da sola. Se non basta, riavvia il telefono."
+          }
+        }
+      }
+    },
     "L'iPhone non può scrivere su questo SSD" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6928,19 +6945,19 @@
         }
       }
     },
-    "La sta usando un'altra app: chiudila, poi riprova." : {
+    "La sta usando un'altra app: chiudila. L'app riprova da sola." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Another app is using it: close it, then try again."
+            "value" : "Another app is using it: close it. The app keeps trying by itself."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sta usando un'altra app: chiudila, poi riprova."
+            "value" : "La sta usando un'altra app: chiudila. L'app riprova da sola."
           }
         }
       }
@@ -10049,23 +10066,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riprova"
-          }
-        }
-      }
-    },
-    "Riprova. Se succede ancora, riavvia il telefono." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again. If it happens again, restart the phone."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Riprova. Se succede ancora, riavvia il telefono."
           }
         }
       }
