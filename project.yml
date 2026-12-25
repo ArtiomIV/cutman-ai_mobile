@@ -20,6 +20,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # The commit of the build, for «Registro errori»: `xcodebuild … CUTMAN_COMMIT=<sha>`.
+    CUTMAN_COMMIT: ""
 
 packages:
   CutmanProtocol:
@@ -64,6 +66,7 @@ targets:
         CFBundleDisplayName: CutManAI
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CutmanCommit: $(CUTMAN_COMMIT)
         LSRequiresIPhoneOS: true
         # Always dark, like the app: else at launch the clock is black on our ground.
         UIUserInterfaceStyle: Dark
