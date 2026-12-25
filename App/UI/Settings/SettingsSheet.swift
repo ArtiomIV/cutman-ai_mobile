@@ -57,7 +57,7 @@ private struct SettingsPageContent: View {
 
     var body: some View {
         if page == .phone {
-            PhonePage(model: model)
+            PhonePage(model: model, host: host)
         } else if let controller = host.controller {
             if controller.capabilities.lenses.isEmpty, [.format, .stabilization, .light].contains(page) {
                 SettingsNote(text: "La fotocamera non è disponibile su questo dispositivo.")

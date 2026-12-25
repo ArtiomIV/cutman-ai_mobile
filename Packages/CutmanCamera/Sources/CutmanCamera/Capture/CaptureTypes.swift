@@ -80,6 +80,8 @@ public protocol CaptureDriving: Sendable {
     /// `.interrupted`, also when it did before this.
     func start() async throws
     func stop() async
+    /// Whether a frame came since the last `start`.
+    func hasFrames() async -> Bool
     /// After a failure, never while recording: nothing of the session of before
     /// is used again.
     func reset() async
@@ -119,6 +121,7 @@ public protocol CaptureDriving: Sendable {
 /// What a camera without a sensor does not have to write.
 extension CaptureDriving {
     public func reset() async {}
+    public func hasFrames() async -> Bool { true }
     public func audioRoute() async -> [String] { [] }
     public func apply(_ settings: CameraSettings) async -> Bool { false }
     public func readout() async -> CameraReadout? { nil }

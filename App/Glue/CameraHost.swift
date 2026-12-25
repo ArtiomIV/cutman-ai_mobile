@@ -144,6 +144,7 @@ final class CameraHost {
     @ObservationIgnored private(set) var isOpen = false
     /// Opening and closing, one at a time, in the order they were asked.
     @ObservationIgnored private var life: Task<Void, Never>?
+    @ObservationIgnored private var remaking: Task<Void, Never>?
     @ObservationIgnored private var copying: Task<Void, Never>?
     @ObservationIgnored private var pulse: Task<Void, Never>?
     @ObservationIgnored var hideMessage: Task<Void, Never>?
@@ -222,6 +223,7 @@ final class CameraHost {
     /// The scene. Only the background closes the camera: Control Centre or a
     /// banner pulled down make it `inactive` and must not cut a recording.
     func scene(isActive: Bool, isBackground: Bool) {
+        parts.journal?.add("scene \(isActive ? "active" : isBackground ? "background" : "inactive")")
         sceneIsActive = isActive
         if isActive { sceneIsOn = true }
         if isBackground { sceneIsOn = false }
@@ -286,6 +288,7 @@ final class CameraHost {
 
     /// «Riprova» after the camera did not start.
     func reopen() {
+        parts.journal?.add("«Riprova»")
         guard wanted else { return }
         after { host in
             if host.isOpen { await host.close() }
@@ -311,7 +314,11 @@ final class CameraHost {
         } catch {
             let found = CameraFailure(
                 date: parts.now(), stage: .engine, causes: ErrorCause.chain(error), isInFront: parts.isInFront())
-            CameraFailureLog(folder: store.root).add(found)
+            // Tried again every few seconds: once is enough.
+            if engineFailure?.causes != found.causes {
+                CameraFailureLog(folder: store.root).add(found)
+                parts.journal?.add("failed, engine: \(found.code)")
+            }
             engineFailure = found
             failure = .noEngine
             return
@@ -344,7 +351,8 @@ final class CameraHost {
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
-            regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront)
+            regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront,
+            journal: parts.journal)
     }
 
     private func readPermissions() {
@@ -380,6 +388,9 @@ final class CameraHost {
             && !model.isEveningMode && access == .ready
         guard wants != wanted else { return }
         wanted = wants
+        parts.journal?.add(
+            "camera \(wants ? "wanted" : "not wanted"): scene \(sceneIsOn), scanner \(scannerIsShown || model.isScannerOpen), "
+                + "evening \(model.isEveningMode), permissions \(access)")
         if wants {
             after { host in
                 if host.wanted, !host.isOpen { await host.open() }
@@ -402,7 +413,7 @@ final class CameraHost {
 
     private func open() async {
         await prepare()
-        guard let controller, wanted else { return }
+        guard let controller, wanted else { return retryEngine() }
         await QRScannerController.cameraIsFree()
         isOpen = true
         await controller.open(camera: true, microphone: mayHear)
@@ -413,6 +424,19 @@ final class CameraHost {
             tell(CameraWords.noPhotos(isSent: model.sendsCameraVideos))
         }
         changed()
+    }
+
+    /// The same page as a camera that does not start, and the same rule: again
+    /// by itself while it is on the screen.
+    private func retryEngine() {
+        guard wanted, failure == .noEngine else { return }
+        remaking?.cancel()
+        remaking = Task { [weak self, seconds = parts.engineSeconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            guard parts.isInFront() else { return retryEngine() }
+            after { host in if host.wanted, !host.isOpen { await host.open() } }
+        }
     }
 
     private func close() async {

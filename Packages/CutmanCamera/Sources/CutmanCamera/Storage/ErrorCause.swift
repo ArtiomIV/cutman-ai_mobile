@@ -12,6 +12,15 @@ public struct ErrorCause: Codable, Sendable, Equatable {
         self.text = text
     }
 
+    /// An error of this app: `text` is its case.
+    var isOurs: Bool { domain.hasPrefix("Cutman") }
+
+    /// The words of iOS may have a name in them.
+    var withoutNames: ErrorCause { isOurs ? self : ErrorCause(domain: domain, code: code, text: "") }
+
+    /// «AVFoundation -11819».
+    var short: String { isOurs ? text : "\(domain.replacing("ErrorDomain", with: "")) \(code)" }
+
     /// The error, then those under it.
     public static func chain(_ error: any Error) -> [ErrorCause] { chain(error, depth: 0) }
 

@@ -13,6 +13,8 @@ public struct CameraFailure: Codable, Sendable, Equatable {
         case start, runtime
         /// It does not run, and iOS said nothing.
         case notRunning
+        /// It runs, and not one frame comes.
+        case noFrames
         /// Only the sound: the picture goes on without it.
         case microphone
     }
@@ -37,21 +39,22 @@ public struct CameraFailure: Codable, Sendable, Equatable {
     public init(date: Date = Date(), stage: Stage, causes: [ErrorCause], isInFront: Bool) {
         self.date = date
         self.stage = stage
-        self.causes = causes.map {
-            Self.isOurs($0) ? $0 : ErrorCause(domain: $0.domain, code: $0.code, text: "")
-        }
+        self.causes = causes.map(\.withoutNames)
         self.isInFront = isInFront
     }
 
-    private static func isOurs(_ cause: ErrorCause) -> Bool { cause.domain.hasPrefix("Cutman") }
+    var isFromIOS: Bool { causes.contains { !$0.isOurs } }
 
-    var isFromIOS: Bool { causes.contains { !Self.isOurs($0) } }
+    /// Nothing new to write down.
+    func isSame(as other: CameraFailure?) -> Bool {
+        guard let other else { return false }
+        return stage == other.stage && causes == other.causes && lens == other.lens && format == other.format
+            && size == other.size && fps == other.fps && wantsMicrophone == other.wantsMicrophone
+    }
 
     /// «AVFoundation -11819», with the error under it when there is one.
     public var code: String {
-        guard !causes.isEmpty else { return stage.rawValue }
-        return causes.prefix(2).map { "\($0.domain.replacing("ErrorDomain", with: "")) \($0.code)" }
-            .joined(separator: " · ")
+        causes.isEmpty ? stage.rawValue : causes.prefix(2).map(\.short).joined(separator: " · ")
     }
 
     /// iOS says that another app has the camera.

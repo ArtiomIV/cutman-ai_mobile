@@ -3,8 +3,9 @@ import Testing
 
 @testable import CutmanCamera
 
-/// A camera that does not start, or dies: tried again by itself, three times,
-/// only while it is this screen's; then the page with «Riprova».
+/// A camera that does not start, or dies: tried again by itself, only while it
+/// is this screen's; after three quick tries there is the page with «Riprova»,
+/// and the others go on behind it.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct CameraRecoveryTests {
@@ -13,7 +14,6 @@ struct CameraRecoveryTests {
     /// Set from a test, read by the camera.
     @MainActor final class Front {
         var isInFront = true
-        var ahead = 0.0
     }
 
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("again-\(UUID().uuidString)")
@@ -21,11 +21,16 @@ struct CameraRecoveryTests {
     private let outside = Outside()
     private let front = Front()
 
-    private func made(pause: Int = 10) throws -> CameraController {
+    /// - Parameter slow: between two tries behind the page; hours, unless a
+    ///   test is about them.
+    private func made(pause: Int = 10, slow: Int = 3_600_000) throws -> CameraController {
         var environment = outside.environment
+        environment.journal = CameraJournal(folder: root)
         environment.isInFront = { [front] in front.isInFront }
         let camera = CameraController(driver: driver, store: try RecordingStore(root: root), environment: environment)
         camera.retry.pauses = [1, 2, 3].map { .milliseconds($0 * pause) }
+        camera.retry.slowPause = .milliseconds(slow)
+        camera.frameSeconds = 0.1
         return camera
     }
 
@@ -53,8 +58,7 @@ struct CameraRecoveryTests {
         #expect(count("reset") == times && count("wide 30") == times + 1, "\(driver.calls)")
         #expect(driver.calls.suffix(3) == ["reset", "wide 30", "start"])
         #expect(camera.failure == nil)
-        let failures = await written(camera)
-        #expect(failures.map(\.stage) == Array(repeating: way == .configure ? .configure : .notRunning, count: times))
+        #expect(await written(camera).map(\.stage) == [way == .configure ? .configure : .notRunning], "the same: once")
         await camera.record(rotation: 90)
         #expect(camera.state == .recording)
     }
@@ -65,7 +69,7 @@ struct CameraRecoveryTests {
         await open(camera)
         try await until { camera.state == .unavailable(.cameraFailed) }
         #expect(count("wide 30") == 4, "the opening and three more")
-        #expect(camera.failure?.code == (way == .configure ? "AVFoundation -11819" : "CutmanCamera.CaptureError 5"))
+        #expect(camera.failure?.code == (way == .configure ? "AVFoundation -11819" : "notRunning"))
         let calls = driver.calls
         try await Task.sleep(for: .milliseconds(80))
         #expect(driver.calls == calls, "no more by itself")
@@ -135,6 +139,8 @@ struct CameraRecoveryTests {
         await camera.record(rotation: 90)
         await camera.handle(.sessionFailed([]))
         #expect(camera.state == .interrupted(.failure) && outside.recorded.count == 1)
+        // Once more, with its card on the screen.
+        await camera.handle(.sessionFailed([]))
         try await Task.sleep(for: .milliseconds(80))
         #expect(count("reset") == 0 && camera.state == .interrupted(.failure))
         if resumes {
@@ -173,15 +179,140 @@ struct CameraRecoveryTests {
         #expect(camera.state == .unavailable(.cameraFailed), "not for ever")
     }
 
-    @Test func allTheTriesAfterItHasWorked() {
+    @Test func thePauses() {
         let retry = CameraRetry()
         let start = Date()
-        for _ in 1...3 { #expect(retry.next(at: start) {}) }
+        let all = (1...5).map { _ in retry.next(at: start) {} }
+        #expect(all == [.milliseconds(500), .seconds(1), .seconds(2), .seconds(5), .seconds(5)])
         retry.works(since: start)
-        #expect(!retry.next(at: start.addingTimeInterval(9)) {})
+        #expect(retry.next(at: start.addingTimeInterval(9)) {} == .seconds(5), "it has not really worked")
         retry.works(since: start)
-        #expect(retry.next(at: start.addingTimeInterval(10)) {})
+        #expect(retry.next(at: start.addingTimeInterval(10)) {} == .milliseconds(500) && !retry.isSlow)
         retry.cancel()
+    }
+
+    // MARK: - Behind the page
+
+    @Test func itHealsLater() async throws {
+        let camera = try made(pause: 1, slow: 20)
+        fail(12, .configure)
+        await open(camera)
+        try await until { camera.state.isUnavailable }
+        var others: [RecordingState] = []
+        try await until {
+            if !camera.state.isUnavailable { others.append(camera.state) }
+            return camera.state == .ready
+        }
+        #expect(others.allSatisfy { $0 == .ready }, "the page stays until the camera is there")
+        #expect(count("wide 30") == 13 && count("opening") == 0)
+        #expect(await written(camera).count == 1)
+        let lines = try #require(await camera.environment.journal?.text()).split(separator: "\n")
+        #expect(lines.count < 20 && lines.last?.contains("the camera is on") == true, "\(lines)")
+        #expect(lines.contains { $0.contains("left out") })
+    }
+
+    @Test func aFormatTheLensHas() async throws {
+        let camera = try made(pause: 1, slow: 20)
+        await camera.change { $0.resolution = .hd1080 }
+        await open(camera)
+        #expect(camera.state.isUnavailable)
+        await camera.change { $0.resolution = .uhd4K }
+        try await until { camera.state == .ready }
+    }
+
+    /// `CameraHost.reopen`: at once, and one try at a time.
+    @Test(arguments: [1, .max]) func tappedDuringAPause(fails: Int) async throws {
+        let camera = try made(pause: 40, slow: 60)
+        fail(fails, .configure)
+        await open(camera)
+        if fails > 1 { try await until { camera.state.isUnavailable } }
+        fail(0, .configure)
+        let before = count("wide 30")
+        await camera.close()
+        await open(camera)
+        #expect(camera.state == .ready && count("wide 30") == before + 1)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(count("wide 30") == before + 1, "the one that waited is forgotten")
+    }
+
+    @Test func leavingThePage() async throws {
+        let camera = try made(pause: 1, slow: 40)
+        fail(.max, .configure)
+        await open(camera)
+        try await until { camera.state.isUnavailable }
+        await camera.close()
+        let calls = driver.calls
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(driver.calls == calls && camera.state == .off)
+    }
+
+    @Test func thePageBehindAnotherApp() async throws {
+        let camera = try made(pause: 1, slow: 20)
+        fail(.max, .configure)
+        await open(camera)
+        try await until { camera.state.isUnavailable }
+        front.isInFront = false
+        try await Task.sleep(for: .milliseconds(60))
+        let calls = driver.calls
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(driver.calls == calls)
+        fail(0, .configure)
+        front.isInFront = true
+        await camera.cameToFront()
+        #expect(camera.state == .ready)
+    }
+
+    // MARK: - Without frames
+
+    @Test func itRunsAndGivesNothing() async throws {
+        let camera = try made()
+        driver.isBlind = true
+        await open(camera)
+        #expect(camera.state == .off && camera.failure?.code == "noFrames")
+        driver.isBlind = false
+        try await until { camera.state == .ready }
+        #expect(count("reset") >= 1)
+    }
+
+    /// They come when iOS gives the camera back; if not, the camera is dead.
+    @Test(arguments: [true, false]) func heldByIOS(theyCome: Bool) async throws {
+        let camera = try made()
+        driver.isBlind = true
+        driver.saysOnStart = .interrupted(.otherApp)
+        await open(camera)
+        #expect(camera.state == .ready && camera.isSessionInterrupted && camera.failure == nil)
+        try await Task.sleep(for: .milliseconds(150))
+        await camera.tick()
+        #expect(camera.state == .ready && count("reset") == 0)
+        await camera.handle(.interruptionEnded)
+        await camera.tick()
+        #expect(camera.state == .ready, "a moment to come back")
+        driver.isBlind = !theyCome
+        try await Task.sleep(for: .milliseconds(150))
+        await camera.tick()
+        #expect(camera.state == (theyCome ? .ready : .off))
+        #expect(await written(camera).map(\.stage) == (theyCome ? [] : [.noFrames]))
+    }
+
+    /// «Riprendi» on a session made again: cut, never a take of nothing.
+    @Test func aTakeWithoutFrames() async throws {
+        let camera = try made()
+        await open(camera)
+        await camera.record(rotation: 90)
+        await camera.handle(.sessionFailed([]))
+        driver.isBlind = true
+        let latch = Latch()
+        driver.opening = latch
+        let recording = Task { await camera.record(rotation: 90) }
+        try await until { count("opening") == 2 }
+        try await Task.sleep(for: .milliseconds(150))
+        await camera.tick()
+        #expect(camera.state == .opening, "not while a take is being opened")
+        latch.open()
+        await recording.value
+        #expect(camera.state == .recording)
+        await camera.tick()
+        #expect(camera.state == .interrupted(.failure))
     }
 
     @Test func aChangeThatBreaksTheCamera() async throws {

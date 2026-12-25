@@ -17,6 +17,7 @@
         private let frames = DispatchQueue(label: "cutman.camera.frames", qos: .userInteractive)
         private let catalog = LensCatalog()
         private let router: FrameRouter
+        private let journal: CameraJournal?
         private let meter = SharedAudioMeter()
         private let videoOutput = AVCaptureVideoDataOutput()
         private let audioOutput = AVCaptureAudioDataOutput()
@@ -49,20 +50,23 @@
         private let picture = PictureFeed()
         private var stats = CaptureStats()
         private var failureSent = false
+        private var hasFrame = false
 
         public override init() {
             fatalError("use make()")
         }
 
-        private init(router: FrameRouter) {
+        private init(router: FrameRouter, journal: CameraJournal?) {
             self.router = router
+            self.journal = journal
             (events, send) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
             super.init()
             observe()
+            observeSound()
         }
 
-        public static func make() throws -> CaptureEngine {
-            CaptureEngine(router: try FrameRouter())
+        public static func make(journal: CameraJournal? = nil) throws -> CaptureEngine {
+            CaptureEngine(router: try FrameRouter(), journal: journal)
         }
 
         public var capabilities: CameraCapabilities { catalog.capabilities }
@@ -82,8 +86,15 @@
         public func start() async throws {
             try await onControl { engine in
                 let known = engine.interruption
-                // Returns once it runs, or has failed.
-                if !engine.session.isRunning { engine.session.startRunning() }
+                if !engine.session.isRunning {
+                    let began = ContinuousClock.now
+                    engine.frames.sync { engine.hasFrame = false }
+                    // Returns once it runs, or has failed.
+                    engine.session.startRunning()
+                    engine.journal?.add(
+                        "start: isRunning \(engine.session.isRunning), isInterrupted \(engine.session.isInterrupted)",
+                        began.elapsed)
+                }
                 if engine.session.isInterrupted {
                     // A new one is said by its own notification.
                     if let known { engine.send.yield(.interrupted(known)) }
@@ -98,6 +109,12 @@
                 engine.servoTimer?.cancel()
                 engine.servoTimer = nil
                 if engine.session.isRunning { engine.session.stopRunning() }
+            }
+        }
+
+        public func hasFrames() async -> Bool {
+            await withCheckedContinuation { continuation in
+                frames.async { continuation.resume(returning: self.hasFrame) }
             }
         }
 
@@ -123,11 +140,14 @@
         }
 
         public func audioRoute() async -> [String] {
-            await Blocking.run {
-                let route = AVAudioSession.sharedInstance().currentRoute
-                return route.inputs.map { "in \($0.portType.rawValue)" }
-                    + route.outputs.map { "out \($0.portType.rawValue)" }
-            }
+            await Blocking.run { Self.portTypes }
+        }
+
+        /// iOS may take its time to answer.
+        private static var portTypes: [String] {
+            let route = AVAudioSession.sharedInstance().currentRoute
+            return route.inputs.map { "in \($0.portType.rawValue)" }
+                + route.outputs.map { "out \($0.portType.rawValue)" }
         }
 
         private func onControl<T: Sendable>(_ work: @escaping @Sendable (CaptureEngine) throws -> T) async throws -> T {
@@ -556,8 +576,33 @@
                 object: session)
         }
 
+        /// Of the whole app, not of one session: once.
+        private func observeSound() {
+            let center = NotificationCenter.default
+            for name in [
+                AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification,
+                AVAudioSession.routeChangeNotification,
+            ] {
+                center.addObserver(self, selector: #selector(soundChanged), name: name, object: nil)
+            }
+        }
+
+        @objc private func soundChanged(_ note: Notification) {
+            switch note.name {
+            case AVAudioSession.mediaServicesWereLostNotification: journal?.add("media services lost")
+            case AVAudioSession.mediaServicesWereResetNotification: journal?.add("media services reset")
+            default:
+                let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                DispatchQueue.global(qos: .utility).async { [journal] in
+                    journal?.add(
+                        "audio route: \(Self.portTypes.joined(separator: ", ")) (reason \(reason.map(String.init) ?? "?"))")
+                }
+            }
+        }
+
         @objc private func wasInterrupted(_ note: Notification) {
             let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+            journal?.add("interrupted: reason \(raw.map(String.init) ?? "?")")
             let cause: InterruptionCause
             switch raw.flatMap(AVCaptureSession.InterruptionReason.init(rawValue:)) {
             case .audioDeviceInUseByAnotherClient: cause = .phoneCall
@@ -570,6 +615,7 @@
         }
 
         @objc private func interruptionEnded(_ note: Notification) {
+            journal?.add("interruption ended")
             control.async { self.interruption = nil }
             send.yield(.interruptionEnded)
         }
@@ -578,10 +624,11 @@
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
             let device = error?.userInfo[AVErrorDeviceKey] as? AVCaptureDevice
             let media = error?.userInfo[AVErrorMediaTypeKey] as? String
-            send.yield(
-                .sessionFailed(
-                    error.map { ErrorCause.chain($0) } ?? [],
-                    isMicrophone: device?.hasMediaType(.audio) == true || media == AVMediaType.audio.rawValue))
+            let isMicrophone = device?.hasMediaType(.audio) == true || media == AVMediaType.audio.rawValue
+            let causes = error.map { ErrorCause.chain($0) } ?? []
+            journal?.add(
+                "runtime error: \(causes.map(\.short).joined(separator: " / "))\(isMicrophone ? " (microphone)" : "")")
+            send.yield(.sessionFailed(causes, isMicrophone: isMicrophone))
         }
 
         private func watchPressure(of device: AVCaptureDevice) {
@@ -611,6 +658,10 @@
                 return
             }
             guard let original = CMSampleBufferGetImageBuffer(sample) else { return }
+            if !hasFrame {
+                hasFrame = true
+                journal?.add("first frame")
+            }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let started = CACurrentMediaTime()
             let routed = router.route(original, isRecording: recorder != nil) { frame in

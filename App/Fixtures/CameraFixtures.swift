@@ -278,7 +278,8 @@
                 model: model,
                 parts: CameraParts(
                     makeDriver: { [hasLog = self == .cameraSSD] in FixtureCamera(hasLog: hasLog, now: { dial.now }) },
-                    makeLibrary: { library }, store: store, drives: drive ?? SystemDrives(),
+                    makeLibrary: { library }, store: store,
+                    journal: store.map { CameraJournal(folder: $0.root) }, drives: drive ?? SystemDrives(),
                     saveCopy: { _ in !noPhotos },
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),

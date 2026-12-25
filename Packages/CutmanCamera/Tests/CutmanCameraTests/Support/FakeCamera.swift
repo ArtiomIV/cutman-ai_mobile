@@ -170,6 +170,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         }
         if fails { throw CaptureError.notRunning }
     }
+    /// The session runs and gives nothing.
+    var isBlind: Bool { get { lock.withLock { blind } } set { lock.withLock { blind = newValue } } }
+    private var blind = false
+    func hasFrames() async -> Bool { !isBlind }
     func reset() async { lock.withLock { log.append("reset") } }
     func audioRoute() async -> [String] { ["in MicrophoneBuiltIn"] }
     func stop() async { lock.withLock { log.append("stop") } }

@@ -66,6 +66,16 @@ final class ShellUITests: CutmanUITestCase {
         XCTAssertTrue(app.staticTexts["Accendo la fotocamera…"].waitForExistence(timeout: 3), "It does not say that it tries")
         keepScreenshot(of: app, named: "camera-riprova")
         XCTAssertTrue(code.waitForExistence(timeout: 20))
+        // From here he sends why.
+        open("settings", app)
+        app.buttons["settings.phone"].tap()
+        let report = app.buttons["settings.report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "registro-errori")
+        report.tap()
+        XCTAssertTrue(
+            app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "The share sheet of iOS is not there")
+        keepScreenshot(of: app, named: "registro-condividi")
 
         let taken = launch("cameraReady", ["-cutmanCameraBroken", "11815"])
         XCTAssertTrue(

@@ -16,12 +16,16 @@ public struct FailureLog<Entry: Codable & Sendable>: Sendable {
         return (try? decoder.decode([Entry].self, from: Data(contentsOf: file))) ?? []
     }
 
-    public func add(_ failure: Entry) {
+    static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }
+
+    public func add(_ failure: Entry) {
         writing.withLock {
-            try? encoder.encode((all + [failure]).suffix(Self.most)).write(to: file, options: .atomic)
+            try? Self.encoder.encode((all + [failure]).suffix(Self.most)).write(to: file, options: .atomic)
         }
     }
 }
