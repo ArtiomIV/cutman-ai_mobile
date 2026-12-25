@@ -6866,7 +6866,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The recording goes on. The %@ file stops at %@."
+            "value" : "Still recording. The %@ file stops at %@."
           }
         },
         "it" : {
