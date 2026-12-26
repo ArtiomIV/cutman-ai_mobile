@@ -631,9 +631,9 @@ struct CameraLooksTests {
         #expect(await rig.host.createPreset(named: "Interno")?.hasPrefix("C'è già") == true)
         await rig.host.change { $0.iso = .fixed(1600) }
         #expect(rig.host.presetSpoken == "Interno, modificato")
-        await rig.host.revertPreset()
+        await rig.host.restore(.preset)
         #expect(rig.settings.iso == .auto && rig.host.presetSpoken == "Interno")
-        #expect(rig.host.message?.title == "«Interno» come l'hai salvato")
+        #expect(rig.host.undoNotice?.title == "Valori ripristinati")
         await rig.host.change { $0.iso = .fixed(800) }
         await rig.host.savePreset()
         #expect(rig.host.presetSpoken == "Interno" && rig.controller.book.presets[0].settings.iso == .fixed(800))

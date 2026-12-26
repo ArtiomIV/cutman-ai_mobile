@@ -18,7 +18,7 @@ struct PresetPage: View {
             ForEach(book.presets) { row($0) }
             if book.active != nil, book.isModified {
                 ButtonPair {
-                    Button("Torna al preset") { Task { await host.revertPreset() } }
+                    Button("Torna al preset") { Task { await host.restore(.preset) } }
                         .buttonStyle(.ghost)
                         .accessibilityIdentifier("preset.revert")
                     Button("Salva nel preset") { Task { await host.savePreset() } }

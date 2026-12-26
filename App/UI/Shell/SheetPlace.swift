@@ -56,6 +56,8 @@ struct SheetBody<Content: View, Footer: View>: View {
     let layout: CameraLayout
     let host: CameraHost
     var back: (() -> Void)?
+    /// «Ripristina»; `nil` = not on this page.
+    var restore: (() -> Void)?
     let close: () -> Void
     @ViewBuilder let content: Content
     /// Under what scrolls, always in sight.
@@ -64,7 +66,7 @@ struct SheetBody<Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(spacing: SheetSize.gap) {
-            SheetHeader(title: title, page: page, back: back, close: close)
+            SheetHeader(title: title, page: page, back: back, restore: restore, close: close)
             if let notice = host.lastingNotice {
                 CameraNoticeView(notice: notice) {}.transition(.opacity)
             }
@@ -100,12 +102,12 @@ struct SheetBody<Content: View, Footer: View>: View {
 extension SheetBody where Footer == EmptyView {
     init(
         title: String, identifier: String, page: String = "", slide: PageSlide = .forward, rows: AnyHashable = 0,
-        layout: CameraLayout, host: CameraHost, back: (() -> Void)? = nil, close: @escaping () -> Void,
-        @ViewBuilder content: () -> Content
+        layout: CameraLayout, host: CameraHost, back: (() -> Void)? = nil, restore: (() -> Void)? = nil,
+        close: @escaping () -> Void, @ViewBuilder content: () -> Content
     ) {
         self.init(
             title: title, identifier: identifier, page: page, slide: slide, rows: rows, layout: layout, host: host, back: back,
-            close: close, content: content, footer: { EmptyView() })
+            restore: restore, close: close, content: content, footer: { EmptyView() })
     }
 }
 
@@ -153,6 +155,7 @@ struct SheetHeader: View {
     let title: String
     var page = ""
     var back: (() -> Void)?
+    var restore: (() -> Void)?
     let close: () -> Void
 
     var body: some View {
@@ -172,6 +175,11 @@ struct SheetHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(page)
             Spacer(minLength: 0)
+            if let restore {
+                RoundButton(name: String(localized: "Ripristina"), side: 44, action: restore) { PlainIcon(.restore).frame(width: 21, height: 21) }
+                    .accessibilityIdentifier("sheet.restore")
+                    .transition(.opacity)
+            }
             RoundButton(name: String(localized: "Chiudi"), side: 44, action: close) { PlainIcon(.close).frame(width: 20, height: 20) }
                 .accessibilityIdentifier("sheet.close")
         }

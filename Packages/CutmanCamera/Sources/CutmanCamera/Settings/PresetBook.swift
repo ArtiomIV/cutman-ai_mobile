@@ -28,10 +28,18 @@ public enum PresetError: Error, Sendable, Equatable {
 /// change; a preset changes only when the operator presses a button. A value:
 /// whoever owns it writes it to disk after each change.
 public struct PresetBook: Codable, Sendable, Equatable {
-    /// What «Annulla» brings back after a change of preset.
+    /// What «Annulla» brings back after a change of preset, or a `restore`.
     public struct Undo: Sendable, Equatable {
         let settings: CameraSettings
         let activeID: UUID?
+    }
+
+    /// Whose values `restore` puts back.
+    public enum Origin: Sendable, Hashable {
+        /// The preset in use, as it was saved.
+        case preset
+        /// The app, before anything was chosen.
+        case app
     }
 
     public static let maxNameLength = 40
@@ -101,9 +109,25 @@ public struct PresetBook: Codable, Sendable, Equatable {
         presets[try index(of: activeID)].settings = current
     }
 
-    /// «Torna al preset».
-    public mutating func revert() throws(PresetError) {
-        current = presets[try index(of: activeID)].settings
+    /// `nil` = the preset, with none in use.
+    public func settings(of origin: Origin) -> CameraSettings? {
+        switch origin {
+        case .preset: active?.settings
+        case .app: CameraSettings()
+        }
+    }
+
+    /// «Ripristina» and «Torna al preset»: all the values in use, and no saved
+    /// preset. Those of the app are of no preset: none is in use after it, or
+    /// «Salva nel preset» would be one tap away from writing them over it.
+    /// Returns the way back; `nil` = they were in use already, nothing changed.
+    public mutating func restore(_ origin: Origin) throws(PresetError) -> Undo? {
+        guard let target = settings(of: origin) else { throw .notFound }
+        guard target != current else { return nil }
+        let undo = Undo(settings: current, activeID: activeID)
+        current = target
+        if origin == .app { activeID = nil }
+        return undo
     }
 
     /// Applies at once. Returns the way back when values no preset keeps were

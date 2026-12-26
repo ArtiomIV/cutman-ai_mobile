@@ -191,6 +191,94 @@ final class SettingsUITests: CutmanUITestCase {
         }
     }
 
+    /// T16.46: all the values back from any page, and «Annulla» brings the
+    /// ones of before back, upright and lying down.
+    func testRestoreTheValuesAndUndo() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let name = landscape ? "ripristina-land" : "ripristina"
+            let app = launch("settingsPresets", landscape: landscape)
+            let preset = app.buttons["preset.Interno"], arrow = app.buttons["sheet.restore"]
+            XCTAssertTrue(preset.waitForExistence(timeout: 60))
+            waitFor("label BEGINSWITH 'Interno, modificato'", preset, 20)
+            XCTAssertEqual(arrow.label, "Ripristina")
+            arrow.tap()
+            let ofApp = app.buttons["restore.app"], ofPreset = app.buttons["restore.preset"], cancel = app.buttons["card.cancel"]
+            XCTAssertTrue(ofApp.waitForExistence(timeout: 5))
+            XCTAssertEqual(ofPreset.label, "Valori del preset «Interno». 4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 50 Hz")
+            XCTAssertEqual(ofApp.label, "Valori di partenza dell'app. 4K 30 · Nessun LUT · Standard · ISO auto · 50 Hz")
+            XCTAssertTrue(cancel.isHittable)
+            Thread.sleep(forTimeInterval: 0.4)
+            keepScreenshot(of: app, named: name)
+            cancel.tap()
+            waitFor("exists == false", ofApp)
+            XCTAssertTrue(preset.label.hasPrefix("Interno, modificato"), "nothing changed")
+
+            arrow.tap()
+            ofApp.tap()
+            let undo = app.buttons["camera.undo"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 10))
+            waitFor("isSelected == false", preset)
+            XCTAssertTrue(preset.label.hasPrefix("Interno. "), "saved as it was")
+            keepScreenshot(of: app, named: "\(name)-fatto")
+            arrow.tap()
+            waitFor("isEnabled == false", ofApp)
+            XCTAssertEqual(ofApp.value as? String, "Sono già i valori in uso.")
+            XCTAssertFalse(ofPreset.exists, "none is in use")
+            keepScreenshot(of: app, named: "\(name)-spento")
+            cancel.tap()
+            undo.tap()
+            waitFor("label BEGINSWITH 'Interno, modificato'", preset)
+            XCTAssertTrue(preset.isSelected)
+
+            arrow.tap()
+            ofPreset.tap()
+            waitFor("label BEGINSWITH 'Interno. '", preset)
+            undo.tap()
+            waitFor("label BEGINSWITH 'Interno, modificato'", preset)
+
+            // The value itself, and the pages without the arrow.
+            app.buttons[landscape ? "settings.light" : "sheet.back"].tap()
+            if !landscape {
+                let light = app.buttons["settings.light"]
+                XCTAssertTrue(light.waitForExistence(timeout: 5))
+                XCTAssertFalse(arrow.exists, "not on the tiles")
+                XCTAssertEqual(light.value as? String, "ISO 1600 · 50 Hz")
+                light.tap()
+            }
+            XCTAssertTrue(element(app, "settings.page.light").waitForExistence(timeout: 5))
+            arrow.tap()
+            ofApp.tap()
+            XCTAssertTrue(undo.waitForExistence(timeout: 10))
+            keepScreenshot(of: app, named: "\(name)-luce")
+            if !landscape {
+                app.buttons["sheet.back"].tap()
+                waitFor("value == 'ISO auto · 50 Hz'", app.buttons["settings.light"])
+            }
+            app.buttons["settings.phone"].tap()
+            XCTAssertTrue(element(app, "settings.page.phone").waitForExistence(timeout: 5))
+            waitFor("exists == false", arrow)
+        }
+    }
+
+    /// In English with the largest type, lying down: it scrolls to «Cancel».
+    func testRestoreWithTheLargestType() throws {
+        continueAfterFailure = false
+        let app = launch(
+            "settingsPresets", landscape: true, language: "en",
+            ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let arrow = app.buttons["sheet.restore"], cancel = app.buttons["card.cancel"]
+        XCTAssertTrue(arrow.waitForExistence(timeout: 60))
+        XCTAssertEqual(arrow.label, "Reset")
+        arrow.tap()
+        XCTAssertTrue(app.buttons["restore.preset"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.4)
+        keepScreenshot(of: app, named: "ripristina-en-xxxl")
+        for _ in 0..<3 where !cancel.isHittable { element(app, "restore.card").swipeUp() }
+        cancel.tap()
+        waitFor("exists == false", cancel)
+    }
+
     /// O18b, from the page: «Annulla» brings the unsaved values back.
     func testUndoAChangeOfPresetInTheSettings() throws {
         continueAfterFailure = false
