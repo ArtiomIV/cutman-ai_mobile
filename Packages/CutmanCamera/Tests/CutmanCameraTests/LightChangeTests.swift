@@ -11,22 +11,22 @@ struct LightChangeTests {
     @Test func theRatios() throws {
         let start = light(400, 1 / 50)
         // One stop more of ISO, one stop less of shutter, both together.
-        #expect(LightChange(start: start, now: light(800, 1 / 50)).gain(isLog: false) == [0.5, 0.5, 0.5])
-        #expect(LightChange(start: start, now: light(400, 1 / 100)).gain(isLog: false) == [2, 2, 2])
-        #expect(LightChange(start: start, now: light(800, 1 / 100)).gain(isLog: false) == .one)
+        #expect(LightChange(start: start, now: light(800, 1 / 50)).gain(isTenBit: false) == [0.5, 0.5, 0.5])
+        #expect(LightChange(start: start, now: light(400, 1 / 100)).gain(isTenBit: false) == [2, 2, 2])
+        #expect(LightChange(start: start, now: light(800, 1 / 100)).gain(isTenBit: false) == .one)
         // The white, channel by channel, and with an ISO that moves as well.
         let warm = LightChange(start: start, now: light(400, 1 / 50, [1, 1, 3]))
-        #expect(warm.gain(isLog: false) == [2, 1, 0.5])
+        #expect(warm.gain(isTenBit: false) == [2, 1, 0.5])
         let both = LightChange(start: start, now: light(800, 1 / 50, [1, 1, 3]))
-        #expect(both.gain(isLog: false) == [1, 0.5, 0.25])
+        #expect(both.gain(isTenBit: false) == [1, 0.5, 0.25])
     }
 
     /// The sensor never gives twice the same number: that is no change.
     @Test func nothingChanged() {
         let start = light(400, 1 / 50)
-        #expect(LightChange(start: start, now: start).gain(isLog: false) == .one)
-        #expect(LightChange(start: start, now: light(402, 1 / 50)).gain(isLog: true) == .one)
-        #expect(LightChange(start: start, now: light(410, 1 / 50)).gain(isLog: true) != .one)
+        #expect(LightChange(start: start, now: start).gain(isTenBit: false) == .one)
+        #expect(LightChange(start: start, now: light(402, 1 / 50)).gain(isTenBit: true) == .one)
+        #expect(LightChange(start: start, now: light(410, 1 / 50)).gain(isTenBit: true) != .one)
     }
 
     /// Brighter only up to a point, one stop more in Log; darker always.
@@ -37,13 +37,13 @@ struct LightChangeTests {
         ]
         for (iso, standard, log) in limits {
             let change = LightChange(start: start, now: light(iso, 1 / 50))
-            #expect(change.gain(isLog: false) == SIMD3(repeating: standard), "ISO \(iso)")
-            #expect(change.gain(isLog: true) == SIMD3(repeating: log), "ISO \(iso), Log")
+            #expect(change.gain(isTenBit: false) == SIMD3(repeating: standard), "ISO \(iso)")
+            #expect(change.gain(isTenBit: true) == SIMD3(repeating: log), "ISO \(iso), Log")
         }
         // The three channels stop together: the colours do not turn.
         let warm = LightChange(start: start, now: light(200, 1 / 50, [1, 1, 3]))
-        #expect(warm.gain(isLog: false) == [8, 4, 2])
-        #expect(warm.gain(isLog: true) == [16, 8, 4])
+        #expect(warm.gain(isTenBit: false) == [8, 4, 2])
+        #expect(warm.gain(isTenBit: true) == [16, 8, 4])
     }
 
     @Test func whatIsNotKnown() {
@@ -53,8 +53,8 @@ struct LightChangeTests {
             light(400, 1 / 50, [1, .nan, 1]),
         ]
         for bad in unknown {
-            #expect(LightChange(start: start, now: bad).gain(isLog: true) == nil)
-            #expect(LightChange(start: bad, now: start).gain(isLog: true) == nil)
+            #expect(LightChange(start: start, now: bad).gain(isTenBit: true) == nil)
+            #expect(LightChange(start: bad, now: start).gain(isTenBit: true) == nil)
         }
     }
 }

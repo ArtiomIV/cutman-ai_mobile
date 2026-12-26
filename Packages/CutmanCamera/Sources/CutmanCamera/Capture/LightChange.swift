@@ -19,19 +19,19 @@ struct LightChange: Sendable, Equatable {
     /// limit: it only hides noise.
     static let reach = 8.0
     /// Ten bits.
-    static let logReach = 16.0
+    static let tenBitReach = 16.0
     /// Nobody sees less than this: the picture is not touched.
     static let same = 0.01
 
     /// What the light of the frame is multiplied by, channel by channel, to be
     /// that of the start; all 1 = nothing changed. Beyond `reach` it stays
     /// there, darker than it was. `nil` = a value is not known.
-    func gain(isLog: Bool) -> SIMD3<Float>? {
+    func gain(isTenBit: Bool) -> SIMD3<Float>? {
         let values = [start, now].flatMap { [$0.exposure, $0.white.x, $0.white.y, $0.white.z] }
         guard values.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
         let gain = start.exposure / now.exposure * (start.white / now.white)
         if gain.max() < 1 + Self.same, gain.min() > 1 - Self.same { return .one }
         // All three channels together, or the colours would turn.
-        return SIMD3<Float>(gain / max(1, gain.max() / (isLog ? Self.logReach : Self.reach)))
+        return SIMD3<Float>(gain / max(1, gain.max() / (isTenBit ? Self.tenBitReach : Self.reach)))
     }
 }

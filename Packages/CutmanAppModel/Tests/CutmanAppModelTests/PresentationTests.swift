@@ -55,6 +55,8 @@ struct EnglishFormatTests {
         #expect(ScreenFormat.bytes(1_800_000_000, in: .english, locale: Locale(identifier: "fr_FR")) == "1,8 GB")
         #expect([0, 1, 2].map { ScreenFormat.bytes($0, in: .english, locale: us) } == ["0 bytes", "1 byte", "2 bytes"])
         #expect(ScreenFormat.decimal(tenths: 14, in: .english, locale: us) == "1.4")
+        #expect(ScreenFormat.decimal(hundredths: 45, in: .english, locale: us) == "0.45")
+        #expect(ScreenFormat.decimal(hundredths: 120, in: .italian, locale: us) == "1,20")
     }
 
     @Test("no space before the percent sign")

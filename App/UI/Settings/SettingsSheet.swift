@@ -31,6 +31,10 @@ struct SettingsSheet: View {
                 } else {
                     SettingsHome(host: host, model: model)
                 }
+            } footer: {
+                if page == .format, let controller = host.controller, !controller.capabilities.lenses.isEmpty {
+                    FormatBar(controller: controller)
+                }
             }
             .undoBar(host, isShown: page != nil)
             .driveVideosBar(host, layout, isShown: page == .driveVideos)
@@ -81,7 +85,8 @@ private struct SettingsRows: Hashable {
         let settings = controller.book.current
         choices = [
             settings.resolution, settings.wantedFPS, settings.stabilization, settings.antiflicker, settings.iso == .auto,
-            settings.shutter == .auto, settings.lutID, settings.lutInVideo, settings.saveFormat, controller.lensID,
+            settings.shutter == .auto, settings.lutID, settings.lutInVideo, settings.saveFormat, settings.custom.codec,
+            settings.custom.proRes, settings.custom.colour, controller.lensID,
             controller.book.activeID, controller.book.isModified, controller.book.presets.count, controller.luts.count,
             controller.copiesToGallery, CameraWords.place(controller), host.waitingForCopy.count, host.isRecording,
             host.driveVideos?.shelf.videos?.map(\.id),
@@ -108,8 +113,6 @@ private struct SettingsPageContent: View {
                 case .lut: LUTPage(host: host, controller: controller)
                 case .preset: PresetPage(host: host, controller: controller)
                 case .file: FilePage(host: host, controller: controller)
-                case .saveFormat: SaveFormatPage(host: host, controller: controller)
-                case .savePlace: SavePlacePage(host: host, controller: controller)
                 case .driveVideos:
                     if let desk = host.driveVideos { DriveVideosPage(host: host, desk: desk) }
                 case .buttons: ButtonsPage(host: host)

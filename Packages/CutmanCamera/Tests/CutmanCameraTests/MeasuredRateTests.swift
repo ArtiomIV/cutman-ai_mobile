@@ -65,8 +65,8 @@ struct MeasuredRateTests {
     func bounded() throws {
         #expect(MeasuredRate.bounded(21, nominal: 200) == 100 && MeasuredRate.bounded(nil, nominal: 200) == 200)
         #expect(MeasuredRate.bounded(9_000, nominal: 200) == 800 && MeasuredRate.bounded(210, nominal: 200) == 210)
-        let rates = FormatRates(nominal: 200_000_000, standard: 3, log: 3, resolution: .uhd4K, fps: 30)
-        #expect(rates.standard == 100_000_000 && rates.log == 200_000_000 && rates.logProRes > 6_000_000_000)
+        let rates = FormatRates(nominal: 200_000_000, measured: [.standard: 3, .log: 3], resolution: .uhd4K, fps: 30)
+        #expect(rates[.standard] == 100_000_000 && rates[.log] == 200_000_000 && rates[.logProRes] > 6_000_000_000)
         let drive = ExternalDrive(
             id: "T7", name: "Samsung T7", freeBytes: ExternalDrive.reserve + 2_000_000_000, isRecommended: true)
         let plan = TakePlan(

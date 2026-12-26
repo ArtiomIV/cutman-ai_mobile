@@ -365,7 +365,7 @@ final class CameraHost {
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
             regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront,
-            journal: parts.journal)
+            journal: parts.journal, totalBytes: parts.totalSpace)
     }
 
     private func readPermissions() {

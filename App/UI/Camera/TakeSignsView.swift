@@ -1,7 +1,7 @@
 import CutmanCamera
 import SwiftUI
 
-/// LOG, the drive and the minutes left (P3-P6), in the top bar or in a row
+/// The format of the operator's file, the drive and the minutes left (P3-P6), in the top bar or in a row
 /// under it.
 struct TakeSignsView: View {
     let signs: TakeSigns
@@ -10,7 +10,7 @@ struct TakeSignsView: View {
     var body: some View {
         HStack(spacing: 12) {
             if let badge = signs.badge {
-                Text(badge == .logProRes ? "PRORES" : "LOG")
+                Text(Self.short(badge))
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(Palette.background)
                     .padding(.horizontal, 7)
@@ -49,9 +49,19 @@ struct TakeSignsView: View {
         .minimumScaleFactor(0.7)
     }
 
+    /// One word: the rest is in the settings.
+    static func short(_ format: FileFormat) -> String {
+        switch (format.codec, format.colour) {
+        case (.proRes, _): "PRORES"
+        case (_, .log): "LOG"
+        case (_, .hdr): "HDR"
+        default: format.codec.name
+        }
+    }
+
     private var spaceColor: Color {
         switch space {
-        case .enough: Palette.text
+        case .enough: signs.areMinutesShort ? Palette.yellow : Palette.text
         case .warning: Palette.yellow
         case .stop: Palette.red
         }

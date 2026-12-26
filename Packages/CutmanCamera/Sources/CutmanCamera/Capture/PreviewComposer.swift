@@ -186,7 +186,7 @@ final class PreviewComposer: @unchecked Sendable {
             // goes, and does not come back when it ends.
             if isRecording, state.setup.split == .before { state.setup.split = .off }
             if state.setup.split == .before, let before {
-                state.gain = before.change.gain(isLog: LUTRenderer.isLog(before.source)) ?? state.gain
+                state.gain = before.change.gain(isTenBit: CameraCurve.isTenBit(before.source)) ?? state.gain
             }
             return (state, state.isBusy)
         }
@@ -248,10 +248,9 @@ final class PreviewComposer: @unchecked Sendable {
         encoder.setTexture(look.texture, index: bound.count)
         var parameters = Self.parameters(now, height: CVPixelBufferGetHeight(shown))
         if relit != nil { (parameters.mode.x, parameters.gain) = (3, SIMD4(now.gain, 0)) }
-        let reading = relit.map { LUTRenderer.isLog($0.source) } == true ? LUTRenderer.Reading.appleLog : .rec709
         encoder.set(look.parameters, index: 0)
         encoder.set(parameters, index: 1)
-        encoder.set(reading, index: 2)
+        encoder.set(LUTRenderer.Reading(relit.map { CameraCurve($0.source) } ?? .rec709), index: 2)
         encoder.dispatch(pipeline, over: shown)
         encoder.endEncoding()
 
@@ -305,15 +304,24 @@ final class PreviewComposer: @unchecked Sendable {
     private static let shader = """
         #include <metal_stdlib>
         using namespace metal;
-        \(AppleLog.shader)
+        \(WideLight.shader)
 
         struct Look { float4 domainMin; float4 domainScale; float4 values; };
         struct Parameters { float4 axis; uint4 mode; float4 tuning; float4 gain; };
-        struct Reading { float4 codes; float4 matrix; uint isLog; };
+        struct Reading { float4 codes; float4 matrix; uint curve; };
 
         // A picture as it would be with `gain` times the light, before any LUT.
-        static float3 relit(float3 v, float3 gain, bool isLog) {
-            if (isLog) return wideLightToRec709(appleLogToLight(v) * gain);
+        static float3 relit(float3 v, float3 gain, uint curve) {
+            if (curve != 0) {
+                // White in HLG is almost two stops over paper: what is burnt
+                // comes down by itself as below, only without the colour of
+                // the gains. The Log goes much further up.
+                if (curve == \(CameraCurve.hlg.rawValue)) {
+                    float burnt = smoothstep(\(burntThreshold), 1.0, min3(v.r, v.g, v.b));
+                    gain = mix(gain, float3(max3(gain.r, gain.g, gain.b)), burnt);
+                }
+                return lightToRec709(cameraToLight(v, curve) * gain, curve);
+            }
             float3 light = select(pow((v + 0.099) / 1.099, 1.0 / 0.45), v / 4.5, v < 0.081);
             float burnt = smoothstep(\(burntThreshold), 1.0, min3(v.r, v.g, v.b));
             // Two stops over white at most: with a bigger change what is burnt
@@ -362,7 +370,7 @@ final class PreviewComposer: @unchecked Sendable {
                     float y = (lumaBefore.read(pixel).r * r.codes.x - r.codes.y) / r.codes.z;
                     float3 rgb = saturate(
                         y + float3(r.matrix.x * c.y, -r.matrix.y * c.x - r.matrix.z * c.y, r.matrix.w * c.x));
-                    rgb = relit(rgb, p.gain.xyz, r.isLog != 0);
+                    rgb = relit(rgb, p.gain.xyz, r.curve);
                     float3 position = saturate((rgb - look.domainMin.xyz) * look.domainScale.xyz);
                     float3 graded = lut.sample(linear, position * look.values.y + look.values.z).rgb;
                     rgb = mix(rgb, graded, look.values.x);

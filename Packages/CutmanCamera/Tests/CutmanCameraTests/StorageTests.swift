@@ -134,12 +134,19 @@ struct ScopedFileTests {
     }
 
     @Test func enoughForProRes() throws {
-        #expect(DriveSpeed.proRes(.uhd4K, fps: 30) == 110_500_000)
-        #expect(DriveSpeed(bytesPerSecond: 111e6).refusal(.uhd4K, fps: 30) == nil)
+        #expect(DriveSpeed.proRes(.hq, .uhd4K, fps: 30) == 110_500_000)
+        #expect(DriveSpeed(bytesPerSecond: 111e6).refusal(.hq, .uhd4K, fps: 30) == nil)
         #expect(
-            DriveSpeed(bytesPerSecond: 40e6).refusal(.uhd4K, fps: 30)
-                == "Troppo lento per il ProRes 4K 30: scrive 40 MB al secondo, ne servono 111. Usa il Log.")
-        #expect(DriveSpeed(bytesPerSecond: 40e6).refusal(.hd1080, fps: 30) == nil)
+            DriveSpeed(bytesPerSecond: 40e6).refusal(.hq, .uhd4K, fps: 30)
+                == "Troppo lento per il ProRes HQ 4K 30: scrive 40 MB al secondo, ne servono 111. Usa un altro supporto, o un formato più leggero.")
+        #expect(DriveSpeed(bytesPerSecond: 40e6).refusal(.hq, .hd1080, fps: 30) == nil)
+        #expect(DriveSpeed(bytesPerSecond: 40e6).refusal(.proxy, .uhd4K, fps: 30) == nil, "the kind counts")
+        // Above 4K 30 what Apple asks, of any kind.
+        #expect(DriveSpeed(bytesPerSecond: 219e6).refusal(.proxy, .uhd4K, fps: 60)?.contains("ne servono 220") == true)
+        #expect(DriveSpeed(bytesPerSecond: 439e6).refusal(.lt, .uhd4K, fps: 120)?.contains("ne servono 440") == true)
+        // 4K 60 in HQ writes a hair more than that.
+        #expect(DriveSpeed(bytesPerSecond: 221e6).refusal(.hq, .uhd4K, fps: 60) == nil)
+        #expect(DriveSpeed(bytesPerSecond: 200e6).refusal(.hq, .hd1080, fps: 120) == nil)
     }
 }
 
@@ -197,7 +204,7 @@ struct ScopedFileTests {
     @Test func theShorterSpaceCounts() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let drives = FakeDrives()
-        let rates = FormatRates(nominal: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100_000_000, measured: [.log: 200_000_000], resolution: .uhd4K, fps: 30)
         try drives.plug(free: ExternalDrive.reserve + 200_000_000 * 5)
         let storage = try storage(drives)
         try await until { storage.drive != nil }
@@ -383,7 +390,7 @@ struct ScopedFileTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let storage = try storage(FakeDrives())
         storage.target = .gallery
-        let rates = FormatRates(nominal: 100_000_000, log: 200_000_000, resolution: .uhd4K, fps: 30)
+        let rates = FormatRates(nominal: 100_000_000, measured: [.log: 200_000_000], resolution: .uhd4K, fps: 30)
         let both = storage.plan(.log, storage.conditions(regia: .byItself, hasLog: true))
         #expect(both.second?.place == .phone)
         // 10 minutes recorded: 1 GB of parts still to make, 2 GB of Log to copy.
@@ -391,7 +398,7 @@ struct ScopedFileTests {
         #expect(Int(storage.minutesLeft(both, freeBytes: free, rates: rates, recordedMinutes: 10)) == 1)
         let stop = SecondFile.Stop(cause: .phoneTooSlow, seconds: 600)
         #expect(storage.minutesLeft(both, freeBytes: free, rates: rates, recordedMinutes: 10, stopped: stop) == 5)
-        #expect(both.phoneSpace(freeBytes: free, rates: rates, stopped: stop).writtenPerMinute == rates.standard)
+        #expect(both.phoneSpace(freeBytes: free, rates: rates, stopped: stop).writtenPerMinute == rates[.standard])
     }
 
     @Test func everyNoticeHasItsWords() {

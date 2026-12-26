@@ -23,7 +23,7 @@ extension CameraSettings {
         } else {
             parts.append(String(localized: "Nessun LUT"))
         }
-        if saveFormat != .standard { parts.append(saveFormat.name) }
+        if saveFormat != .standard { parts.append(fileFormat.fullName) }
         return parts.joined(separator: " · ")
     }
 
@@ -48,6 +48,7 @@ extension CameraSettings {
             .lutIntensity, { ScreenLanguage.percent(Self.whole(Double($0.lutIntensity) * 100)) }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
         compare(.saveFormat, { $0.saveFormat.name }, saveFormat == preset.saveFormat)
+        compare(.custom, { $0.custom.file.fullName }, custom == preset.custom)
         return found
     }
 
@@ -116,7 +117,7 @@ extension StabilizationMode {
 public struct SettingDifference: Sendable, Equatable, Identifiable {
     public enum Setting: String, Sendable, CaseIterable {
         case resolution, frameRate, stabilization, iso, shutter, antiflicker, focus, whiteBalance, lut, lutIntensity
-        case lutInVideo, saveFormat
+        case lutInVideo, saveFormat, custom
 
         public var name: String {
             switch self {
@@ -131,7 +132,8 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
             case .lut: "LUT"
             case .lutIntensity: String(localized: "Intensità del LUT")
             case .lutInVideo: String(localized: "LUT nel video")
-            case .saveFormat: String(localized: "Salva")
+            case .saveFormat: String(localized: "Qualità")
+            case .custom: SaveFormat.custom.name
             }
         }
     }
@@ -150,8 +152,8 @@ public enum ChangeRefusal: Sendable, Equatable {
     /// They change the shape of the file being written.
     case whileRecording([SettingDifference.Setting])
     case cameraFailed
-    /// A lens that cannot go on with the Log being recorded.
-    case lensWithoutLog(fps: Int)
+    /// A lens that cannot go on with the colours being recorded.
+    case lensWithout(VideoColour, fps: Int)
 
     public var text: String {
         switch self {
@@ -162,8 +164,10 @@ public enum ChangeRefusal: Sendable, Equatable {
                     localized:
                         "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
                 )
-        case .lensWithoutLog(let fps):
-            String(localized: "Questo obiettivo non ha il Log a \(String(fps)) fps. Ferma la ripresa e riprova.")
+        case .lensWithout(let colour, let fps):
+            colour == .hdr
+                ? String(localized: "Questo obiettivo non ha l'HDR a \(String(fps)) fps. Ferma la ripresa e riprova.")
+                : String(localized: "Questo obiettivo non ha il Log a \(String(fps)) fps. Ferma la ripresa e riprova.")
         case .cameraFailed: String(localized: "La camera non ha accettato i valori: restano quelli di prima.")
         }
     }

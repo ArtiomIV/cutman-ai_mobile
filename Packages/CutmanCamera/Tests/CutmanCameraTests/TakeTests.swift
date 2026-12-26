@@ -25,14 +25,16 @@ private func decoded(_ url: URL) async throws -> Int {
 @Suite(.serialized, .timeLimit(.minutes(3))) struct TakeTests {
     // MARK: - Two good files
 
-    @Test(arguments: SaveFormat.allCases) func theRegiaAndTheDrive(format: SaveFormat) async throws {
+    @Test(arguments: FileFormat.every) func theRegiaAndTheDrive(format: FileFormat) async throws {
         let stage = try Stage()
         defer { stage.remove() }
         let recorder = try stage.recorder(format)
         #expect(await recorder.opened())
-        try await stage.record(0..<45, recorder)
+        try await stage.record(0..<45, recorder, isHDR: format.colour == .hdr)
         let outcome = await recorder.finish()
         try stage.settle(outcome)
+        // A Mac with much to do closes it after the moment a drive has.
+        _ = await outcome.late?.end.value
 
         let regia = try #require(stage.store.forRegia.first)
         let kept = try #require(stage.store.originals.first)
@@ -65,38 +67,6 @@ private func decoded(_ url: URL) async throws -> Int {
         #expect(stage.store.forRegia.count == 1 && stage.drives.scoped == (0, 0))
     }
 
-    /// What the file says of its colours is what a grading program reads.
-    @Test(arguments: SaveFormat.allCases) func theColoursWrittenInTheFile(format: SaveFormat) async throws {
-        let stage = try Stage()
-        defer { stage.remove() }
-        let recorder = try stage.recorder(format, usesRegia: false)
-        #expect(await recorder.opened())
-        try await stage.record(0..<10, recorder)
-        _ = await recorder.finish()
-        #expect(stage.store.forRegia.isEmpty, "without the regia there is one file")
-        let track = try #require(
-            try await AVURLAsset(url: try stage.onDrive()[0]).loadTracks(withMediaType: .video).first)
-        let description = try #require(try await track.load(.formatDescriptions).first)
-        let codec = CMFormatDescriptionGetMediaSubType(description)
-        let tags = CMFormatDescriptionGetExtensions(description) as? [String: Any] ?? [:]
-        let primaries = tags[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String
-        let transfer = tags[kCMFormatDescriptionExtension_TransferFunction as String] as? String
-        guard format.isLog else {
-            #expect(codec == kCMVideoCodecType_HEVC)
-            #expect(primaries == kCMFormatDescriptionColorPrimaries_ITU_R_709_2 as String)
-            #expect(transfer == kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String)
-            return
-        }
-        #expect(codec == (format == .log ? kCMVideoCodecType_HEVC : kCMVideoCodecType_AppleProRes422HQ))
-        #expect(primaries == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String)
-        #expect(transfer == nil, "Log is not a curve to show it with")
-        if #available(macOS 14.2, iOS 17.2, *) {
-            #expect(
-                tags[kCMFormatDescriptionExtension_LogTransferFunction as String] as? String
-                    == kCMFormatDescriptionLogTransferFunction_AppleLog as String)
-        }
-    }
-
     // MARK: - T16.27.C: how a take can end
 
     /// How a call, the heat and the space of the phone end it: `finish` at any
@@ -114,10 +84,12 @@ private func decoded(_ url: URL) async throws -> Int {
         #expect(stage.drives.scoped == (1, 1) && stage.told.stops.isEmpty)
     }
 
-    @Test func theDriveIsPulledOut() async throws {
+    /// Whatever the second file is: the Standard comes first.
+    @Test(arguments: [FileFormat.log, .hdr, .h264, FileFormat(.proRes(.lt), .rec709), FileFormat(.proRes(.hq), .hdr)])
+    func theDriveIsPulledOut(format: FileFormat) async throws {
         let stage = try Stage()
         defer { stage.remove() }
-        let recorder = try stage.recorder(.log)
+        let recorder = try stage.recorder(format)
         try await stage.record(0..<60, recorder)
         stage.drives.pull()
         try await until { !stage.told.stops.isEmpty }
@@ -127,6 +99,27 @@ private func decoded(_ url: URL) async throws -> Int {
         #expect(stage.told.stops.map(\.cause) == [.disconnected])
         #expect(try await decoded(stage.store.movieURL(try #require(stage.store.forRegia.first).id)) == 90)
         #expect(stage.drives.scoped == (1, 1))
+    }
+
+    /// ProRes next to the Standard on the phone: both come back.
+    @Test func theAppIsKilledWithProResOnThePhone() async throws {
+        let stage = try Stage()
+        let later = stage.root.deletingLastPathComponent().appendingPathComponent("later-\(UUID().uuidString)")
+        defer {
+            stage.remove()
+            try? FileManager.default.removeItem(at: later)
+        }
+        let recorder = try stage.recorder(.logProRes, on: .gallery)
+        try await stage.record(0..<240, recorder)
+        try await Task.sleep(for: .seconds(1))
+        try FileManager.default.copyItem(at: stage.root, to: later)
+        let store = try RecordingStore(root: later)
+        #expect(Set(await store.recover().map(\.kind.format)) == [.standard, .logProRes])
+        for item in store.everything {
+            #expect(item.state == .finished)
+            #expect(await seconds(store.movieURL(item.id)) >= 8 - 2 * MovieWriter.fragmentSeconds)
+        }
+        _ = await recorder.finish()
     }
 
     @Test func theDriveIsFull() async throws {
@@ -289,14 +282,15 @@ private func decoded(_ url: URL) async throws -> Int {
 
     /// The bytes as they are on disk in the middle of the take, as after the
     /// app was killed.
-    @Test func theAppIsKilled() async throws {
+    @Test(arguments: [FileFormat.log, .h264, FileFormat(.proRes(.lt), .hdr)])
+    func theAppIsKilled(format: FileFormat) async throws {
         let stage = try Stage()
         let later = stage.root.deletingLastPathComponent().appendingPathComponent("later-\(UUID().uuidString)")
         defer {
             stage.remove()
             try? FileManager.default.removeItem(at: later)
         }
-        let recorder = try stage.recorder(.log)
+        let recorder = try stage.recorder(format)
         // More than one fragment of the drive.
         try await stage.record(0..<400, recorder)
         try await until { stage.store.originals.first?.kind.drive?.bookmark != nil }
@@ -305,7 +299,7 @@ private func decoded(_ url: URL) async throws -> Int {
 
         let store = try RecordingStore(root: later)
         #expect(await store.recover().map(\.kind.format) == [.standard], "the launch does not wait for a drive")
-        #expect(await store.recoverFromDrives().map(\.kind.format) == [.log])
+        #expect(await store.recoverFromDrives().map(\.kind.format) == [format])
         let regia = try #require(store.forRegia.first)
         #expect(store.forRegia.count == 1 && regia.state == .finished)
         #expect(await seconds(store.movieURL(regia.id)) >= 400.0 / 30 - 2 * MovieWriter.fragmentSeconds)

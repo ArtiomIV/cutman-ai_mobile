@@ -3,9 +3,9 @@ import Foundation
 /// What a file of a take is for. One take may write two: the Standard for the
 /// regia and the one the operator keeps.
 public struct RecordingKind: Codable, Sendable, Equatable {
-    public var format = SaveFormat.standard
-    /// The queue may take it, now or by hand. Never a Log, nor a file on a
-    /// drive.
+    public var format = FileFormat.standard
+    /// The queue may take it, now or by hand: only a Standard made for the
+    /// regia, on the phone.
     public var isForRegia = true
     /// The same for the files of one take.
     public var take: UUID?
@@ -15,7 +15,7 @@ public struct RecordingKind: Codable, Sendable, Equatable {
     public var standard: StandardWork?
 
     public init(
-        format: SaveFormat = .standard, isForRegia: Bool = true, take: UUID? = nil, drive: DriveFile? = nil,
+        format: FileFormat = .standard, isForRegia: Bool = true, take: UUID? = nil, drive: DriveFile? = nil,
         standard: StandardWork? = nil
     ) {
         self.format = format

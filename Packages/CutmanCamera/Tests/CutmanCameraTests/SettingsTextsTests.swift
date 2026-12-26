@@ -79,6 +79,7 @@ struct SettingsTextsTests {
             $0.lutIntensity = 0.8
             $0.lutInVideo = false
             $0.saveFormat = .log
+            $0.custom.codec = .h264
         }
         let found = other.differences(from: CameraSettings(), lutName: name)
         #expect(Set(found.map(\.setting)) == Set(SettingDifference.Setting.allCases))

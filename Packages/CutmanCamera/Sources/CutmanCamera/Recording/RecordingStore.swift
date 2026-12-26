@@ -160,7 +160,7 @@ public final class RecordingStore: @unchecked Sendable {
         at date: Date, galleryCopy: Bool, kind: RecordingKind = RecordingKind(), timeZone: TimeZone = .current
     ) throws -> StoredRecording {
         let item = StoredRecording(
-            id: UUID(), originalName: Self.name(date, timeZone: timeZone, isLog: kind.format.isLog), startedAt: date,
+            id: UUID(), originalName: Self.name(date, timeZone: timeZone, suffix: kind.format.suffix), startedAt: date,
             state: .recording, gallery: galleryCopy ? .wanted : .off, kind: kind)
         try lock.withLock {
             try write(item)
@@ -390,14 +390,15 @@ public final class RecordingStore: @unchecked Sendable {
 
     // MARK: -
 
-    /// `CUT_20261223_213005.MOV`, in local time; `CUT_20261223_213005_LOG.MOV`.
-    static func name(_ date: Date, timeZone: TimeZone, isLog: Bool = false) -> String {
+    /// `CUT_20261223_213005.MOV`, in local time; `CUT_20261223_213005_LOG.MOV`,
+    /// see `FileFormat.suffix`.
+    static func name(_ date: Date, timeZone: TimeZone, suffix: String = "") -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return String(
             format: "CUT_%04d%02d%02d_%02d%02d%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0,
-            c.minute ?? 0, c.second ?? 0) + (isLog ? "_LOG.MOV" : ".MOV")
+            c.minute ?? 0, c.second ?? 0) + suffix + ".MOV"
     }
 
     private func sidecar(_ id: UUID) -> URL {

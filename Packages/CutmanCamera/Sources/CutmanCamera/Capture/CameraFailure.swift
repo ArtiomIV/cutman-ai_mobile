@@ -25,7 +25,7 @@ public struct CameraFailure: Codable, Sendable, Equatable {
     /// may have a name in them.
     public var causes: [ErrorCause]
     var lens: String?
-    var format: SaveFormat?
+    var format: FileFormat?
     /// «3840x2160».
     var size: String?
     var fps: Int?

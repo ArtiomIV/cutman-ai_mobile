@@ -27,6 +27,7 @@ struct Stage {
     let told = StageTold()
     private let standard: CVPixelBuffer
     private let original: CVPixelBuffer
+    private let hdr: CVPixelBuffer
 
     /// - Parameter noise: a Log as heavy as it can be.
     init(noise: Bool = false) throws {
@@ -34,6 +35,7 @@ struct Stage {
         try drives.plug()
         standard = try frame([0.5, 0.5, 0.5])
         original = try logFrame([0.49, 0.49, 0.49])
+        hdr = try hlgFrame([0.38, 0.38, 0.38])
         if noise {
             CVPixelBufferLockBaseAddress(original, [])
             defer { CVPixelBufferUnlockBaseAddress(original, []) }
@@ -46,11 +48,12 @@ struct Stage {
     func remove() { try? FileManager.default.removeItem(at: root) }
 
     func recorder(
-        _ format: SaveFormat, on target: SaveTarget = .drive(id: "T7", name: "Samsung T7"), usesRegia: Bool = true,
+        _ format: FileFormat, on target: SaveTarget = .drive(id: "T7", name: "Samsung T7"), usesRegia: Bool = true,
         mode: TakePlan.Mode = .together
     ) throws -> TakeRecorder {
         let plan = TakePlan(
-            format: format, target: target, now: SaveConditions(regia: usesRegia ? .byItself : .notInUse, hasLog: true, hasDrives: true),
+            format: format, target: target, now: SaveConditions(
+                regia: usesRegia ? .byItself : .notInUse, hasDrives: true, phone: PhoneStorage(isLarge: true)),
             drives: drives.drives, mode: mode)
         let rates = FormatRates(nominal: 30_000_000, resolution: .hd1080, fps: Self.fps)
         let told = told
@@ -67,15 +70,17 @@ struct Stage {
     /// - Parameters:
     ///   - waits: for the encoders; the camera does not.
     ///   - converts: false = the Log cannot be made a Standard.
+    ///   - isHDR: the camera gives HLG, not Log.
     func record(
-        _ frames: Range<Int>, _ recorder: TakeRecorder, waits: Bool = true, converts: Bool = true
+        _ frames: Range<Int>, _ recorder: TakeRecorder, waits: Bool = true, converts: Bool = true,
+        isHDR: Bool = false
     ) async throws {
         for index in frames {
             let deadline = Date().addingTimeInterval(20)
             while waits, !recorder.isReady, Date() < deadline { try await Task.sleep(for: .milliseconds(2)) }
             let seconds = Double(index) / Double(Self.fps)
             try recorder.append(
-                standard: converts ? standard : nil, original: original,
+                standard: converts ? standard : nil, original: isHDR ? hdr : original,
                 at: CMTime(value: CMTimeValue(index), timescale: 30))
             try recorder.append(audio: try sound(at: seconds, samples: 48_000 / Self.fps))
         }

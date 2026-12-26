@@ -164,16 +164,19 @@
             -> ActiveCapture
         {
             guard let entry = catalog.entry(id) else { throw CaptureError.noLens(id) }
-            let isLog = settings.saveFormat.isLog
+            let file = settings.fileFormat
+            let colour = file.colour
             guard
                 let index = entry.lens.formats.firstIndex(where: {
                     $0.resolution == settings.resolution && $0.supports(fps: fps)
                 })
             else { throw CaptureError.notSupported }
-            let logFormat = isLog ? LensCatalog.logFormat(entry, settings.resolution, fps: fps) : nil
-            if isLog, logFormat == nil { throw CaptureError.notSupported }
-            let format = logFormat?.av ?? entry.formats[index]
-            let capability = logFormat?.capability ?? entry.lens.formats[index]
+            let deep =
+                colour == .rec709
+                ? nil : LensCatalog.format(entry, colour, settings.resolution, fps: fps, isProRes: file.isProRes)
+            if colour != .rec709, deep == nil { throw CaptureError.notSupported }
+            let format = deep?.av ?? entry.formats[index]
+            let capability = deep?.capability ?? entry.lens.formats[index]
             let fitted = settings.fitted(to: capability, fps: fps)
             let device = entry.device
 
@@ -205,10 +208,11 @@
             let duration = Self.frameDuration(fps: fps, in: format)
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
-            device.activeColorSpace = isLog ? .appleLog : .sRGB
+            device.activeColorSpace = colour.space
             if format.isVideoHDRSupported {
-                device.automaticallyAdjustsVideoHDREnabled = false
-                device.isVideoHDREnabled = false
+                // In HDR the light above white is the point: iOS decides.
+                device.automaticallyAdjustsVideoHDREnabled = colour == .hdr
+                if colour != .hdr { device.isVideoHDREnabled = false }
             }
             device.videoZoomFactor = min(
                 max(entry.deviceZoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
@@ -227,13 +231,15 @@
             let half = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
             let full = kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
             let wanted: [OSType] =
-                switch settings.saveFormat {
-                case .standard: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
-                case .log: [half, full]
-                case .logProRes: [full, half]
+                if colour == .rec709 {
+                    // For ProRes too: it gets the frame with the LUT, which is
+                    // of 8 bit like the Standard's.
+                    [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+                } else {
+                    file.isProRes ? [full, half] : [half, full]
                 }
             guard let pixels = wanted.first(where: videoOutput.availableVideoPixelFormatTypes.contains),
-                device.activeColorSpace == (isLog ? .appleLog : .sRGB)
+                device.activeColorSpace == colour.space
             else { throw CaptureError.notSupported }
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pixels]
             self.capability = capability
@@ -243,6 +249,8 @@
                 lensID: id, fps: fps, resolution: settings.resolution, stabilization: fitted.stabilization,
                 hasAudio: audioInput != nil)
             result.microphoneCauses = microphoneCauses
+            result.lacksH264 =
+                colour == .rec709 && !videoOutput.availableVideoCodecTypesForAssetWriter(writingTo: .mov).contains(.h264)
             active = result
             return result
         }
@@ -537,12 +545,15 @@
                 // Opening a file takes longer than a frame lasts: here, where
                 // no frame waits. `control` is serial, so no second start.
                 return try TakeRecorder(take) { content in
-                    // iOS's advice for HEVC; ProRes needs none.
-                    let video =
-                        content == .logProRes
-                        ? nil
-                        : engine.videoOutput.recommendedVideoSettings(
-                            forVideoCodecType: .hevc, assetWriterOutputFileType: .mov)
+                    // iOS's advice; ProRes needs none. Asked for a codec that is
+                    // not in its list it closes the app.
+                    let codec: AVVideoCodecType? = content.isProRes ? nil : content.codec == .h264 ? .h264 : .hevc
+                    let known = engine.videoOutput.availableVideoCodecTypesForAssetWriter(writingTo: .mov)
+                    let video = codec.flatMap { codec in
+                        known.contains(codec)
+                            ? engine.videoOutput.recommendedVideoSettings(
+                                forVideoCodecType: codec, assetWriterOutputFileType: .mov) : nil
+                    }
                     return MovieWriter.Format(
                         width: active.resolution.width, height: active.resolution.height, fps: active.fps,
                         rotation: rotation, video: video, audio: audio)

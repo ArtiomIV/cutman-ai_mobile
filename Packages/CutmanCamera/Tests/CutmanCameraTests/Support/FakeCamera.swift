@@ -95,6 +95,8 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     /// The input of the microphone cannot be made.
     var isDeaf: Bool { get { lock.withLock { deaf } } set { lock.withLock { deaf = newValue } } }
     private var deaf = false
+    var lacksH264: Bool { get { lock.withLock { noH264 } } set { lock.withLock { noH264 = newValue } } }
+    private var noH264 = false
     /// Whether each `configure` asked for the microphone.
     var microphones: [Bool] { lock.withLock { heard } }
     private var heard: [Bool] = []
@@ -153,6 +155,7 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
         var active = ActiveCapture(
             lensID: id, fps: fps, resolution: settings.resolution,
             stabilization: fps > 60 ? .off : settings.stabilization, hasAudio: audio && !isDeaf)
+        active.lacksH264 = lacksH264
         if audio, isDeaf { active.microphoneCauses = ErrorCause.chain(CaptureError.noMicrophone) }
         return active
     }
@@ -196,7 +199,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
             _ = await recorder.finish()
             throw CaptureError.noFile
         }
-        let (standard, original) = (try frame([0.5, 0.5, 0.5]), try logFrame([0.49, 0.49, 0.49]))
+        let standard = try frame([0.5, 0.5, 0.5])
+        let isHDR = take.plan.second?.format.colour == .hdr
+        let original = try isHDR ? hlgFrame([0.38, 0.38, 0.38]) : logFrame([0.49, 0.49, 0.49])
         for index in 0..<framesToFilm {
             while !recorder.isReady { try await Task.sleep(for: .milliseconds(2)) }
             try recorder.append(
@@ -273,6 +278,9 @@ final class Outside: @unchecked Sendable {
     private var handed: [StoredRecording] = []
     private var aside: [Data] = []
     private var copying: Latch?
+    /// Of the phone; `nil` = it does not say.
+    private var total: Int64?
+    var totalBytes: Int64? { get { lock.withLock { total } } set { lock.withLock { total = newValue } } }
     var saved: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
     var freeBytes: Int64 { get { lock.withLock { free } } set { lock.withLock { free = newValue } } }
     var recorded: [StoredRecording] { lock.withLock { handed } }
@@ -291,6 +299,6 @@ final class Outside: @unchecked Sendable {
             recorded: {
                 self.add($0)
                 await self.copy?.wait()
-            }, keepAside: { self.keep($0) }, library: library)
+            }, keepAside: { self.keep($0) }, library: library, totalBytes: { self.totalBytes })
     }
 }

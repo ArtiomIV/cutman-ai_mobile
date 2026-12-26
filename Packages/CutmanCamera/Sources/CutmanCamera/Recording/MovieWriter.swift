@@ -39,7 +39,7 @@ public enum MovieWriterError: Error, Sendable, Equatable {
     }
 }
 
-/// One `.MOV` (HEVC Rec.709, or one of the Log formats), written in fragments:
+/// One `.MOV`, of any `FileFormat`, written in fragments:
 /// what is on disk opens even if the app dies.
 ///
 /// Confined to the frames' queue, `finish` included (its await does not touch
@@ -47,7 +47,7 @@ public enum MovieWriterError: Error, Sendable, Equatable {
 public final class MovieWriter: @unchecked Sendable {
     // @unchecked: see above, one queue owns it.
     public struct Format {
-        public var content = SaveFormat.standard
+        public var content = FileFormat.standard
         /// Seconds between fragments: the most a crash can lose.
         public var fragmentSeconds = MovieWriter.fragmentSeconds
         public var width: Int
@@ -62,7 +62,7 @@ public final class MovieWriter: @unchecked Sendable {
 
         public init(
             width: Int, height: Int, fps: Int, rotation: Int, video: [String: Any]? = nil, audio: [String: Any]? = nil,
-            content: SaveFormat = .standard, fragmentSeconds: Double = MovieWriter.fragmentSeconds
+            content: FileFormat = .standard, fragmentSeconds: Double = MovieWriter.fragmentSeconds
         ) {
             self.content = content
             self.fragmentSeconds = fragmentSeconds
@@ -74,35 +74,36 @@ public final class MovieWriter: @unchecked Sendable {
             self.audio = audio
         }
 
-        /// For `AVAssetWriterInput`. The advice of a session in Apple Log is
-        /// for 10 bit, also when the file is the Standard one.
+        /// For `AVAssetWriterInput`. The advice of a session in 10 bit is for
+        /// 10 bit, also when the file is the Standard one.
         var videoSettings: [String: Any] {
             var settings = video ?? [:]
             settings[AVVideoWidthKey] = width
             settings[AVVideoHeightKey] = height
+            settings[AVVideoColorPropertiesKey] = content.colour.properties
             var compression = settings[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
-            switch content {
-            case .standard:
+            switch content.codec {
+            case .hevc:
                 settings[AVVideoCodecKey] = settings[AVVideoCodecKey] ?? AVVideoCodecType.hevc
-                settings[AVVideoColorPropertiesKey] = [
-                    AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-                ]
-                if compression[AVVideoProfileLevelKey] as? String == kVTProfileLevel_HEVC_Main10_AutoLevel as String {
-                    compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main_AutoLevel as String
+                let profile = AVVideoProfileLevelKey
+                if content.isOriginal {
+                    settings[AVVideoCodecKey] = AVVideoCodecType.hevc
+                    compression[profile] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
+                } else if compression[profile] as? String == kVTProfileLevel_HEVC_Main10_AutoLevel as String {
+                    compression[profile] = kVTProfileLevel_HEVC_Main_AutoLevel as String
                 }
-            case .log:
-                settings[AVVideoCodecKey] = AVVideoCodecType.hevc
-                // No colours here: they would be converted. Those of the
-                // frames are written as they are, «Apple Log» included.
-                settings[AVVideoColorPropertiesKey] = nil
-                compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
-            case .logProRes:
-                settings[AVVideoCodecKey] = AVVideoCodecType.proRes422HQ
-                settings[AVVideoColorPropertiesKey] = nil
-                // It has one quality: nothing to ask of the encoder.
+            case .h264:
+                settings[AVVideoCodecKey] = AVVideoCodecType.h264
+                compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+            case .proRes(let kind):
+                settings[AVVideoCodecKey] = kind.av
+                // Its kind is its quality: nothing to ask of the encoder.
                 compression = [:]
+            }
+            if let megabits = content.megabits {
+                compression[AVVideoAverageBitRateKey] = megabits * 1_000_000
+                // It would win over the rate.
+                compression[AVVideoQualityKey] = nil
             }
             settings[AVVideoCompressionPropertiesKey] = compression.isEmpty ? nil : compression
             return settings
@@ -258,6 +259,48 @@ public final class MovieWriter: @unchecked Sendable {
     private func check() throws {
         if writer.status == .failed {
             throw MovieWriterError(writer.error, "unknown")
+        }
+    }
+}
+
+extension VideoColour {
+    /// What is written in the file. None for the Log: it would be converted;
+    /// the colours of its frames are written as they are, «Apple Log» included.
+    fileprivate var properties: [String: String]? {
+        switch self {
+        case .rec709:
+            [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ]
+        case .hdr:
+            [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ]
+        case .log: nil
+        }
+    }
+}
+
+extension ProResKind {
+    var av: AVVideoCodecType {
+        switch self {
+        case .proxy: .proRes422Proxy
+        case .lt: .proRes422LT
+        case .plain: .proRes422
+        case .hq: .proRes422HQ
+        }
+    }
+
+    var type: CMVideoCodecType {
+        switch self {
+        case .proxy: kCMVideoCodecType_AppleProRes422Proxy
+        case .lt: kCMVideoCodecType_AppleProRes422LT
+        case .plain: kCMVideoCodecType_AppleProRes422
+        case .hq: kCMVideoCodecType_AppleProRes422HQ
         }
     }
 }

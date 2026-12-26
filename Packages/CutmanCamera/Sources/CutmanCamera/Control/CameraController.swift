@@ -7,6 +7,8 @@ public struct CameraEnvironment: Sendable {
     public var load: @Sendable () -> Data?
     public var save: @Sendable (Data) -> Void
     public var freeBytes: @Sendable () -> Int64?
+    /// Of the phone, all of it; `nil` = not known.
+    public var totalBytes: @Sendable () -> Int64?
     /// A LUT by id: built in or imported. `nil` = deleted.
     public var lut: @Sendable (String) -> CubeLUT?
     /// The imported and created LUTs; when given, it answers instead of `lut`.
@@ -31,8 +33,9 @@ public struct CameraEnvironment: Sendable {
         keepAside: @escaping @Sendable (Data) -> Void = { _ in }, now: @escaping @Sendable () -> Date = Date.init,
         library: LUTLibrary? = nil, regia: @escaping @MainActor @Sendable () -> RegiaUse = { .byItself },
         drives: any DriveProviding = SystemDrives(), isInFront: @escaping @MainActor @Sendable () -> Bool = { true },
-        journal: CameraJournal? = nil
+        journal: CameraJournal? = nil, totalBytes: @escaping @Sendable () -> Int64? = { nil }
     ) {
+        self.totalBytes = totalBytes
         self.load = load
         self.save = save
         self.freeBytes = freeBytes
@@ -65,7 +68,7 @@ public struct CameraEnvironment: Sendable {
 struct CameraMemory: Codable, Equatable {
     var book = PresetBook()
     var lensID: String?
-    /// Until «Dove salvare» existed; still written for an older version.
+    /// Until the drives came; still written for an older version.
     var galleryCopy = true
     var target: SaveTarget?
     /// Measured bytes per minute, by `CameraController.rateKey`.
@@ -139,6 +142,8 @@ public final class CameraController {
     public private(set) var space = SpaceBudget.Level.enough
     /// How long it can still record with the format in use; `nil` = not known.
     public private(set) var minutesLeft: Int?
+    /// For ProRes on the phone; until the size is known, as a small one.
+    public private(set) var phone = PhoneStorage(isLarge: false)
     public private(set) var recordingSince: Date?
     public private(set) var zoom = 1.0
     public private(set) var isFocusLocked = false
@@ -147,7 +152,7 @@ public final class CameraController {
     public private(set) var isLUTMissing = false
     /// The app's own, then the imported and created ones.
     public private(set) var luts = LUTItem.builtIn
-    /// «Dove salvare», the drives, and what to say of them.
+    /// «File», the drives, and what to say of them.
     public let storage: TakeStorage
     public var galleryCopy: Bool { storage.target == .gallery }
     /// `setAids`.
@@ -284,8 +289,10 @@ public final class CameraController {
         var fps: Int
         var stabilization: StabilizationMode
         var microphone: Bool
-        /// It decides the format of the camera and of its frames.
-        var saveFormat: SaveFormat
+        /// They decide the format of the camera and of its frames.
+        var colour: VideoColour
+        /// Only in 10 bit: see `LensCatalog.format`.
+        var isProRes: Bool
     }
 
     /// The remembered lens if this phone has it, else the 1x.
@@ -488,7 +495,7 @@ public final class CameraController {
         var found = CameraFailure(
             date: environment.now(), stage: stage, causes: causes, isInFront: environment.isInFront())
         found.lens = lensID
-        found.format = settings.saveFormat
+        found.format = settings.fileFormat
         found.size = "\(settings.resolution.width)x\(settings.resolution.height)"
         found.fps = frameRate(settings)?.fps ?? settings.wantedFPS
         found.wantsMicrophone = hasMicrophone
@@ -527,7 +534,8 @@ public final class CameraController {
         capabilities.frameRates(lens: lensID, resolution: book.current.resolution, lutLimit: lutLimit)
     }
 
-    /// While recording: only the lenses that have this rate, in Log for a Log.
+    /// While recording: only the lenses that have this rate, in the colours
+    /// being recorded.
     public func canSelect(lens id: String) -> Bool {
         guard state.isRunning, let active else { return capabilities.lens(id) != nil }
         return capabilities.canSwitch(to: id, whileRecordingAt: active.fps, resolution: active.resolution)
@@ -536,10 +544,10 @@ public final class CameraController {
 
     /// Why a lens that has this rate cannot be used now; `nil` = it can.
     public func refusal(forLens id: String) -> ChangeRefusal? {
-        guard state.isRunning, let active, running?.plan.second?.format.isLog == true,
-            capabilities.lens(id)?.hasLog(fps: active.fps, at: active.resolution) != true
+        guard state.isRunning, let active, let colour = running?.plan.second?.format.colour, colour != .rec709,
+            capabilities.lens(id)?.has(colour, fps: active.fps, at: active.resolution) != true
         else { return nil }
-        return .lensWithoutLog(fps: active.fps)
+        return .lensWithout(colour, fps: active.fps)
     }
 
     /// - Returns: whether the lens is in use now.
@@ -600,7 +608,7 @@ public final class CameraController {
     /// before the tap.
     public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
         guard state.isWriting else { return nil }
-        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat]
+        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat, .custom]
         let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
             .filter(fixed.contains)
         return changed.isEmpty ? nil : .whileRecording(changed)
@@ -711,7 +719,7 @@ public final class CameraController {
             }
         }
         let take = await storage.take(
-            book.current.saveFormat, conditions, settings: book.current, rates: rates, store: store,
+            book.current.fileFormat, conditions, settings: book.current, rates: rates, store: store,
             date: environment.now)
         running = take
         do {
@@ -878,7 +886,7 @@ public final class CameraController {
             case .success(let file):
                 try? store.finish(id)
                 let format = store.recording(id)?.kind.format ?? .standard
-                // The same seconds twice, when a Log is written too.
+                // The same seconds twice, when there is another file too.
                 if format == .standard || isAlone {
                     closed.seconds += file.seconds
                     closed.files += 1
@@ -939,7 +947,7 @@ public final class CameraController {
 
     /// - Parameter cause: what ended the take, if not the operator.
     private func measure(
-        _ file: RecordedFile, _ format: SaveFormat, _ active: ActiveCapture?, endedBy cause: InterruptionCause?
+        _ file: RecordedFile, _ format: FileFormat, _ active: ActiveCapture?, endedBy cause: InterruptionCause?
     ) {
         guard cause != .failure, let active, let rate = MeasuredRate.bytesPerMinute(file, fps: active.fps) else { return }
         memory.measured[Self.rateKey(active, format)] = rate
@@ -966,35 +974,48 @@ public final class CameraController {
 
     // MARK: -
 
-    /// Whether the lens in use records in Apple Log at the rate in use.
-    public var hasLog: Bool {
-        guard let active else { return false }
-        return capabilities.lens(lensID)?.hasLog(fps: active.fps, at: active.resolution) ?? false
-    }
-
     /// The files of the next take, and what to say before it.
     public var nextPlan: TakePlan {
-        storage.plan(book.current.saveFormat, conditions)
+        storage.plan(book.current.fileFormat, conditions)
     }
 
     /// For `SaveRules`.
     public var conditions: SaveConditions {
-        storage.conditions(regia: environment.regia(), hasLog: hasLog)
+        let lens = capabilities.lens(lensID)
+        let colours = VideoColour.allCases.filter { colour in
+            active.map { lens?.has(colour, fps: $0.fps, at: $0.resolution) == true } ?? (colour == .rec709)
+        }
+        return SaveConditions(
+            regia: environment.regia(), colours: Set(colours),
+            codecs: active?.lacksH264 == true ? capabilities.codecs.subtracting([.h264]) : capabilities.codecs,
+            hasDrives: storage.isSupported, resolution: active?.resolution ?? book.current.resolution,
+            fps: active?.fps ?? book.current.wantedFPS, phone: phone)
     }
 
-    var rates: FormatRates {
-        let nominal = active.map(Self.estimate) ?? 1
-        func measured(_ format: SaveFormat) -> Int64? { active.flatMap { memory.measured[Self.rateKey($0, format)] } }
+    /// What a minute of each format weighs at the size and the rate in use.
+    public var rates: FormatRates {
+        var measured: [FileFormat: Int64] = [:]
+        if let active {
+            let start = Self.rateKey(active)
+            for (key, rate) in memory.measured {
+                if key == start {
+                    measured[.standard] = rate
+                } else if key.hasPrefix(start + "-"), let format = FileFormat(id: String(key.dropFirst(start.count + 1))) {
+                    measured[format] = rate
+                }
+            }
+        }
         return FormatRates(
-            nominal: nominal, standard: measured(.standard), log: measured(.log),
-            resolution: active?.resolution ?? .uhd4K, fps: active?.fps ?? 30)
+            nominal: active.map(Self.estimate) ?? 1, measured: measured, resolution: active?.resolution ?? .uhd4K,
+            fps: active?.fps ?? 30)
     }
 
     private var lutLimit: Int? { Self.isRendered(book.current) ? lutFrameRateLimit : nil }
 
-    /// A pass of the GPU on every frame: a LUT, or the conversion of a Log.
+    /// A pass of the GPU on every frame: a LUT, or the conversion of a Log or
+    /// an HDR.
     private static func isRendered(_ settings: CameraSettings) -> Bool {
-        settings.lutID != nil || settings.saveFormat.isLog
+        settings.lutID != nil || settings.fileFormat.isOriginal
     }
 
     /// Gives lens and settings to the camera. Calls queue up: two quick taps
@@ -1029,14 +1050,17 @@ public final class CameraController {
         // The rate of a recording never moves, whatever the lens allows.
         let fps = recording?.fps ?? rate.fps
         do {
-            // A lens or a rate without Log: `nextPlan` says so, and records Standard.
+            // A lens or a rate without these colours: `nextPlan` says so, and
+            // records Standard.
             var used = settings
-            let hasLog = capabilities.lens(lensID)?.hasLog(fps: fps, at: settings.resolution) ?? false
-            if !hasLog { used.saveFormat = .standard }
+            let hasColour =
+                capabilities.lens(lensID)?.has(settings.fileFormat.colour, fps: fps, at: settings.resolution) ?? false
+            if !hasColour { used.saveFormat = .standard }
+            let file = used.fileFormat
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
             let wanted = Configured(
                 lensID: lensID, resolution: settings.resolution, fps: fps, stabilization: settings.stabilization,
-                microphone: hasMicrophone, saveFormat: used.saveFormat)
+                microphone: hasMicrophone, colour: file.colour, isProRes: file.isOriginal && file.isProRes)
             var isDone = false
             if configured == wanted { isDone = await driver.apply(used) }
             if !isDone {
@@ -1048,7 +1072,7 @@ public final class CameraController {
                 active = try await driver.configure(
                     lens: wanted.lensID, settings: used, fps: fps, audio: hasMicrophone)
                 journal?.add(
-                    "configured: \(wanted.lensID) \(settings.resolution.rawValue) \(fps) \(used.saveFormat.rawValue), "
+                    "configured: \(wanted.lensID) \(settings.resolution.rawValue) \(fps) \(file.id), "
                         + "microphone \(active?.hasAudio == true)", began.elapsed)
                 if let causes = active?.microphoneCauses, !causes.isEmpty {
                     note(.microphone, causes)
@@ -1087,6 +1111,10 @@ public final class CameraController {
 
     private func checkSpace() {
         guard let free = environment.freeBytes() else { return }
+        if let total = environment.totalBytes() {
+            let now = PhoneStorage(totalBytes: total, freeBytes: free)
+            if now != phone { phone = now }
+        }
         // What this recording has written still needs its other copies.
         let recorded = recordingSince.map { max(0, environment.now().timeIntervalSince($0)) / 60 } ?? 0
         let left = storage.minutesLeft(
@@ -1097,8 +1125,8 @@ public final class CameraController {
         if minutes != minutesLeft { minutesLeft = minutes }
     }
 
-    static func rateKey(_ active: ActiveCapture, _ format: SaveFormat = .standard) -> String {
-        "\(active.resolution.rawValue)-\(active.fps)" + (format == .standard ? "" : "-\(format.rawValue)")
+    static func rateKey(_ active: ActiveCapture, _ format: FileFormat = .standard) -> String {
+        "\(active.resolution.rawValue)-\(active.fps)" + (format == .standard ? "" : "-\(format.id)")
     }
 
     /// Until a recording has been measured: 200 MB a minute for 4K 30, in

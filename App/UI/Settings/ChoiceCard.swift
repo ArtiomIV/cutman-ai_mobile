@@ -7,6 +7,10 @@ struct ChoiceCard<Leading: View>: View {
     let detail: String
     /// In yellow, under the rest.
     var warning: String?
+    /// In yellow, on the right.
+    var value: String?
+    /// In a card already: darker than it.
+    var isInside = false
     let isOn: Bool
     var isOff = false
     let choose: () -> Void
@@ -27,16 +31,19 @@ struct ChoiceCard<Leading: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+                if let value {
+                    Text(value).condensed(.subheadline, .medium).monospacedDigit().foregroundStyle(Palette.yellow).fixedSize()
+                }
             }
             .padding(10)
             .frame(minHeight: 56)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
+            .background(isInside ? Palette.background : Palette.card, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(isOn ? Palette.yellow : .clear, lineWidth: 2))
             .contentShape(Rectangle())
         }
         .buttonStyle(ChoiceStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, detail].filter { !$0.isEmpty }.joined(separator: ". "))
+        .accessibilityLabel([title, detail, value ?? ""].filter { !$0.isEmpty }.joined(separator: ". "))
         .accessibilityValue(warning ?? "")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         // Outside the element: VoiceOver says it too.

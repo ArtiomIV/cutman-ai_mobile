@@ -305,19 +305,25 @@ import Testing
     /// However far the slider goes the two halves move together: the left is
     /// never a picture of another moment.
     @Test(arguments: [0.001, 0.03, 0.4, 3, 8, 40, 1000]) func bothHalvesFollowTheCamera(times: Double) async throws {
-        for isLog in [false, true] {
+        for curve in [CameraCurve.rec709, .appleLog, .hlg] {
             let router = try FrameRouter()
             router.setPreview(setup { $0.split = .before })
             var seen: [(left: SIMD3<Float>, right: SIMD3<Float>)] = []
             // The scene gets brighter, then dark again.
             for grey in [0.55, 0.75, 0.55] as [Float] {
-                let source = try isLog ? logFrame(SIMD3(repeating: grey)) : frame(SIMD3(repeating: grey))
+                let colour = SIMD3(repeating: grey)
+                let source =
+                    switch curve {
+                    case .rec709: try frame(colour)
+                    case .appleLog: try logFrame(colour)
+                    case .hlg: try hlgFrame(colour)
+                    }
                 let light = LightChange(times: SIMD3(repeating: times))
                 seen.append(try halves(await picture(router, source, light: light)))
             }
             #expect(seen[1].right.y > seen[0].right.y + 0.1)
             // Black and white have nowhere to go.
-            if times > 0.01, times < 2 { #expect(seen[1].left.y > seen[0].left.y + 0.02, "\(times) \(isLog)") }
+            if times > 0.01, times < 2 { #expect(seen[1].left.y > seen[0].left.y + 0.02, "\(times) \(curve)") }
             #expect(seen[1].left.y >= seen[0].left.y)
             #expect(seen[2].left == seen[0].left && seen[2].right == seen[0].right)
             #expect(seen.allSatisfy { times > 1 ? $0.left.y >= $0.right.y : $0.left.y <= $0.right.y })
@@ -393,6 +399,39 @@ import Testing
             let plain = AppleLog.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
             return isNegative ? 1 - plain : plain
         }
+    }
+
+    /// The same of an HDR frame. What is burnt comes down with the rest, and
+    /// without the colour of the gains.
+    @Test(arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange])
+    func theLightOfAnHDR(format: OSType) async throws {
+        for gain in [SIMD3(0.5, 0.5, 0.5), SIMD3(0.25, 0.3, 0.2), SIMD3(2, 2, 2), SIMD3(12, 12, 12)] as [SIMD3<Double>] {
+            try await compareHDR([0.38, 0.38, 0.38], format, gain)
+            try await compareHDR([0.5, 0.45, 0.42], format, gain)
+            try await compareHDR([0.75, 0.75, 0.75], format, gain)
+        }
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .before })
+        let burnt = try await halves(
+            picture(router, try hlgFrame([1, 1, 1], format: format), light: LightChange(times: [0.25, 0.4, 0.15])))
+        #expect(burnt.left.max() - burnt.left.min() < 3.0 / 255, "a lamp does not take a colour: \(burnt.left)")
+        #expect(burnt.left.min() > 0.85, "nor turns grey: \(burnt.left)")
+    }
+
+    /// Apart from the test, as `compare` below.
+    private func compareHDR(_ colour: SIMD3<Float>, _ format: OSType, _ gain: SIMD3<Double>) async throws {
+        /// The curve of ITU-R BT.2100, from light to signal.
+        func signal(_ light: Double) -> Float {
+            let scene = light * 0.264965
+            return Float(scene <= 1.0 / 12 ? (3 * scene).squareRoot() : 0.17883277 * log(12 * scene - 0.28466892) + 0.55991073)
+        }
+        func dimmed(_ code: Float, _ gain: Double) -> Float { signal(min(3.774, HLG.light(Double(code)) * gain)) }
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .before })
+        let codes = LogPathTests.inCodes(colour)
+        let wanted = HLG.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
+        let made = try halves(await picture(router, try hlgFrame(colour, format: format), light: LightChange(times: gain)))
+        #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(gain) \(colour): \(made.left), not \(wanted)")
     }
 
     /// Apart from the test: with the loops in it the optimized build crashed

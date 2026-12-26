@@ -32,7 +32,7 @@ final class FrameTextures {
         let attributes = [kCVMetalTextureUsage: usage.rawValue] as CFDictionary
         var texture: CVMetalTexture?
         let format: MTLPixelFormat =
-            LUTRenderer.isLog(buffer)
+            CameraCurve.isTenBit(buffer)
             ? (plane == 0 ? .r16Unorm : .rg16Unorm) : (plane == 0 ? .r8Unorm : .rg8Unorm)
         let status = CVMetalTextureCacheCreateTextureFromImage(
             nil, cache, buffer, attributes, format,

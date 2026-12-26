@@ -1,6 +1,6 @@
 import XCTest
 
-/// «Salva» and «Dove salvare», with a false SSD (P1-P6).
+/// «Formato» and «File», with a false drive (P1-P6).
 @MainActor
 final class StorageUITests: CutmanUITestCase {
     /// The two pages change the camera, and the top bar says it.
@@ -13,30 +13,39 @@ final class StorageUITests: CutmanUITestCase {
         XCTAssertEqual(badge.label, "Salva Log")
         XCTAssertTrue(drive.label.hasPrefix("SSD"), drive.label)
         open("settings", app)
-        XCTAssertEqual(app.buttons["settings.file"].value as? String, "Log · Samsung T7")
+        XCTAssertEqual(app.buttons["settings.file"].value as? String, "Samsung T7")
         app.buttons["settings.file"].tap()
         let files = element(app, "file.next")
         XCTAssertTrue(files.waitForExistence(timeout: 5))
-        XCTAssertTrue(files.label.contains("Resta su Samsung T7") && files.label.contains("Va in regia"), files.label)
-        // ProRes, then a place where it cannot go.
-        app.buttons["file.saveFormat"].tap()
-        let proRes = app.buttons["save.logProRes"]
-        XCTAssertTrue(proRes.waitForExistence(timeout: 5))
+        XCTAssertTrue(files.label.contains("Solo a te, sul supporto") && files.label.contains("Alla regia"), files.label)
+        XCTAssertTrue(app.buttons["place.drive.T7"].isSelected)
+        keepScreenshot(of: app, named: "file-supporto")
+        // ProRes at 60, then a place where it cannot go.
+        app.buttons["sheet.back"].tap()
+        app.buttons["settings.format"].tap()
+        let sixty = app.buttons["60 fotogrammi al secondo"]
+        XCTAssertTrue(sixty.waitForExistence(timeout: 5))
+        sixty.tap()
+        waitFor("isSelected == true", sixty)
+        let proRes = app.buttons["quality.logProRes"], standard = app.buttons["quality.standard"]
+        for _ in 0..<4 where !proRes.isHittable { sixty.swipeUp() }
         proRes.tap()
         waitFor("isSelected == true", proRes)
         app.buttons["sheet.back"].tap()
-        app.buttons["file.savePlace"].tap()
+        app.buttons["settings.file"].tap()
         let gallery = app.buttons["place.gallery"]
         XCTAssertTrue(gallery.waitForExistence(timeout: 5))
         XCTAssertFalse(gallery.isEnabled)
-        XCTAssertEqual(gallery.value as? String, "Il ProRes si salva solo su SSD.")
+        XCTAssertTrue((gallery.value as? String ?? "").contains("arriva a 4K 30"), "\(String(describing: gallery.value))")
         // Back to what there was before the drives.
         app.buttons["sheet.back"].tap()
-        app.buttons["file.saveFormat"].tap()
-        app.buttons["save.standard"].tap()
-        waitFor("isSelected == true", app.buttons["save.standard"])
+        app.buttons["settings.format"].tap()
+        XCTAssertTrue(sixty.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !standard.isHittable { sixty.swipeUp() }
+        standard.tap()
+        waitFor("isSelected == true", standard)
         app.buttons["sheet.back"].tap()
-        app.buttons["file.savePlace"].tap()
+        app.buttons["settings.file"].tap()
         waitFor("isEnabled == true", gallery)
         gallery.tap()
         waitFor("isSelected == true", gallery)
@@ -51,8 +60,8 @@ final class StorageUITests: CutmanUITestCase {
         for (state, hasLog) in [("byHand", true), ("missingByHand", false)] {
             let app = launch("cameraSSD", ["-cutmanSSD", state, "-cutmanPage", "file"])
             let files = element(app, "file.next")
-            waitFor("label CONTAINS 'in regia lo mandi tu'", files, 60)
-            waitFor(hasLog ? "label CONTAINS 'file Log'" : "NOT label CONTAINS 'file Log'", files)
+            waitFor("label CONTAINS 'alla regia lo mandi tu'", files, 60)
+            waitFor(hasLog ? "label CONTAINS 'HEVC · Log'" : "NOT label CONTAINS 'HEVC · Log'", files)
             XCTAssertTrue(app.staticTexts["file.explained"].label.contains("L'invio automatico è spento"))
         }
     }
@@ -75,18 +84,18 @@ final class StorageUITests: CutmanUITestCase {
     /// iOS asks only after a tap here.
     func testThePermission() throws {
         continueAfterFailure = false
-        let app = launch("cameraSSD", ["-cutmanSSD", "notAsked", "-cutmanPage", "savePlace"])
+        let app = launch("cameraSSD", ["-cutmanSSD", "notAsked", "-cutmanPage", "file"])
         let allow = app.buttons["place.allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 60))
         XCTAssertFalse(app.buttons["place.drive.T7"].exists)
         allow.tap()
         XCTAssertTrue(app.buttons["place.drive.T7"].waitForExistence(timeout: 10))
         XCTAssertFalse(allow.exists)
-        let refused = launch("cameraSSD", ["-cutmanSSD", "refused", "-cutmanPage", "savePlace"])
+        let refused = launch("cameraSSD", ["-cutmanSSD", "refused", "-cutmanPage", "file"])
         XCTAssertTrue(refused.buttons["Apri Impostazioni"].waitForExistence(timeout: 60), "after a no only iOS changes it")
     }
 
-    /// The bar and a notice before the take, «Dove salvare» what to do.
+    /// The bar and a notice before the take, «File» what to do.
     func testASSDThatCannotBeWritten() throws {
         continueAfterFailure = false
         for landscape in [false, true] {
@@ -96,7 +105,7 @@ final class StorageUITests: CutmanUITestCase {
             // In landscape XCTest cuts the picture.
             if !landscape { keepScreenshot(of: app, named: "ssd-non-scrivibile") }
         }
-        let app = launch("cameraSSD", ["-cutmanSSD", "notWritable", "-cutmanPage", "savePlace"])
+        let app = launch("cameraSSD", ["-cutmanSSD", "notWritable", "-cutmanPage", "file"])
         let drive = app.buttons["place.drive.T7"]
         waitFor("value CONTAINS 'Formattarlo cancella tutto'", drive, 60)
         XCTAssertFalse(drive.isEnabled)

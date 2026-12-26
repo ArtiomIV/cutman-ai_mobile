@@ -24,7 +24,7 @@ struct DriveFailure: Codable, Sendable, Equatable {
     var stage: Stage
     /// The error, then those under it.
     var causes: [ErrorCause] = []
-    var format: SaveFormat?
+    var format: FileFormat?
     /// «3840x2160».
     var size: String?
     var fps: Int?

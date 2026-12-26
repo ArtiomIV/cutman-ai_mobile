@@ -44,7 +44,7 @@ public final class TakeRecorder: @unchecked Sendable {
     ///   - limit: of a file for the regia.
     ///   - format: size, rate, rotation and the advice of iOS for a content.
     public init(
-        _ take: Take, limit: Int64 = SegmentedRecorder.maxFileBytes, format: (SaveFormat) -> MovieWriter.Format
+        _ take: Take, limit: Int64 = SegmentedRecorder.maxFileBytes, format: (FileFormat) -> MovieWriter.Format
     ) throws {
         self.take = take
         let standard = format(.standard)
@@ -79,13 +79,14 @@ public final class TakeRecorder: @unchecked Sendable {
 
     /// - Parameters:
     ///   - standard: Rec.709, with the LUT if it goes in the video; `nil` = a
-    ///     Log frame that could not be converted: its file goes on without it.
+    ///     Log or HDR frame that could not be converted: its file goes on
+    ///     without it.
     ///   - original: as the camera gave it.
     public func append(standard: CVPixelBuffer?, original: CVPixelBuffer, at time: CMTime) throws {
         // First: the file for the regia.
         if let standard { try main?.append(standard, at: time) }
         if main != nil, missing.isTooMuch(standard == nil) { take.standardMissing() }
-        if let frame = take.plan.second?.format.isLog == true ? original : standard { second?.append(frame, at: time) }
+        if let frame = take.plan.second?.format.isOriginal == true ? original : standard { second?.append(frame, at: time) }
         if main == nil, let stop = second?.stopped { throw Failure.onlyFileStopped(stop.cause) }
     }
 
