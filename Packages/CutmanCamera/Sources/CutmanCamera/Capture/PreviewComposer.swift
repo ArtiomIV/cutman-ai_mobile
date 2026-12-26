@@ -246,13 +246,12 @@ final class PreviewComposer: @unchecked Sendable {
         encoder.setComputePipelineState(pipeline)
         for (index, texture) in bound.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setTexture(look.texture, index: bound.count)
-        var lookParameters = look.parameters
         var parameters = Self.parameters(now, height: CVPixelBufferGetHeight(shown))
         if relit != nil { (parameters.mode.x, parameters.gain) = (3, SIMD4(now.gain, 0)) }
-        var reading = relit.map { LUTRenderer.isLog($0.source) } == true ? LUTRenderer.Reading.appleLog : .rec709
-        encoder.setBytes(&lookParameters, length: MemoryLayout<LoadedLUT.Parameters>.stride, index: 0)
-        encoder.setBytes(&parameters, length: MemoryLayout<Parameters>.stride, index: 1)
-        encoder.setBytes(&reading, length: MemoryLayout<LUTRenderer.Reading>.stride, index: 2)
+        let reading = relit.map { LUTRenderer.isLog($0.source) } == true ? LUTRenderer.Reading.appleLog : .rec709
+        encoder.set(look.parameters, index: 0)
+        encoder.set(parameters, index: 1)
+        encoder.set(reading, index: 2)
         encoder.dispatch(pipeline, over: shown)
         encoder.endEncoding()
 
