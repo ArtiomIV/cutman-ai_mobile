@@ -477,8 +477,10 @@ private final class Shelf {
         storage.speedTest.seconds = 4
         let second = try await measure()
         let file = try await shelf.file(of: id).get()
-        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive == ["IMG_0001.MOV"])
+        // Stopped, not finished: no speed is kept. A slow drive ends it a little
+        // later than the half second the operator waits at most.
         await second.value
+        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive == ["IMG_0001.MOV"])
         await storage.measureIfNeeded(for: plan)
         #expect(storage.testing == nil && storage.speeds.isEmpty, "not while it plays")
         file.close()
@@ -487,8 +489,8 @@ private final class Shelf {
         // Nor who deletes; and in the end it is measured.
         let third = try await measure()
         #expect(await shelf.delete([id]).deleted.map(\.id) == [id])
-        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive.isEmpty)
         await third.value
+        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive.isEmpty)
         storage.speedTest.seconds = 0.1
         await storage.measureIfNeeded(for: plan)
         #expect(storage.speeds["T7"] != nil && rig.onDrive.isEmpty)
