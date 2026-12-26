@@ -402,6 +402,39 @@ struct VideoShapeControllerTests {
         #expect(await camera.change { $0.shape = .auto } && camera.visiblePart == PreviewGeometry.whole)
     }
 
+    /// Chosen while the camera turns on: it is of the first take. While the
+    /// file is being opened it is late.
+    @Test func whileItOpens() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (turningOn, openingTheFile) = (Latch(), Latch())
+        driver.configuring = turningOn
+        driver.opening = openingTheFile
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root), environment: outside.environment)
+        let opened = Task { await camera.open(camera: true, microphone: true) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(camera.state == .off)
+        // It may have to wait for the camera.
+        let chosen = Task { await camera.change { $0.shape = .square } }
+        try await Task.sleep(for: .milliseconds(20))
+        turningOn.open()
+        await opened.value
+        #expect(await chosen.value)
+        #expect(camera.state == .ready && camera.visiblePart.width == 0.5625 && camera.rates[.standard] == 112_500_000)
+        driver.whole = RecordedFile(
+            url: URL(fileURLWithPath: "/"), seconds: 120, bytes: 300_000_000, frames: 3600, dropped: 0)
+        let begun = Task { await camera.record(rotation: 90) }
+        try await until { driver.calls.contains("opening") }
+        #expect(await camera.change { $0.shape = .auto } == false)
+        openingTheFile.open()
+        await begun.value
+        #expect(camera.state == .recording && camera.visiblePart.width == 0.5625)
+        await camera.stop()
+        #expect(camera.rates[.standard] == 150_000_000, "measured as a 1:1")
+        #expect(await camera.change { $0.shape = .auto } && camera.rates[.standard] == 200_000_000)
+        #expect(await camera.change { $0.shape = .fourFive } && camera.rates[.standard] == 140_625_000)
+    }
+
     /// The minutes of one shape say nothing of another.
     @Test func whatItWeighs() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
