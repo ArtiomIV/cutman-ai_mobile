@@ -390,7 +390,7 @@ private final class Shelf {
         // Half of it is not enough.
         try FileManager.default.removeItem(at: rig.store.movieURL(parts[1]))
         #expect(rig.store.recording(parts[1])?.state == .finished && rig.copies([id]) == DriveCopies(nowhere: 1))
-        try rig.store.setGallery(parts[1], .saved("A"))
+        try rig.store.setGallery(parts[1], .saved(localIdentifier: "A"))
         #expect(rig.copies([id]) == DriveCopies(nowhere: 1), "deleted from Photos")
         #expect(rig.copies([id], gallery: ["A"]) == DriveCopies(toSend: 1))
         try FileManager.default.removeItem(at: rig.store.movieURL(parts[0]))
