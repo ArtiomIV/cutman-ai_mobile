@@ -29,6 +29,10 @@ struct CameraScreen: View {
                         .accessibilityHidden(isCovered)
                 }
                 SheetsOverCamera(host: host, model: model, layout: layout).zIndex(1)
+                    .accessibilityHidden(host.driveVideos?.isCovering == true)
+                if let desk = host.driveVideos {
+                    DriveVideosOver(host: host, desk: desk, layout: layout).zIndex(2)
+                }
             }
         }
         .coordinateSpace(name: PictureSlot.space)

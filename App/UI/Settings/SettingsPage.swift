@@ -5,7 +5,7 @@ import SwiftUI
 enum SettingsPage: String, CaseIterable, Identifiable {
     case format, stabilization, light, lut, preset, file, phone
     /// Opened from «File».
-    case saveFormat, savePlace
+    case saveFormat, savePlace, driveVideos
 
     var id: String { rawValue }
 
@@ -16,7 +16,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static let list = tiles + [.phone]
 
     /// The page its way back leads to; `nil` = the tiles.
-    var parent: SettingsPage? { self == .saveFormat || self == .savePlace ? .file : nil }
+    var parent: SettingsPage? {
+        [.saveFormat, .savePlace, .driveVideos].contains(self) ? .file : nil
+    }
 
     /// «Ripristina» in its header. Not where nothing is of the camera.
     var hasRestore: Bool { self != .phone }
@@ -32,6 +34,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .phone: String(localized: "App e telefono")
         case .saveFormat: String(localized: "Salva")
         case .savePlace: String(localized: "Dove salvare")
+        case .driveVideos: String(localized: "Video sul supporto")
         }
     }
 
@@ -48,7 +51,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .light: ISOIcon(position: host.position(.iso))
         case .lut: LUTIcon(colors: .of(lutID: settings?.lutID))
         case .preset: PresetIcon(selection: host.controller?.book.activeID)
-        case .file, .saveFormat, .savePlace: PlainIcon(.file)
+        case .file, .saveFormat, .savePlace, .driveVideos: PlainIcon(.file)
         case .phone: PlainIcon(.info)
         }
     }
@@ -76,6 +79,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             return controller.copiesToGallery ? String(localized: "In galleria") : place
         case .saveFormat: return settings.saveFormat.name
         case .savePlace: return CameraWords.place(controller)
+        case .driveVideos: return host.driveVideos?.shelf.videos.map { String($0.count) } ?? ""
         case .phone: return ""
         }
     }
