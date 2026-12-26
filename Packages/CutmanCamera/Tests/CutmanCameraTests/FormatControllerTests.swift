@@ -163,6 +163,27 @@ struct FormatControllerTests {
         #expect(camera.nextPlan.second?.format.colour == .hdr && driver.given == camera.book.current)
     }
 
+    /// iOS cut the take, and the camera did not take the colours that waited:
+    /// the next one has them, not the Standard in silence.
+    @Test func theColoursThatCouldNotCome() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        driver.framesToFilm = 10
+        #expect(await choose(camera, .hevc, .hdr))
+        #expect(await camera.select(lens: "tele"))
+        await camera.record(rotation: 0)
+        #expect(await camera.select(lens: "wide"))
+        driver.failing.configures = 1
+        driver.emit(.interrupted(.otherApp))
+        try await until { camera.state.isInterrupted && driver.failing.configures == 0 }
+        driver.emit(.interruptionEnded)
+        try await until { !camera.isSessionInterrupted }
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.storage.takePlan?.second?.format.colour == .hdr)
+        #expect(driver.configured?.fileFormat.colour == .hdr)
+        await camera.stop()
+    }
+
     /// The take has only the Standard, made from the frames in HDR: a lens
     /// without it would change its look half way.
     @Test func theColoursOfAStandardAloneStay() async throws {

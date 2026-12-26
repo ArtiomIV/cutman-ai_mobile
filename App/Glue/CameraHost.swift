@@ -496,9 +496,11 @@ final class CameraHost {
         model.cameraStarts(at: parts.now())
         // Still on its way to the side of the shape: it gets there.
         let isTurning = shape.wantsLandscape.map { $0 != place.orientation.isLandscape } ?? false
-        ScreenOrientation.lock(to: isTurning ? nil : place.orientation)
-        let level = await driver.captureRotation()
-        await controller.record(rotation: shape.rotation(held: level, screen: rotation))
+        if !isTurning { ScreenOrientation.lock(to: place.orientation) }
+        let turn = shape.rotation(held: await driver.captureRotation(), screen: rotation)
+        // Of its two sides, the one of the file.
+        if isTurning { ScreenOrientation.lock(to: ScreenOrientation.orientation(turn), isTurning: true) }
+        await controller.record(rotation: turn)
         isStarting = false
         changed()
     }

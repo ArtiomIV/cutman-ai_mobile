@@ -708,6 +708,8 @@ public final class CameraController {
             await change.value
             seen = change
         }
+        // It could not take what is chosen after the last take: not in silence.
+        if given == nil, !isSessionDown { await goBack() }
         guard canRecord else { return }
         fileRotation = rotation
         checkSpace()

@@ -108,6 +108,20 @@ struct VideoShapeHostTests {
         await leave(rig)
     }
 
+    @Test("«Registra» while the screen still turns: kept on the side of the file")
+    func recordedWhileItTurns() async throws {
+        let rig = try await opened(held: 90)
+        rig.host.screen(ScreenPlace(orientation: .portrait))
+        await rig.host.choose(shape: .wide)
+        await until("lying down") { ScreenOrientation.allowed == .landscape }
+        await rig.host.toggleRecording()
+        #expect(rig.host.isRecording && ScreenOrientation.allowed == .landscapeRight, "not both sides")
+        await rig.host.toggleRecording()
+        await until("closed") { rig.store.forRegia.first?.state == .finished }
+        #expect(try await movie(rig).shown == CGSize(width: 640, height: 360))
+        await leave(rig)
+    }
+
     @Test("a sheet, the scanner and «modalità serata» turn as they want; the camera takes its side again")
     func others() async throws {
         let rig = try await opened(held: 0)

@@ -309,6 +309,24 @@ struct DriveVideosTests {
         #expect(rig.isThere(rig.url(0)) && rig.isThere(rig.url(1)))
     }
 
+    @Test("unplugged just after «Elimina»: nothing was deleted, and nothing says so")
+    func unpluggedAfterTheAnswer() async throws {
+        let rig = try await opened(2)
+        let desk = rig.desk
+        desk.select(true)
+        desk.tap(rig.videos[0])
+        desk.askForPicked()
+        rig.drive.plug(false)
+        await CameraLooksTests.until("the drive is gone") { desk.storage.drives.isEmpty }
+        desk.confirm()
+        // The list goes before the first one is deleted.
+        await desk.shelf.refresh()
+        await desk.settled()
+        #expect(desk.card == nil && desk.said == nil && !desk.isSelecting)
+        #expect(rig.model.toast.current?.text == "Il supporto non è collegato.")
+        #expect(rig.isThere(rig.url(0)) && rig.isThere(rig.url(1)))
+    }
+
     // MARK: - With the camera
 
     @Test("a take on the drive is in the list; while the camera records there is none")

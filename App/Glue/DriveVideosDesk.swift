@@ -173,7 +173,11 @@ final class DriveVideosDesk {
             let result = await shelf.delete(videos.map(\.id))
             isSelecting = false
             marked = []
-            if result.kept.isEmpty {
+            if result.kept.isEmpty, result.deleted.isEmpty {
+                // Pulled out before the first one: the list is empty.
+                card = nil
+                refuse(.disconnected)
+            } else if result.kept.isEmpty {
                 card = nil
                 say(DriveVideoWords.deleted(result))
             } else {

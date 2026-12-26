@@ -206,26 +206,29 @@ public final class RecordingStore: @unchecked Sendable {
         isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable
     ) async -> [StoredRecording] {
         var recovered: [StoredRecording] = []
-        for item in claim({ $0.drive?.bookmark == nil }) {
+        for item in claim({ $0.state == .recording && $0.kind.drive?.bookmark == nil }) {
             defer { release(item) }
             if item.kind.drive != nil {
                 // Cut in its first moments: it may be there, and its name is
                 // all there is.
                 if let kept = try? change(item.id, { $0.state = .broken }) { lock.withLock { lost.append(kept) } }
-            } else if let kept = await judge(item, movieURL(item.id), isPlayable) {
-                recovered.append(kept)
+            } else {
+                let url = movieURL(item.id)
+                let bytes = await Blocking.run { Self.size(url) } ?? 0
+                if let kept = await judge(item, bytes, { await isPlayable(url) }) { recovered.append(kept) }
             }
         }
         return recovered
     }
 
     /// The same for the files cut on a drive, when one is connected. It takes
-    /// as long as the drive does.
+    /// as long as the drive does. Also those that did not play: a drive about
+    /// to go answers badly for a good file.
     public func recoverFromDrives(
         isPlayable: @Sendable (URL) async -> Bool = RecordingStore.isPlayable
     ) async -> [StoredRecording] {
         var recovered: [StoredRecording] = []
-        for item in claim({ $0.drive?.bookmark != nil }) {
+        for item in claim({ $0.state != .finished && $0.kind.drive?.bookmark != nil }) {
             defer { release(item) }
             // Its drive is not here: looked at again another time.
             guard let bookmark = item.kind.drive?.bookmark,
@@ -234,9 +237,7 @@ public final class RecordingStore: @unchecked Sendable {
             let url = file.url
             let playable = await isPlayable(url)
             // Pulled out meanwhile: nothing is known of it.
-            if await Blocking.run({ FileManager.default.fileExists(atPath: url.path) }),
-                let kept = await judge(item, url, { _ in playable })
-            {
+            if let bytes = await Blocking.run({ Self.size(url) }), let kept = await judge(item, bytes, { playable }) {
                 recovered.append(kept)
             }
             await Blocking.run { file.close() }
@@ -256,10 +257,10 @@ public final class RecordingStore: @unchecked Sendable {
     }
 
     /// Those nobody writes nor judges now, oldest first.
-    private func claim(_ isWanted: (RecordingKind) -> Bool) -> [StoredRecording] {
+    private func claim(_ isWanted: (StoredRecording) -> Bool) -> [StoredRecording] {
         lock.withLock {
             let mine = items.values.filter {
-                $0.state == .recording && isWanted($0.kind) && !active.contains($0.id) && !judged.contains($0.id)
+                isWanted($0) && !active.contains($0.id) && !judged.contains($0.id)
             }
             judged.formUnion(mine.map(\.id))
             return mine.sorted { $0.startedAt < $1.startedAt }
@@ -270,13 +271,13 @@ public final class RecordingStore: @unchecked Sendable {
 
     /// - Returns: the recording, if it plays. Never written = no trace.
     private func judge(
-        _ item: StoredRecording, _ url: URL, _ isPlayable: @Sendable (URL) async -> Bool
+        _ item: StoredRecording, _ bytes: Int64, _ isPlayable: @Sendable () async -> Bool
     ) async -> StoredRecording? {
-        guard await Blocking.run({ Self.size(url) }) > 0 else {
+        guard bytes > 0 else {
             discardEmpty(item.id)
             return nil
         }
-        let playable = await isPlayable(url)
+        let playable = await isPlayable()
         let settled = try? change(item.id) { $0.state = playable ? .finished : .broken }
         return playable ? settled : nil
     }
@@ -292,7 +293,7 @@ public final class RecordingStore: @unchecked Sendable {
             lock.withLock { _ = active.remove(id) }
             return nil
         }
-        guard Self.size(movieURL(id)) > 0 else {
+        guard Self.size(movieURL(id)) ?? 0 > 0 else {
             discardEmpty(id)
             return nil
         }
@@ -302,8 +303,9 @@ public final class RecordingStore: @unchecked Sendable {
         return (state, seconds ?? 0)
     }
 
-    private static func size(_ url: URL) -> Int64 {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64 ?? 0
+    /// `nil` = it is not there, or its drive does not say.
+    private static func size(_ url: URL) -> Int64? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64
     }
 
     public static let isPlayable: @Sendable (URL) async -> Bool = { await playableSeconds($0) != nil }

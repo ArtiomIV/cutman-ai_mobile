@@ -445,6 +445,20 @@ private final class Shelf {
         #expect(found.isEmpty && rig.store.recording(id)?.state == .recording && rig.store.hasCutOnDrive)
     }
 
+    /// A drive about to go says that a good file does not play.
+    @Test func judgedBadlyThenAgain() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let id = try rig.add("IMG_0001.MOV", 0, isFinished: false)
+        _ = await rig.store.recoverFailed(id)
+        #expect(await rig.store.recoverFromDrives { _ in false }.isEmpty)
+        #expect(rig.store.recording(id)?.state == .broken && !rig.store.hasCutOnDrive)
+        #expect(await rig.store.recoverFromDrives { _ in true }.map(\.id) == [id])
+        #expect(rig.store.recording(id)?.state == .finished)
+        #expect(await rig.store.recoverFromDrives { _ in false }.isEmpty)
+        #expect(rig.store.recording(id)?.state == .finished, "a good one is not judged again")
+    }
+
     /// The speed test would measure them too, and they would wait for it.
     @Test func theSpeedTestAndTheVideosTakeTurns() async throws {
         let rig = try await Shelf()

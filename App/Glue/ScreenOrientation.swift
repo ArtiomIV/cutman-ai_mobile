@@ -14,9 +14,11 @@ enum ScreenOrientation {
     private static var isLandscapeKept: Bool?
 
     /// `nil` = free again.
-    static func lock(to orientation: UIInterfaceOrientation?) {
+    /// - Parameter isTurning: the screen is not on that side yet.
+    static func lock(to orientation: UIInterfaceOrientation?, isTurning: Bool = false) {
         locked = orientation
         update()
+        if isTurning { turn(to: allowed) }
     }
 
     /// Lying down (both ways) or upright, however the phone is held; `nil` =
