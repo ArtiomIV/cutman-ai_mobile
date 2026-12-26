@@ -71,12 +71,33 @@ struct FormatControllerTests {
         #expect(camera.refusal?.text.contains("non ha l'HDR a 30 fps") == true)
         #expect(await camera.change { $0.custom.megabits = 30 } == false, "it is the file being written")
         #expect(camera.refusal == .whileRecording([.custom]))
+        #expect(camera.refusal?.text.contains("non si cambiano formato e stabilizzazione") == true)
         await camera.stop()
         #expect(await camera.select(lens: "tele"))
         #expect(driver.configured?.fileFormat == .standard && camera.book.current.saveFormat == .custom)
         #expect(camera.nextPlan.second == nil && camera.nextPlan.notice?.title == "HEVC HDR non disponibile")
         #expect(await camera.select(lens: "wide"))
         #expect(camera.nextPlan.second?.format.colour == .hdr && camera.nextPlan.notice == nil, "it comes back")
+    }
+
+    /// The file does not change: a preset is not refused for «Personalizzato»
+    /// when nobody uses it, and its values come with it.
+    @Test func aPresetWithACustomFormatNotInUse() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        #expect(try await camera.use { _ = try $0.create(named: "Ring") })
+        let ring = try #require(camera.book.activeID)
+        #expect(await camera.change { $0.custom.megabits = 120 })
+        #expect(!camera.book.isModified)
+        await camera.record(rotation: 0)
+        let done = try await camera.selectPreset(ring)
+        #expect(done.isApplied && camera.refusal == nil && camera.book.current.custom == CustomFormat())
+        let undo = try #require(done.undo)
+        #expect(await camera.undoPreset(undo) && camera.book.current.custom.megabits == 120)
+        #expect(try await camera.restore(.app).isApplied && camera.book.current == CameraSettings())
+        #expect(await choose(camera, .hevc, .hdr) == false)
+        #expect(camera.refusal == .whileRecording([.saveFormat, .custom]))
+        await camera.stop()
     }
 
     @Test func h264WhereItCannotBe() async throws {

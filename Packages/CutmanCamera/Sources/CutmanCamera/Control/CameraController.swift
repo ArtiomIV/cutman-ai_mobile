@@ -609,8 +609,10 @@ public final class CameraController {
     public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
         guard state.isWriting else { return nil }
         let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat, .custom]
-        let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
+        var changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
             .filter(fixed.contains)
+        // Other words for the same file.
+        if settings.fileFormat == book.current.fileFormat { changed.removeAll { [.saveFormat, .custom].contains($0) } }
         return changed.isEmpty ? nil : .whileRecording(changed)
     }
 

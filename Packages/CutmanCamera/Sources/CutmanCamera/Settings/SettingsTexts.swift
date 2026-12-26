@@ -48,9 +48,18 @@ extension CameraSettings {
             .lutIntensity, { ScreenLanguage.percent(Self.whole(Double($0.lutIntensity) * 100)) }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
         compare(.saveFormat, { $0.saveFormat.name }, saveFormat == preset.saveFormat)
-        compare(.custom, { $0.custom.file.fullName }, custom == preset.custom)
+        compare(.custom, { $0.custom.file.fullName }, custom == preset.custom || !usesCustom(or: preset))
         return found
     }
+
+    /// The values of «Personalizzato» count only where it is in use.
+    func isSame(as other: CameraSettings) -> Bool {
+        var other = other
+        if !usesCustom(or: other) { other.custom = custom }
+        return self == other
+    }
+
+    private func usesCustom(or other: CameraSettings) -> Bool { saveFormat == .custom || other.saveFormat == .custom }
 
     // MARK: - Values
 
@@ -149,7 +158,8 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
 
 /// Why a change of the settings, or a preset, was not applied.
 public enum ChangeRefusal: Sendable, Equatable {
-    /// They change the shape of the file being written.
+    /// They change the file being written: all of «Formato», and the
+    /// stabilization.
     case whileRecording([SettingDifference.Setting])
     case cameraFailed
     /// A lens that cannot go on with the colours being recorded.
@@ -159,10 +169,10 @@ public enum ChangeRefusal: Sendable, Equatable {
         switch self {
         case .whileRecording(let settings):
             settings.isEmpty
-                ? String(localized: "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova.")
+                ? String(localized: "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova.")
                 : String(
                     localized:
-                        "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
+                        "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
                 )
         case .lensWithout(let colour, let fps):
             colour == .hdr

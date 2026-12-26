@@ -78,7 +78,7 @@ struct SettingsTextsTests {
             $0.lutID = BuiltInLUT.warm.rawValue
             $0.lutIntensity = 0.8
             $0.lutInVideo = false
-            $0.saveFormat = .log
+            $0.saveFormat = .custom
             $0.custom.codec = .h264
         }
         let found = other.differences(from: CameraSettings(), lutName: name)

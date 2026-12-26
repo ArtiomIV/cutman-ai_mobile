@@ -9146,36 +9146,36 @@
         }
       }
     },
-    "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (%@)." : {
+    "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova (%@)." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolution, FPS and stabilization can't be changed while recording. Stop the recording and try again (%@)."
+            "value" : "Format and stabilization can't be changed while recording. Stop the recording and try again (%@)."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (%@)."
+            "value" : "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova (%@)."
           }
         }
       }
     },
-    "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova." : {
+    "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolution, FPS and stabilization can't be changed while recording. Stop the recording and try again."
+            "value" : "Format and stabilization can't be changed while recording. Stop the recording and try again."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova."
+            "value" : "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova."
           }
         }
       }

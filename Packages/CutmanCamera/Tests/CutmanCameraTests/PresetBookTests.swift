@@ -16,6 +16,29 @@ struct PresetBookTests {
         #expect(book.active?.settings.iso == .fixed(800))
     }
 
+    /// Values nobody uses: no asterisk, but they go away and come back with
+    /// the others.
+    @Test func theValuesOfACustomFormatNotInUse() throws {
+        var book = PresetBook()
+        try book.create(named: "Ring")
+        book.current.custom.megabits = 120
+        let before = book
+        #expect(!book.isModified && book.differences(lutName: { _ in "" }).isEmpty)
+        let restored = try #require(try book.restore(.preset))
+        #expect(book.current.custom == CustomFormat())
+        book.undo(restored)
+        let selected = try #require(try book.select(before.presets[0].id))
+        #expect(book.current.custom == CustomFormat())
+        book.undo(selected)
+        #expect(book == before)
+        try book.saveToActive()
+        #expect(book.active?.settings.custom.megabits == 120)
+        book.current.saveFormat = .custom
+        #expect(book.isModified && book.differences(lutName: { _ in "" }).map(\.setting) == [.saveFormat])
+        book.current.custom.megabits = 80
+        #expect(book.differences(lutName: { _ in "" }).map(\.setting) == [.saveFormat, .custom])
+    }
+
     /// The values, the preset in use and its asterisk; the saved ones never.
     @Test(arguments: [PresetBook.Origin.preset, .app]) func restoringAndBack(origin: PresetBook.Origin) throws {
         var book = PresetBook()
