@@ -92,7 +92,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ on %@ is not the one the app recorded any more: the app does not open or delete it."
+            "value" : "%@ on %@ is not the one the app recorded any more: the app doesn't open or delete it."
           }
         },
         "it" : {
@@ -936,13 +936,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld video is still to be sent to the control room: its Standard is on the phone and is not touched."
+                  "value" : "%lld video is still to be sent to the control room: its Standard is on the phone and isn't touched."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld videos are still to be sent to the control room: their Standard is on the phone and is not touched."
+                  "value" : "%lld videos are still to be sent to the control room: their Standard is on the phone and isn't touched."
                 }
               }
             }
@@ -1508,7 +1508,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It goes from the storage at once and cannot be recovered."
+            "value" : "It goes from the storage at once and can't be recovered."
           }
         },
         "it" : {
@@ -1525,7 +1525,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "They go from the storage at once and cannot be recovered."
+            "value" : "They go from the storage at once and can't be recovered."
           }
         },
         "it" : {
@@ -1760,7 +1760,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The file is not the one recorded any more: the app does not touch it."
+            "value" : "The file is not the one recorded any more: the app doesn't touch it."
           }
         },
         "it" : {
@@ -1811,7 +1811,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The storage does not allow files to be deleted."
+            "value" : "The storage doesn't allow files to be deleted."
           }
         },
         "it" : {
@@ -1981,7 +1981,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cannot be read"
+            "value" : "Can't be read"
           }
         },
         "it" : {
@@ -1998,7 +1998,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Do not unplug the storage."
+            "value" : "Don't unplug the storage."
           }
         },
         "it" : {
@@ -2049,7 +2049,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To see the videos the app needs your permission: give it in «Save to»."
+            "value" : "To see the videos the app needs your permission: give it in “Save to”."
           }
         },
         "it" : {
@@ -2117,7 +2117,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This iPhone does not use external storage."
+            "value" : "This iPhone can't use external storage."
           }
         },
         "it" : {
@@ -2134,7 +2134,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This video cannot be read: with «Select» you can delete it."
+            "value" : "This video can't be read: with “Select” you can delete it."
           }
         },
         "it" : {
