@@ -124,6 +124,8 @@ final class CameraHost {
     /// Only the picture on the screen (`CameraHost+Clean`). Never kept for
     /// the next launch.
     var isClean = false
+    /// «Video sul supporto»; `nil` until there is a camera to ask for the drives.
+    private(set) var driveVideos: DriveVideosDesk?
     /// What was already wrong when the controls went away.
     @ObservationIgnored var knownTroubles: Set<Trouble> = []
     @ObservationIgnored let parts: CameraParts
@@ -138,6 +140,7 @@ final class CameraHost {
     @ObservationIgnored private var sceneIsOn = false
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var scannerIsShown = false
+    @ObservationIgnored private var movieIsShown = false
     @ObservationIgnored private var wanted = false
     @ObservationIgnored private(set) var isOpen = false
     /// Opening and closing, one at a time, in the order they were asked.
@@ -261,6 +264,14 @@ final class CameraHost {
         await settled()
     }
 
+    /// A video of a drive is being watched: the camera is closed meanwhile, its
+    /// memory and the sound are for the player.
+    func movie(isShown: Bool) async {
+        movieIsShown = isShown
+        changed()
+        await settled()
+    }
+
     /// Everything asked so far is done: the camera is open or closed, and the
     /// recordings closed are in the queue. The gallery copies may go on.
     func settled() async {
@@ -332,6 +343,7 @@ final class CameraHost {
         controller.setPreviewRotation(rotation)
         followDrives(of: controller)
         self.controller = controller
+        driveVideos = DriveVideosDesk(host: self, store: store, storage: controller.storage)
         freeBytes = space.bytes
         track()
     }
@@ -381,13 +393,13 @@ final class CameraHost {
 
     private func updateLife() {
         let wants =
-            sceneIsOn && !scannerIsShown && !model.isScannerOpen
+            sceneIsOn && !scannerIsShown && !model.isScannerOpen && !movieIsShown
             && !model.isEveningMode && access == .ready
         guard wants != wanted else { return }
         wanted = wants
         parts.journal?.add(
             "camera \(wants ? "wanted" : "not wanted"): scene \(sceneIsOn), scanner \(scannerIsShown || model.isScannerOpen), "
-                + "evening \(model.isEveningMode), permissions \(access)")
+                + "movie \(movieIsShown), evening \(model.isEveningMode), permissions \(access)")
         if wants {
             after { host in
                 if host.wanted, !host.isOpen { await host.open() }

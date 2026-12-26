@@ -45,6 +45,10 @@ struct PlainIcon: View {
         case back, forward, close, plus, check, more, info, edit
         case monitor, qr, wifi, usb, moon, file, gallery, film
         case compare, zebra, audio, antiflicker
+        case play, pause, trash
+
+        /// Drawn full, not as lines.
+        fileprivate var isFull: Bool { self == .more || self == .play || self == .pause }
     }
 
     let name: Name
@@ -55,7 +59,7 @@ struct PlainIcon: View {
 
     var body: some View {
         IconStack {
-            if name == .more {
+            if name.isFull {
                 IconArea(path: name.path)
             } else {
                 IconLine(path: name.path)
@@ -95,6 +99,9 @@ extension PlainIcon.Name {
         case .zebra: Self.picture + Path(svg: "M7 19l7-14M12 19l7-13M4 15l5-10")
         case .audio: Path(svg: "M5 10v4M9 6.5v11M13 9v6M17 4.5v15M21 10.5v3")
         case .antiflicker: Path(svg: "M3 12c1.5-6 3-6 4.5 0s3 6 4.5 0 3-6 4.5 0 3 6 4.5 0")
+        case .play: Path(svg: "M8 5.2L19 12L8 18.8Z")
+        case .pause: .box(7, 5, 3.4, 14, corner: 1.2) + .box(13.6, 5, 3.4, 14, corner: 1.2)
+        case .trash: Path(svg: "M5 7h14M9.5 7V4.6h5V7M6.8 7l.9 12.4h8.6L17.2 7M10.4 10.5v5.4M13.6 10.5v5.4")
         }
     }
 }

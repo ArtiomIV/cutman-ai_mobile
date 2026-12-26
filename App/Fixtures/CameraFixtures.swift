@@ -501,6 +501,7 @@
                     dial.behind = 0
                 }
                 if Self.wantedPage != nil { Self.openSettings(host) }
+                await DriveVideosFixture.requested?.play(host)
             default:
                 break
             }

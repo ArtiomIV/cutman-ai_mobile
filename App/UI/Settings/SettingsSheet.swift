@@ -31,6 +31,7 @@ struct SettingsSheet: View {
                 }
             }
             .undoBar(host, isShown: page != nil)
+            .driveVideosBar(host, isShown: page == .driveVideos)
         }
         .onAppear { host.watchValues(true, for: "settings") }
         .onDisappear {
@@ -67,6 +68,7 @@ private struct SettingsRows: Hashable {
             settings.shutter == .auto, settings.lutID, settings.lutInVideo, settings.saveFormat, controller.lensID,
             controller.book.activeID, controller.book.isModified, controller.book.presets.count, controller.luts.count,
             controller.copiesToGallery, CameraWords.place(controller), host.waitingForCopy.count, host.isRecording,
+            host.driveVideos?.shelf.videos?.map(\.id),
         ]
     }
 }
@@ -92,6 +94,8 @@ private struct SettingsPageContent: View {
                 case .file: FilePage(host: host, controller: controller)
                 case .saveFormat: SaveFormatPage(host: host, controller: controller)
                 case .savePlace: SavePlacePage(host: host, controller: controller)
+                case .driveVideos:
+                    if let desk = host.driveVideos { DriveVideosPage(host: host, desk: desk) }
                 case .phone: EmptyView()
                 }
             }
