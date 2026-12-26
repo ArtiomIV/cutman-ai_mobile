@@ -319,7 +319,7 @@ enum CameraWords {
     /// preset is; after the ISO only what is fixed, and the antiflicker.
     static func values(_ settings: CameraSettings, lutName: (String?) -> String) -> String {
         var parts = [
-            "\(resolution(settings.resolution)) \(settings.wantedFPS)",
+            size(settings, fps: settings.wantedFPS),
             settings.lutID == nil
                 ? String(localized: "Nessun LUT") : lutName(settings.lutID), stabilization(settings.stabilization),
             settings.iso.value == nil ? String(localized: "ISO auto") : "ISO \(CameraSettings.text(iso: settings.iso))",
@@ -330,6 +330,11 @@ enum CameraWords {
         if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
         if settings.fileFormat != .standard { parts.append(settings.fileFormat.fullName) }
         return parts.joined(separator: " · ")
+    }
+
+    /// «4K 30», «4K 30 · 4:5».
+    static func size(_ settings: CameraSettings, fps: Int) -> String {
+        "\(resolution(settings.resolution)) \(fps)" + (settings.shape == .auto ? "" : " · \(settings.shape.text)")
     }
 
     // MARK: - Lens and rate

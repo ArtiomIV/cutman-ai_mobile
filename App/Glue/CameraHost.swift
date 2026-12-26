@@ -129,6 +129,10 @@ final class CameraHost {
     var isClean = false
     /// «Video sul supporto»; `nil` until there is a camera to ask for the drives.
     private(set) var driveVideos: DriveVideosDesk?
+    /// How the phone is held, in degrees as for `rotation`; `nil` = not known,
+    /// or not asked yet (`CameraHost+Shape`).
+    var held: Int?
+    @ObservationIgnored var holdFollower: Task<Void, Never>?
     /// What was already wrong when the controls went away.
     @ObservationIgnored var knownTroubles: Set<Trouble> = []
     @ObservationIgnored let parts: CameraParts
@@ -243,6 +247,7 @@ final class CameraHost {
         self.place = place
         // The same turn as the picture: it decides where «left» is.
         controller?.setPreviewRotation(rotation)
+        followShape()
     }
 
     /// The scanner has a camera session of its own: never both.
@@ -489,9 +494,11 @@ final class CameraHost {
         // Before the first wait: from here nothing takes the screen away.
         model.isCameraRecording = true
         model.cameraStarts(at: parts.now())
-        ScreenOrientation.lock(to: place.orientation)
+        // Still on its way to the side of the shape: it gets there.
+        let isTurning = shape.wantsLandscape.map { $0 != place.orientation.isLandscape } ?? false
+        ScreenOrientation.lock(to: isTurning ? nil : place.orientation)
         let level = await driver.captureRotation()
-        await controller.record(rotation: level ?? rotation)
+        await controller.record(rotation: shape.rotation(held: level, screen: rotation))
         isStarting = false
         changed()
     }
@@ -538,9 +545,12 @@ final class CameraHost {
 
     var isInSight: Bool { !isClean && isInFront }
 
+    /// Open, and not about to be closed for another screen.
+    var isInUse: Bool { isOpen && wanted }
+
     /// The camera works, with no sheet, question or other screen over it.
     var isInFront: Bool {
-        cut == nil && model.sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
+        cut == nil && model.sheet == nil && sceneIsActive && isInUse && !scannerIsShown && !model.isScannerOpen
             && !model.isEveningMode
     }
 
@@ -731,6 +741,7 @@ final class CameraHost {
         model.isCameraRecording = isStarting || isRecording
         // Locked by `record`, to the way the screen was then.
         if !isStarting, !isRecording { ScreenOrientation.lock(to: nil) }
+        followShape()
         followClosed()
         followStorage()
         followTroubles()

@@ -20,6 +20,11 @@ struct FormatPage: View {
         }
         .disabled(host.isRecording)
         Card {
+            SectionTitle(String(localized: "Proporzioni"))
+            ShapeTiles(host: host, selected: controller.book.current.shape)
+        }
+        .disabled(host.isRecording)
+        Card {
             SectionTitle(String(localized: "Qualità"))
             ForEach(SaveFormat.allCases, id: \.self, content: row)
             if controller.book.current.saveFormat == .custom { CustomFormatChoices(host: host, controller: controller) }
@@ -165,7 +170,7 @@ struct FormatBar: View {
         let format = plan.second?.format ?? .standard
         let left = [controller.minutesLeft, controller.driveMinutesLeft].compactMap(\.self).min()
         let what =
-            "\(CameraWords.resolution(controller.book.current.resolution)) \(controller.usedFPS) · \(format.codec.name) · \(format.colour.name)"
+            "\(CameraWords.size(controller.book.current, fps: controller.usedFPS)) · \(format.codec.name) · \(format.colour.name)"
         HStack(spacing: 10) {
             Text(left.map(CameraWords.minutes) ?? "–")
                 .condensed(.title2, .bold)

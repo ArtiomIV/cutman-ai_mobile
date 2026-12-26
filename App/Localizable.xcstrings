@@ -1638,6 +1638,23 @@
         }
       }
     },
+    "Come tieni il telefono: 9:16 in piedi, 16:9 sdraiato." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As you hold the phone: 9:16 upright, 16:9 lying down."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come tieni il telefono: 9:16 in piedi, 16:9 sdraiato."
+          }
+        }
+      }
+    },
     "Consenti il supporto esterno" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2008,6 +2025,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ProRes sul telefono: %@, ancora %@."
+          }
+        }
+      }
+    },
+    "Quadrato. Il file esce già così." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Square. The file already comes out like this."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quadrato. Il file esce già così."
           }
         }
       }
@@ -5705,6 +5739,23 @@
         }
       }
     },
+    "Gira il telefono: adesso è %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn the phone: it is %@ now"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gira il telefono: adesso è %@"
+          }
+        }
+      }
+    },
     "Già in regia: consegnato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6857,6 +6908,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il video è a metà invio (%@). Toglierlo?"
+          }
+        }
+      }
+    },
+    "Il video è senza immagini" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video has no pictures"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il video è senza immagini"
           }
         }
       }
@@ -8942,6 +9010,40 @@
         }
       }
     },
+    "Lo schermo resta in verticale." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen stays upright."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo schermo resta in verticale."
+          }
+        }
+      }
+    },
+    "Lo schermo si gira da solo: gira anche il telefono." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen turns by itself: turn the phone too."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo schermo si gira da solo: gira anche il telefono."
+          }
+        }
+      }
+    },
     "Lontano" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10387,6 +10489,23 @@
         }
       }
     },
+    "Per il feed di Instagram. Il file esce già così." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the Instagram feed. The file already comes out like this."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per il feed di Instagram. Il file esce già così."
+          }
+        }
+      }
+    },
     "Per il telefono sul treppiede." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10774,6 +10893,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prima · %@"
+          }
+        }
+      }
+    },
+    "Proporzioni" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aspect ratio"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporzioni"
+          }
+        }
+      }
+    },
+    "Proporzioni %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aspect ratio %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporzioni %@"
           }
         }
       }
@@ -14028,6 +14181,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tolto dalla lista: il video resta in galleria."
+          }
+        }
+      }
+    },
+    "Torna ad Auto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Auto"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Torna ad Auto"
           }
         }
       }

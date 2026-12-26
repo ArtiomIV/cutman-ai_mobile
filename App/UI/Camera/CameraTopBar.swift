@@ -91,19 +91,24 @@ struct CameraTopBar: View {
         let settings = controller.book.current
         let fps = controller.active?.fps ?? settings.wantedFPS
         let resolution = CameraWords.resolution(settings.resolution)
+        let shape = settings.shape == .auto ? nil : settings.shape.text
+        let size = [shape, resolution].compactMap(\.self).joined(separator: ", ")
         return Button {
             host.isFormatOpen.toggle()
         } label: {
-            Text("\(resolution) \(fps)")
-                .monospacedDigit()
-                .foregroundStyle(host.isFormatOpen ? Palette.yellow : Palette.text)
-                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                if let shape { Text(shape).foregroundStyle(Palette.yellow) }
+                Text("\(resolution) \(fps)")
+                    .monospacedDigit()
+                    .foregroundStyle(host.isFormatOpen ? Palette.yellow : Palette.text)
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(host.isRecording || controller.state == .off)
         .fixedSize()
-        .accessibilityLabel("Formato, \(resolution), \(String(fps)) fps")
+        .accessibilityLabel("Formato, \(size), \(String(fps)) fps")
         .accessibilityHint(host.isRecording
                 ? String(localized: "Bloccato mentre registri")
                 : String(localized: "Obiettivo, risoluzione e fotogrammi"))

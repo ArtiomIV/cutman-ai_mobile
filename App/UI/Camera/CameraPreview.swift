@@ -108,7 +108,10 @@ extension PreviewGeometry {
 
     /// Where a point of the sensor is in the picture: the way back of
     /// `sensorPoint(at:)`.
-    static func viewPoint(of point: SIMD2<Double>, in size: CGSize, rotation: Int) -> CGPoint {
+    static func viewPoint(
+        of place: SIMD2<Double>, in size: CGSize, rotation: Int, part: CGRect = PreviewGeometry.whole
+    ) -> CGPoint {
+        let point = SIMD2((place.x - part.minX) / part.width, (place.y - part.minY) / part.height)
         let shown: (x: Double, y: Double) =
             switch rotation {
             case 90: (1 - point.y, point.x)
