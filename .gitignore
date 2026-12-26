@@ -23,3 +23,4 @@ App/Info.plist
 
 # Local hosts/users for the scripts (see local.env usage in scripts/mac-test.sh)
 local.env
+__pycache__/
