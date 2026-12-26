@@ -89,7 +89,7 @@ public final class MovieWriter: @unchecked Sendable {
                 if content.isOriginal {
                     settings[AVVideoCodecKey] = AVVideoCodecType.hevc
                     compression[profile] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
-                } else if compression[profile] as? String == kVTProfileLevel_HEVC_Main10_AutoLevel as String {
+                } else {
                     compression[profile] = kVTProfileLevel_HEVC_Main_AutoLevel as String
                 }
             case .h264:
@@ -100,6 +100,7 @@ public final class MovieWriter: @unchecked Sendable {
                 // Its kind is its quality: nothing to ask of the encoder.
                 compression = [:]
             }
+            if !content.isOriginal { Self.ofHDR.forEach { compression[$0 as String] = nil } }
             if let megabits = content.megabits {
                 compression[AVVideoAverageBitRateKey] = megabits * 1_000_000
                 // It would win over the rate.
@@ -107,6 +108,16 @@ public final class MovieWriter: @unchecked Sendable {
             }
             settings[AVVideoCompressionPropertiesKey] = compression.isEmpty ? nil : compression
             return settings
+        }
+
+        /// In the advice of a session in HDR; wrong in a file in Rec.709.
+        private static var ofHDR: [CFString] {
+            [
+                kVTCompressionPropertyKey_HDRMetadataInsertionMode, kVTCompressionPropertyKey_PreserveDynamicHDRMetadata,
+                kVTCompressionPropertyKey_MasteringDisplayColorVolume, kVTCompressionPropertyKey_ContentLightLevelInfo,
+                kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_TransferFunction,
+                kVTCompressionPropertyKey_YCbCrMatrix,
+            ]
         }
     }
 
