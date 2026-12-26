@@ -21,7 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// «Ripristina» in its header. Not where nothing is of the camera.
-    var hasRestore: Bool { self != .phone }
+    var hasRestore: Bool { self != .phone && self != .driveVideos }
 
     var title: String {
         switch self {
