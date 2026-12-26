@@ -15,7 +15,7 @@ struct SettingsPageTests {
         let rig = try await Looks.opened()
         func value(_ page: SettingsPage) -> String { page.value(rig.host) }
         #expect(SettingsPage.tiles.map(value) == [
-            "4K · 30 fps", "Standard", "ISO auto · 50 Hz", "Nessuno", "Nessuno", "In galleria",
+            "4K 30 · Standard", "Standard", "ISO auto · 50 Hz", "Nessuno", "Nessuno", "In galleria",
         ])
         await rig.host.choose(lut: BuiltInLUT.contrast.rawValue)
         #expect(await rig.host.createPreset(named: "Interno") == nil)
@@ -25,7 +25,7 @@ struct SettingsPageTests {
             $0.resolution = .hd1080
             $0.wantedFPS = 120
         }
-        #expect(value(.format) == "1080p · 120 fps")
+        #expect(value(.format) == "1080p 120 · Standard")
         #expect(value(.stabilization) == "Spenta", "above 60 there is none, whatever was chosen")
         #expect(value(.light) == "ISO 640" && value(.lut) == "Contrasto")
         await rig.host.change { $0.antiflicker = .hz60 }
@@ -77,6 +77,9 @@ struct SettingsPageTests {
         settings.antiflicker = .off
         #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K")
         settings.saveFormat = .log
-        #expect(CameraWords.values(settings, lutName: name).hasSuffix("4500K · Log"), "«Salva» is part of a preset")
+        #expect(CameraWords.values(settings, lutName: name).hasSuffix("4500K · Log"), "«Qualità» is part of a preset")
+        settings.saveFormat = .custom
+        settings.custom.colour = .hdr
+        #expect(CameraWords.values(settings, lutName: name).hasSuffix("4500K · HEVC HDR 60 Mb/s"))
     }
 }

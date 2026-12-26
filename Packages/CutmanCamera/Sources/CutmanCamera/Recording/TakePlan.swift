@@ -1,7 +1,7 @@
 import Foundation
 
-/// The files of the next take, decided before it starts from «Salva», «Dove
-/// salvare» and what is connected.
+/// The files of the next take, decided before it starts from «Formato», «File»
+/// and what is connected.
 public struct TakePlan: Sendable, Equatable {
     /// The Standard on the phone. Whether the regia gets it now, later by hand
     /// or never is not decided here.
@@ -19,12 +19,12 @@ public struct TakePlan: Sendable, Equatable {
             case drive(id: String, name: String)
         }
 
-        public var format: SaveFormat
+        public var format: FileFormat
         public var place: Place
 
         public var isOnDrive: Bool { place != .phone }
 
-        public init(format: SaveFormat, place: Place) {
+        public init(format: FileFormat, place: Place) {
             self.format = format
             self.place = place
         }
@@ -53,18 +53,19 @@ public struct TakePlan: Sendable, Equatable {
     ///   - drives: those connected now.
     ///   - busy: the ids of those that do not answer.
     ///   - notWritable: of those that refuse every file.
+    ///   - speeds: of those that were measured.
     public init(
-        format wanted: SaveFormat, target: SaveTarget, now: SaveConditions, drives: [ExternalDrive] = [],
-        busy: Set<String> = [], notWritable: Set<String> = [], access: DriveAccess = .granted,
-        mode: Mode = TakePlan.defaultMode
+        format wanted: FileFormat, target: SaveTarget, now: SaveConditions, drives: [ExternalDrive] = [],
+        busy: Set<String> = [], notWritable: Set<String> = [], speeds: [String: DriveSpeed] = [:],
+        access: DriveAccess = .granted, mode: Mode = TakePlan.defaultMode
     ) {
         var format = wanted
         var target = target
         // Not sent by itself, it is picked in the gallery.
         let forRegia = now.regia == .notInUse ? nil : Main(galleryCopy: now.regia == .byHand)
-        if SaveRules.refusal(format, now) != nil {
-            format = format == .logProRes && now.hasLog ? .log : .standard
-            notice = .formatChanged(from: wanted, to: format)
+        if let why = SaveRules.refusal(format, now) {
+            format = SaveRules.instead(of: format, now)
+            notice = .formatChanged(from: wanted, to: format, why: why)
         }
         if case .drive(let id, _) = target {
             let drive = drives.first { $0.id == id }
@@ -81,6 +82,10 @@ public struct TakePlan: Sendable, Equatable {
                     drive?.fitness == .full ? .full : nil
                 }
             if let drive, unready == nil {
+                if let why = SaveRules.refusal(format, on: speeds[id], now) {
+                    format = SaveRules.instead(of: format, now)
+                    notice = .tooSlowForProRes(why, instead: format)
+                }
                 second = Second(format: format, place: .drive(id: id, name: drive.name))
                 main = forRegia
             } else if forRegia != nil {
@@ -90,15 +95,15 @@ public struct TakePlan: Sendable, Equatable {
                 return
             } else {
                 // Never a take that goes nowhere.
-                if format == .logProRes { format = .log }
+                if SaveRules.refusal(.gallery, for: format, now) != nil { format = SaveRules.instead(of: format, now) }
                 target = .gallery
                 notice = .driveNotReady(unready ?? .missing, then: .gallery(format))
             }
         }
         if second == nil {
-            if format == .logProRes {
-                format = .log
-                notice = .formatChanged(from: .logProRes, to: .log)
+            if let why = SaveRules.refusal(.gallery, for: format, now) {
+                format = SaveRules.instead(of: format, now)
+                notice = .formatChanged(from: wanted, to: format, why: why)
             }
             if target == .noCopy, SaveRules.refusal(target, for: format, now) != nil {
                 target = .gallery
@@ -111,36 +116,45 @@ public struct TakePlan: Sendable, Equatable {
                 main = forRegia
             }
         }
-        if mode == .standardAfter, main != nil, second?.format.isLog == true {
+        if mode == .standardAfter, main != nil, second?.format.colour == .log {
             main = nil
             makesStandardAfter = true
         }
     }
 }
 
-/// Bytes per minute of each format, measured or estimated.
+/// Bytes per minute of each format: measured, asked of the encoder, or
+/// estimated.
 public struct FormatRates: Sendable, Equatable {
-    public var standard: Int64
-    public var log: Int64
-    public var logProRes: Int64
+    private var nominal: Int64
+    /// Of files of this size and rate, never one format for another.
+    private var measured: [FileFormat: Int64]
+    private var resolution: VideoResolution
+    private var fps: Int
 
     /// - Parameters:
-    ///   - nominal: of the Standard, see `CameraController.estimate`. A Log
-    ///     counts for twice that, on the safe side.
-    ///   - standard: measured, as far as a measure is believed.
-    ///   - log: the same.
-    public init(nominal: Int64, standard: Int64? = nil, log: Int64? = nil, resolution: VideoResolution, fps: Int) {
-        self.standard = MeasuredRate.bounded(standard, nominal: nominal)
-        self.log = MeasuredRate.bounded(log, nominal: nominal * 2)
-        logProRes = Int64(DriveSpeed.proRes(resolution, fps: fps) * 60)
+    ///   - nominal: of the Standard, see `CameraController.estimate`. The 10
+    ///     bit ones count for twice that, on the safe side.
+    ///   - measured: believed as far as `MeasuredRate.bounded` says.
+    public init(nominal: Int64, measured: [FileFormat: Int64] = [:], resolution: VideoResolution, fps: Int) {
+        self.nominal = nominal
+        self.measured = measured
+        self.resolution = resolution
+        self.fps = fps
     }
 
-    public subscript(_ format: SaveFormat) -> Int64 {
-        switch format {
-        case .standard: standard
-        case .log: log
-        case .logProRes: logProRes
+    public subscript(_ format: FileFormat) -> Int64 {
+        if case .proRes(let kind) = format.codec {
+            return MeasuredRate.bounded(
+                measured[format], nominal: Int64(DriveSpeed.proRes(kind, resolution, fps: fps) * 60))
         }
+        if let megabits = format.megabits {
+            // What was asked: a still picture that weighed less says nothing
+            // of the next one.
+            let asked = Int64(megabits) * 1_000_000 / 8 * 60
+            return max(asked, MeasuredRate.bounded(measured[format], nominal: asked))
+        }
+        return MeasuredRate.bounded(measured[format], nominal: format.isOriginal ? nominal * 2 : nominal)
     }
 }
 
@@ -158,7 +172,7 @@ extension TakePlan {
             budget.neededLaterPerMinute += rate * copies
         }
         // Its parts to send, and the gallery's.
-        if let main { add(rates.standard, copies: main.galleryCopy ? 2 : 1) }
+        if let main { add(rates[.standard], copies: main.galleryCopy ? 2 : 1) }
         if let second, !second.isOnDrive {
             if let stopped {
                 budget.freeBytes -= Int64(Double(rates[second.format]) * stopped.seconds / 60)
@@ -167,7 +181,7 @@ extension TakePlan {
             }
         }
         // The Standard itself and its parts to send.
-        if makesStandardAfter { budget.neededLaterPerMinute += rates.standard * 2 }
+        if makesStandardAfter { budget.neededLaterPerMinute += rates[.standard] * 2 }
         return budget
     }
 
@@ -176,4 +190,9 @@ extension TakePlan {
         guard let second, second.isOnDrive, let free = drive?.freeBytes else { return nil }
         return SpaceBudget(freeBytes: free, writtenPerMinute: rates[second.format], neededLaterPerMinute: 0)
     }
+}
+
+extension TakePlan {
+    /// ProRes on the phone fills it in minutes: they are shown in yellow.
+    public var hasProResOnPhone: Bool { second.map { !$0.isOnDrive && $0.format.isProRes } ?? false }
 }

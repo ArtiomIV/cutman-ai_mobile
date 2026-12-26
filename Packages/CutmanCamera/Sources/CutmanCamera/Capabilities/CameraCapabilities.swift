@@ -51,20 +51,32 @@ public struct LensCapability: Codable, Sendable, Equatable, Identifiable {
     public var formats: [FormatCapability]
     /// Those in Apple Log; empty = this iPhone has none.
     public var logFormats: [FormatCapability]
+    /// Those in HDR (HLG, 10 bit).
+    public var hdrFormats: [FormatCapability]
 
-    public init(id: String, zoom: Double, formats: [FormatCapability], logFormats: [FormatCapability] = []) {
+    public init(
+        id: String, zoom: Double, formats: [FormatCapability], logFormats: [FormatCapability] = [],
+        hdrFormats: [FormatCapability] = []
+    ) {
         self.id = id
         self.logFormats = logFormats
+        self.hdrFormats = hdrFormats
         self.zoom = zoom
         self.formats = formats
     }
 
-    public func hasLog(fps: Int, at resolution: VideoResolution) -> Bool {
-        logFormats.contains { $0.resolution == resolution && $0.supports(fps: fps) }
+    public func has(_ colour: VideoColour, fps: Int, at resolution: VideoResolution) -> Bool {
+        let formats =
+            switch colour {
+            case .rec709: formats
+            case .hdr: hdrFormats
+            case .log: logFormats
+            }
+        return formats.contains { $0.resolution == resolution && $0.supports(fps: fps) }
     }
 
     public func supports(fps: Int, at resolution: VideoResolution) -> Bool {
-        formats.contains { $0.resolution == resolution && $0.supports(fps: fps) }
+        has(.rec709, fps: fps, at: resolution)
     }
 }
 
@@ -93,8 +105,10 @@ public struct CameraCapabilities: Codable, Sendable, Equatable {
     public static let offeredFrameRates = [25, 30, 50, 60, 120]
 
     public var lenses: [LensCapability]
+    public var codecs: Set<CodecFamily>
 
-    public init(lenses: [LensCapability]) {
+    public init(lenses: [LensCapability], codecs: Set<CodecFamily> = Set(CodecFamily.allCases)) {
+        self.codecs = codecs
         self.lenses = lenses.sorted { $0.zoom < $1.zoom }
     }
 

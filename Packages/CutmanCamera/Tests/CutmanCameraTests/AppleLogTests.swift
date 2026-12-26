@@ -56,9 +56,9 @@ struct AppleLogTests {
         let source = """
             #include <metal_stdlib>
             using namespace metal;
-            \(AppleLog.shader)
+            \(WideLight.shader)
             kernel void convert(device float3 *colours [[buffer(0)]], uint i [[thread_position_in_grid]]) {
-                colours[i] = appleLogToRec709(colours[i]);
+                colours[i] = cameraToRec709(colours[i], 1);
             }
             """
         let function = try #require(try device.makeLibrary(source: source, options: nil).makeFunction(name: "convert"))

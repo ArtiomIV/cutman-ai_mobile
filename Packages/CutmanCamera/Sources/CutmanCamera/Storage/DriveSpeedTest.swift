@@ -6,20 +6,34 @@ public struct DriveSpeed: Sendable, Equatable {
 
     public init(bytesPerSecond: Double) { self.bytesPerSecond = bytesPerSecond }
 
-    /// ProRes 422 HQ, 3840x2160 at 29.97: 884 Mb/s (Apple ProRes White Paper,
-    /// table of the target data rates); in proportion for the others.
-    public static func proRes(_ resolution: VideoResolution, fps: Int) -> Double {
-        884e6 / 8 * Double(resolution.width * resolution.height * fps) / Double(3840 * 2160 * 30)
+    /// Bytes a second. 3840x2160 at 29.97 in the Apple ProRes White Paper
+    /// (table of the target data rates); in proportion for the others.
+    public static func proRes(_ kind: ProResKind, _ resolution: VideoResolution, fps: Int) -> Double {
+        let megabits =
+            switch kind {
+            case .proxy: 182.0
+            case .lt: 410.0
+            case .plain: 589.0
+            case .hq: 884.0
+            }
+        return megabits * 1e6 / 8 * Double(resolution.width * resolution.height * fps) / Double(3840 * 2160 * 30)
+    }
+
+    /// The speed Apple asks of a drive for ProRes in 4K 60 and in 4K 120
+    /// (support.apple.com/109041), of any kind; `nil` = it names none.
+    static func apple(_ resolution: VideoResolution, fps: Int) -> Double? {
+        guard resolution == .uhd4K, fps > 30 else { return nil }
+        return fps > 60 ? 440e6 : 220e6
     }
 
     /// The reason not to use ProRes here; `nil` = fast enough.
-    public func refusal(_ resolution: VideoResolution, fps: Int) -> String? {
-        let needed = Self.proRes(resolution, fps: fps)
+    public func refusal(_ kind: ProResKind, _ resolution: VideoResolution, fps: Int) -> String? {
+        let needed = max(Self.proRes(kind, resolution, fps: fps), Self.apple(resolution, fps: fps) ?? 0)
         guard bytesPerSecond < needed else { return nil }
         let (has, wants) = (Int(bytesPerSecond / 1e6), Int((needed / 1e6).rounded(.up)))
         return String(
             localized:
-                "Troppo lento per il ProRes \(resolution.text) \(String(fps)): scrive \(String(has)) MB al secondo, ne servono \(String(wants)). Usa il Log.")
+                "Troppo lento per il ProRes \(kind.name) \(resolution.text) \(String(fps)): scrive \(String(has)) MB al secondo, ne servono \(String(wants)). Usa un altro supporto, o un formato più leggero.")
     }
 }
 

@@ -4,8 +4,6 @@ import SwiftUI
 /// The pages of «Impostazioni» (Q10-Q19), in their order.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case format, stabilization, light, lut, preset, file, phone
-    /// Opened from «File».
-    case saveFormat, savePlace
 
     var id: String { rawValue }
 
@@ -16,7 +14,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static let list = tiles + [.phone]
 
     /// The page its way back leads to; `nil` = the tiles.
-    var parent: SettingsPage? { self == .saveFormat || self == .savePlace ? .file : nil }
+    var parent: SettingsPage? { nil }
 
     var title: String {
         switch self {
@@ -27,8 +25,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .preset: "Preset"
         case .file: String(localized: "File")
         case .phone: String(localized: "App e telefono")
-        case .saveFormat: String(localized: "Salva")
-        case .savePlace: String(localized: "Dove salvare")
         }
     }
 
@@ -45,7 +41,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .light: ISOIcon(position: host.position(.iso))
         case .lut: LUTIcon(colors: .of(lutID: settings?.lutID))
         case .preset: PresetIcon(selection: host.controller?.book.activeID)
-        case .file, .saveFormat, .savePlace: PlainIcon(.file)
+        case .file: PlainIcon(.file)
         case .phone: PlainIcon(.info)
         }
     }
@@ -56,7 +52,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         guard let controller = host.controller else { return "–" }
         let settings = controller.book.current
         switch self {
-        case .format: return "\(CameraWords.resolution(settings.resolution)) · \(controller.usedFPS) fps"
+        case .format:
+            return "\(CameraWords.resolution(settings.resolution)) \(controller.usedFPS) · \(settings.fileFormat.name)"
         case .stabilization: return CameraWords.stabilization(StabilizationChoice(controller).used)
         case .light:
             let iso = settings.iso.value == nil
@@ -67,12 +64,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             return controller.book.active.map { $0.name + (controller.book.isModified
                     ? " · " + String(localized: "modificato") : "") } ?? String(localized: "Nessuno")
         case .file:
-            let place = CameraWords.place(controller)
-            if settings.saveFormat.isLog { return "\(settings.saveFormat.name) · \(place)" }
-            if case .drive = controller.storage.target { return place }
-            return controller.copiesToGallery ? String(localized: "In galleria") : place
-        case .saveFormat: return settings.saveFormat.name
-        case .savePlace: return CameraWords.place(controller)
+            if case .gallery = controller.storage.target { return String(localized: "In galleria") }
+            // The gallery all the same, when the regia is not enough.
+            return controller.storage.target == .noCopy && controller.copiesToGallery
+                ? String(localized: "In galleria") : CameraWords.place(controller)
         case .phone: return ""
         }
     }

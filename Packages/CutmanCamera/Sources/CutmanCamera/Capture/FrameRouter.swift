@@ -36,8 +36,8 @@ final class FrameRouter: @unchecked Sendable {
 
     /// - Parameters:
     ///   - light: for the left half of `.before`; `nil` = not known yet.
-    ///   - write: the Rec.709 frame for the file, at once; `nil` = a Log that
-    ///     could not be converted.
+    ///   - write: the Rec.709 frame for the file, at once; `nil` = a Log or
+    ///     an HDR that could not be converted.
     ///   - deliver: a picture for the screen, later and on another queue.
     func route(
         _ frame: CVPixelBuffer, isRecording: Bool, light: LightChange? = nil, write: (CVPixelBuffer?) -> Void,
@@ -64,14 +64,13 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     /// The frame in Rec.709 without and with the LUT: the other one is better
-    /// than none. `nil` = a Log that cannot be converted: nobody could
-    /// look at it.
+    /// than none. `nil` = a Log or an HDR that cannot be converted: nobody
+    /// could look at it.
     private func pictures(
         _ frame: CVPixelBuffer, needsPlain: Bool
     ) -> (original: CVPixelBuffer, shown: CVPixelBuffer, failed: Bool)? {
-        let isLog = LUTRenderer.isLog(frame)
         let shown = try? render(frame, true)
-        if !isLog { return (frame, shown ?? frame, shown == nil) }
+        if !CameraCurve.isTenBit(frame) { return (frame, shown ?? frame, shown == nil) }
         if let shown, !needsPlain { return (shown, shown, false) }
         guard let plain = try? render(frame, false) else { return shown.map { ($0, $0, true) } }
         return (plain, shown ?? plain, shown == nil)

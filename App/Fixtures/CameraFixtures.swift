@@ -42,7 +42,7 @@
         var failing: NSError? { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
         private var broken = Fixture.brokenCamera
 
-        /// - Parameter hasLog: every lens gives Apple Log, whatever the rate.
+        /// - Parameter hasLog: every lens gives Apple Log and HDR, whatever the rate.
         init(hasLog: Bool = false, now: @escaping @Sendable () -> Date) {
             self.now = now
             (events, send) = AsyncStream.makeStream()
@@ -51,7 +51,9 @@
                     Self.lens("ultra", 0.5, top: 60), Self.lens("wide", 1, top: 120), Self.lens("wide@2", 2, top: 60),
                     Self.lens("tele", 5, top: 60),
                 ].map {
-                    LensCapability(id: $0.id, zoom: $0.zoom, formats: $0.formats, logFormats: hasLog ? $0.formats : [])
+                    LensCapability(
+                        id: $0.id, zoom: $0.zoom, formats: $0.formats, logFormats: hasLog ? $0.formats : [],
+                        hdrFormats: hasLog ? $0.formats : [])
                 })
         }
 
@@ -279,7 +281,7 @@
                     saveCopy: { _ in !noPhotos },
                     permissions: CameraPermissions(
                         answer: { noPhotos && $0 == .photos ? .denied : answer }, ask: { _ in }),
-                    memory: InMemoryKeyValueStore(), freeSpace: { free },
+                    memory: InMemoryKeyValueStore(), freeSpace: { free }, totalSpace: { 256_000_000_000 },
                     battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now },
                     messageSeconds: ssd.messageSeconds,
                     undoSeconds: 60, compareSeconds: self == .cameraKelvin ? 60 : 2),

@@ -55,6 +55,8 @@ SKIPPED = {
     "Packages/CutmanCamera/Sources/CutmanCamera/Capture/": "no text for the operator",
     "Packages/CutmanCamera/Sources/CutmanCamera/Recording/": "no text for the operator",
     "Packages/CutmanCamera/Sources/CutmanCamera/LUT/AppleLog": "no text for the operator",
+    "Packages/CutmanCamera/Sources/CutmanCamera/LUT/HLG": "no text for the operator",
+    "Packages/CutmanCamera/Sources/CutmanCamera/LUT/WideLight": "no text for the operator",
     "Packages/CutmanCamera/Sources/CutmanCamera/LUT/CubeLUT": "no text for the operator",
     "Packages/CutmanCamera/Sources/CutmanCamera/LUT/LUTRenderer": "no text for the operator",
     "Packages/CutmanCamera/Sources/CutmanCamera/LUT/LoadedLUT": "no text for the operator",
@@ -82,7 +84,7 @@ TECHNICAL = (
 NEUTRAL = {
     "ISO", "LUT", "SSD", "PRO", "Log", "LOG", "ProRes", "PRORES", "Standard", "Preset", "Auto", "Kelvin", "Zebra",
     "K", "x", "fps", "FPS", "min", "h", "s", "REC", "STOP", "Hz", "MB", "GB", "TB", "kB", "p", "CutManAI", "Wi", "Fi",
-    "CTM", "CUT", "MOV", "mov", "byte", "App",
+    "CTM", "CUT", "MOV", "mov", "byte", "App", "HEVC", "HDR", "Proxy", "LT", "HQ", "Mb",
 }
 # Where a single word is always a name: of a key, a file, a shader.
 NAMES = ("Packages/CutmanProtocol/", "App/UI/Icons/")

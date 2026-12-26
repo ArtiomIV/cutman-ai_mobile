@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// «Dove salvare», for the screen and for the camera: the drives, the chosen
+/// «File», for the screen and for the camera: the drives, the chosen
 /// place, what to say before and during a take.
 @MainActor
 @Observable
@@ -128,21 +128,18 @@ public final class TakeStorage {
 
     // MARK: - Before a take
 
-    public func conditions(regia: RegiaUse, hasLog: Bool) -> SaveConditions {
-        SaveConditions(regia: regia, hasLog: hasLog, hasDrives: isSupported)
-    }
-
-    public func plan(_ format: SaveFormat, _ now: SaveConditions) -> TakePlan {
+    public func plan(_ format: FileFormat, _ now: SaveConditions) -> TakePlan {
         TakePlan(
             format: format, target: target, now: now, drives: drives, busy: busy, notWritable: Set(notWritable.keys),
-            access: access)
+            speeds: speeds, access: access)
     }
 
     /// What to say before recording; `nil` = all as chosen.
     public func notice(for plan: TakePlan, _ resolution: VideoResolution, fps: Int) -> StorageNotice? {
         if let notice = plan.notice { return notice }
-        guard plan.second?.format == .logProRes, let id = drive?.id else { return nil }
-        return speeds[id]?.refusal(resolution, fps: fps).map(StorageNotice.tooSlowForProRes)
+        guard plan.second?.isOnDrive == true, case .proRes(let kind)? = plan.second?.format.codec, let id = drive?.id
+        else { return nil }
+        return speeds[id]?.refusal(kind, resolution, fps: fps).map { .tooSlowForProRes($0) }
     }
 
     /// Until the take must stop: the shorter of the phone and the drive.
@@ -187,7 +184,8 @@ public final class TakeStorage {
 
     /// Measures the chosen drive, once, when ProRes goes there.
     public func measureIfNeeded(for plan: TakePlan) async {
-        guard canTest, plan.second?.format == .logProRes, let id = drive?.id, tried.insert(id).inserted
+        guard canTest, plan.second?.isOnDrive == true, plan.second?.format.isProRes == true, let id = drive?.id,
+            tried.insert(id).inserted
         else { return }
         testing = id
         await run(on: id) { [weak self, speedTest] in
@@ -233,7 +231,7 @@ public final class TakeStorage {
 
     /// The files of a take about to start, as the drives are now.
     func take(
-        _ format: SaveFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates,
+        _ format: FileFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates,
         store: RecordingStore, date: @escaping @Sendable () -> Date = Date.init
     ) async -> Take {
         let known = notWritable.keys

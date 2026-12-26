@@ -7,7 +7,7 @@ import Testing
 
 @testable import CutmanMobile
 
-/// «Salva» and «Dove salvare» through the whole app but the sensor: the files
+/// «Formato» and «File» through the whole app but the sensor: the files
 /// are real, the gallery and the drive are false.
 @MainActor
 @Suite("Camera storage", .serialized)
@@ -189,6 +189,23 @@ struct CameraStorageTests {
         for item in rig.store.everything where item.kind.drive == nil {
             #expect(rig.store.hasMovie(item.id) == queued.contains(item.recordingID), "\(item.originalName)")
         }
+    }
+
+    @Test("a custom format: its file for the operator, the Standard for the regia", arguments: [
+        (CodecFamily.hevc, VideoColour.hdr, "HEVC HDR"), (.hevc, .rec709, "HEVC"), (.h264, .rec709, "H.264"),
+    ])
+    func custom(_ codec: CodecFamily, _ colour: VideoColour, _ name: String) async throws {
+        let rig = try await opened(.byItself, .custom, .gallery)
+        await rig.host.change {
+            $0.custom.codec = codec
+            $0.custom.colour = colour
+        }
+        #expect(rig.host.beforeTakeNotice == nil)
+        await rig.host.record()
+        await rig.host.toggleRecording()
+        await rig.host.copied()
+        #expect(rig.files().sorted() == ["gallery: \(name)", "regia: Standard"])
+        #expect(rig.store.everything.allSatisfy { $0.state == .finished })
     }
 
     @Test("flipped during a take: its files are those of the start; the next take follows the switches")
@@ -547,7 +564,7 @@ struct CameraStorageTests {
         await rig.host.record()
         await rig.host.toggleRecording()
         await rig.host.copied()
-        try await until("said") { rig.host.message?.title == "Il Log è solo nell'app" }
+        try await until("said") { rig.host.message?.title == "Il file Log è solo nell'app" }
         #expect(rig.host.onlyInApp == 1 && rig.host.leftOutMovies.map(\.kind.format) == [.log])
     }
 
@@ -572,8 +589,13 @@ struct CameraStorageTests {
 
     // MARK: - Never queued
 
-    @Test("the gallery copy of a Log picked by hand: never the Log; its Standard is to be picked, and that works")
-    func pickedLog() throws {
+    @Test(
+        "the gallery copy of the operator's file picked by hand: never that one; its Standard is, and that works",
+        arguments: [
+            FileFormat.log, FileFormat(.hevc, .hdr, megabits: 60), FileFormat(.hevc, .rec709, megabits: 60),
+            FileFormat(.h264, .rec709, megabits: 60), FileFormat(.proRes(.hq), .rec709),
+        ])
+    func pickedOriginal(_ format: FileFormat) throws {
         let store = try RecordingStore(
             root: FileManager.default.temporaryDirectory.appendingPathComponent("storage-\(UUID().uuidString)"))
         var archive = CameraArchive(store: store)
@@ -587,11 +609,11 @@ struct CameraStorageTests {
             return item
         }
         func picked(_ id: String) -> String? { videos.transfer(forLocalIdentifier: id, automatic: false)?.recordingID }
-        _ = try add(RecordingKind(format: .log, isForRegia: false, take: UUID()), copy: "alone")
+        _ = try add(RecordingKind(format: format, isForRegia: false, take: UUID()), copy: "alone")
         #expect(picked("alone") == nil && videos.isOriginal(localIdentifier: "alone") && archive.toSend().isEmpty)
 
         let take = UUID()
-        _ = try add(RecordingKind(format: .log, isForRegia: false, take: take), copy: "log")
+        _ = try add(RecordingKind(format: format, isForRegia: false, take: take), copy: "log")
         let standard = try add(RecordingKind(take: take), copy: "standard")
         #expect(picked("log") == standard.recordingID && videos.isOriginal(localIdentifier: "log"))
         #expect(picked("standard") == standard.recordingID && !videos.isOriginal(localIdentifier: "standard"))
@@ -600,7 +622,7 @@ struct CameraStorageTests {
 
         // Its Standard is not in the gallery: picking the Log is the only way.
         let sent = UUID()
-        _ = try add(RecordingKind(format: .log, isForRegia: false, take: sent), copy: "log2")
+        _ = try add(RecordingKind(format: format, isForRegia: false, take: sent), copy: "log2")
         let inTheApp = try add(RecordingKind(take: sent))
         #expect(picked("log2") == inTheApp.recordingID && !videos.isOriginal(localIdentifier: "log2"))
         #expect(!videos.isOriginal(localIdentifier: "stranger"))

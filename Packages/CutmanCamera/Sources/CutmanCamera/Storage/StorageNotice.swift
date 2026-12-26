@@ -6,7 +6,7 @@ public enum StorageNotice: Sendable, Equatable {
     /// Where the take goes instead of the drive.
     public enum Instead: Sendable, Equatable {
         case regia
-        case gallery(SaveFormat)
+        case gallery(FileFormat)
     }
 
     public enum Unready: Sendable, Equatable {
@@ -19,9 +19,10 @@ public enum StorageNotice: Sendable, Equatable {
 
     // Before.
     case driveNotReady(Unready, then: Instead)
-    case formatChanged(from: SaveFormat, to: SaveFormat)
+    case formatChanged(from: FileFormat, to: FileFormat, why: String)
     case keptInGallery
-    case tooSlowForProRes(String)
+    /// - Parameter instead: what is recorded there; `nil` = ProRes all the same.
+    case tooSlowForProRes(String, instead: FileFormat? = nil)
     // During, or at the end.
     /// The take waits for it: nothing is being recorded yet.
     case openingDrive
@@ -29,11 +30,12 @@ public enum StorageNotice: Sendable, Equatable {
     /// - Parameters:
     ///   - seconds: of the file that can be played for sure.
     ///   - goesOn: the other file is still being recorded.
-    case secondStopped(SecondFile.StopCause, SaveFormat, seconds: Double, goesOn: Bool)
-    /// The Log cannot be converted: the file for the regia gets no pictures.
+    case secondStopped(SecondFile.StopCause, FileFormat, seconds: Double, goesOn: Bool)
+    /// The Log or the HDR cannot be converted: the file for the regia gets no
+    /// pictures.
     /// - Parameter kept: the other file, which does.
-    case standardMissing(kept: SaveFormat?)
-    case framesLost(Int, SaveFormat)
+    case standardMissing(kept: FileFormat?)
+    case framesLost(Int, FileFormat)
     /// A file on the drive is still being closed.
     case stillWriting
 
@@ -44,7 +46,7 @@ public enum StorageNotice: Sendable, Equatable {
         case .driveNotReady(.notAllowed, _): String(localized: "SSD senza permesso")
         case .driveNotReady(.busy, _): String(localized: "L'SSD non risponde")
         case .driveNotReady(.notWritable, _): String(localized: "L'iPhone non può scrivere su questo SSD")
-        case .formatChanged(let from, _): String(localized: "\(from.name) non disponibile")
+        case .formatChanged(let from, _, _): String(localized: "\(from.name) non disponibile")
         case .keptInGallery: String(localized: "Il video resta in galleria")
         case .tooSlowForProRes: String(localized: "SSD troppo lento")
         case .openingDrive: String(localized: "Sto aprendo l'SSD")
@@ -74,16 +76,19 @@ public enum StorageNotice: Sendable, Equatable {
             String(localized: "Il video va in galleria, in \(format.name).")
         case .driveNotReady(_, .regia): String(localized: "Se registri adesso, il video va solo in regia, in Standard.")
         case .driveNotReady(_, .gallery(let format)): String(localized: "Se registri adesso, il video va in galleria, in \(format.name).")
-        case .formatChanged(_, let to): String(localized: "Se registri adesso, il video si salva in \(to.name).")
+        case .formatChanged(_, let to, let why):
+            why + " " + String(localized: "Se registri adesso, il video si salva in \(to.name).")
         case .keptInGallery: String(localized: "Il file che salvi non va in regia: se registri adesso, ne resta una copia in galleria.")
-        case .tooSlowForProRes(let reason): reason
+        case .tooSlowForProRes(let reason, nil): reason
+        case .tooSlowForProRes(let reason, let format?):
+            reason + " " + String(localized: "Se registri adesso, il video si salva in \(format.name).")
         case .openingDrive: String(localized: "La ripresa parte appena è pronto.")
         case .driveDidNotOpen: String(localized: "La ripresa non è partita. Riprova, o scegli un altro posto dove salvare.")
         case .standardMissing(let kept):
             if let kept {
-                String(localized: "Le immagini Log non si convertono. Il file \(kept.name) continua.")
+                String(localized: "Le immagini non si convertono. Il file \(kept.name) continua.")
             } else {
-                String(localized: "Le immagini Log non si convertono. Ferma la ripresa e riprova.")
+                String(localized: "Le immagini non si convertono. Ferma la ripresa e riprova.")
             }
         case .framesLost(let count, let format):
             count == 1

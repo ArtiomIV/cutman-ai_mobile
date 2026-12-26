@@ -12,13 +12,15 @@ struct TakeSigns: Equatable {
         var isTrouble = false
     }
 
-    /// The operator's file is a Log.
-    var badge: SaveFormat?
+    /// The operator's file, when it is not a Standard.
+    var badge: FileFormat?
     /// It has stopped by itself; the take goes on.
     var isBadgeOff = false
     var drive: Drive?
     /// Of the phone; `nil` = not to be shown.
     var minutes: Int?
+    /// ProRes on the phone: they go fast.
+    var areMinutesShort = false
 
     var hasFiles: Bool { badge != nil || drive != nil }
 
@@ -32,7 +34,8 @@ struct TakeSigns: Equatable {
         _ plan: TakePlan, stop: SecondFile.StopCause? = nil, isDriveShut: Bool = false, driveMinutes: Int? = nil,
         free: Int64? = nil, minutes: Int?, space: SpaceBudget.Level, isRoomy: Bool
     ) {
-        if let second = plan.second, second.format.isLog { badge = second.format }
+        if let second = plan.second, second.format != .standard { badge = second.format }
+        areMinutesShort = plan.hasProResOnPhone
         isBadgeOff = stop != nil
         let isOnDrive = plan.second?.isOnDrive == true
         var isPhoneShorter = true

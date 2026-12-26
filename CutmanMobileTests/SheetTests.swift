@@ -11,13 +11,10 @@ struct SheetTests {
     private typealias Looks = CameraLooksTests
     private static let iPhone17 = (size: CGSize(width: 402, height: 874), insets: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0))
 
-    @Test("on comes from the front, back from behind, also between the pages of «File»")
+    @Test("on comes from the front, back from behind")
     func slides() {
         #expect(PageSlide.between(nil, .format) == .forward)
         #expect(PageSlide.between(.format, nil) == .back)
-        #expect(PageSlide.between(.file, .saveFormat) == .forward)
-        #expect(PageSlide.between(.savePlace, .file) == .back)
-        #expect(PageSlide.between(.saveFormat, nil) == .back)
         #expect(PageSlide.between(.format, .light) == .forward, "in the list of a phone lying down")
         #expect(PageSlide.forward.from > 0 && PageSlide.back.from == -PageSlide.forward.from)
     }
@@ -27,10 +24,9 @@ struct SheetTests {
         let rig = try await Looks.opened()
         rig.host.settingsPage = .file
         #expect(rig.host.settingsSlide == .forward)
-        rig.host.settingsPage = .saveFormat
-        rig.host.settingsPage = .file
+        rig.host.settingsPage = nil
         #expect(rig.host.settingsSlide == .back)
-        rig.host.settingsPage = .file
+        rig.host.settingsPage = nil
         #expect(rig.host.settingsSlide == .back, "the same page is not a new one")
     }
 

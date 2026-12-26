@@ -95,6 +95,13 @@ final class FreeSpace: @unchecked Sendable {
         if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
         return values?.volumeAvailableCapacity.map(Int64.init)
     }
+
+    /// It never changes: read once.
+    static let total: @Sendable () -> Int64? = {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let bytes = (try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]))?.volumeTotalCapacity.map(Int64.init)
+        return { bytes }
+    }()
 }
 
 /// What `CameraHost` is made of: the phone's, or a fixture's.
@@ -114,6 +121,8 @@ struct CameraParts {
     var permissions: CameraPermissions
     var memory: any KeyValueStore
     var freeSpace: @Sendable () -> Int64?
+    /// All of the phone's storage, for ProRes; `nil` = as for a small one.
+    var totalSpace: @Sendable () -> Int64? = { nil }
     var battery: @MainActor () -> BatteryReading?
     var now: @Sendable () -> Date = { Date() }
     /// What iOS says, not the scene: also when the two do not agree.
@@ -135,7 +144,7 @@ struct CameraParts {
             store: archive?.store, journal: journal,
             saveCopy: { id in await archive?.saveCopy(id) ?? false }, finishCopies: { await archive?.finishCopies() },
             permissions: .live, memory: UserDefaultsStore(),
-            freeSpace: FreeSpace.live, battery: BatteryReading.live)
+            freeSpace: FreeSpace.live, totalSpace: FreeSpace.total, battery: BatteryReading.live)
     }
 }
 

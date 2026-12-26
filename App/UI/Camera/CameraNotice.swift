@@ -160,6 +160,16 @@ enum CameraWords {
         resolution == .uhd4K ? "4K" : "1080p"
     }
 
+    /// «0,20 GB/min», «5,3 GB/min».
+    static func weight(_ bytesPerMinute: Int64) -> String {
+        let hundredths = max(1, Int((Double(bytesPerMinute) / 1e7).rounded()))
+        let number =
+            hundredths < 100
+            ? ScreenFormat.decimal(hundredths: hundredths)
+            : ScreenFormat.decimal(tenths: Int((Double(bytesPerMinute) / 1e8).rounded()))
+        return "\(number) GB/min"
+    }
+
     static func stabilization(_ mode: StabilizationMode) -> String {
         switch mode {
         case .off: String(localized: "Spenta")
@@ -318,7 +328,7 @@ enum CameraWords {
         if let hertz = settings.antiflicker.text { parts.append(hertz) }
         if settings.focus.value != nil { parts.append(String(localized: "Fuoco \(CameraSettings.text(focus: settings.focus))")) }
         if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
-        if settings.saveFormat.isLog { parts.append(settings.saveFormat.name) }
+        if settings.fileFormat != .standard { parts.append(settings.fileFormat.fullName) }
         return parts.joined(separator: " · ")
     }
 

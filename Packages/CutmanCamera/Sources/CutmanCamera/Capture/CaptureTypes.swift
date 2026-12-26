@@ -43,6 +43,9 @@ public struct ActiveCapture: Codable, Sendable, Equatable {
     public var hasAudio: Bool
     /// Why there is no sound, when it was asked for.
     public var microphoneCauses: [ErrorCause] = []
+    /// iOS does not write H.264 at this size and rate. Known only while the
+    /// camera gives 8 bit.
+    public var lacksH264 = false
 
     public init(
         lensID: String, fps: Int, resolution: VideoResolution, stabilization: StabilizationMode, hasAudio: Bool

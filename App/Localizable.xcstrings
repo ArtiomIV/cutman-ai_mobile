@@ -528,6 +528,23 @@
         }
       }
     },
+    "%@, con il LUT %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, with the LUT %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, con il LUT %@"
+          }
+        }
+      }
+    },
     "%@, non collegato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -558,6 +575,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, non scrivibile"
+          }
+        }
+      }
+    },
+    "%@, senza LUT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, without a LUT"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, senza LUT"
           }
         }
       }
@@ -903,40 +937,6 @@
         }
       }
     },
-    "1 file %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 %@ file"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 file %@"
-          }
-        }
-      }
-    },
-    "1 file %@ con il LUT" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 %@ file with the LUT"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 file %@ con il LUT"
-          }
-        }
-      }
-    },
     "1 non accettato: vedi Invii" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1273,6 +1273,669 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, non lampeggia"
+          }
+        }
+      }
+    },
+    "Alla regia e in galleria" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To the control room and in Photos"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alla regia e in galleria"
+          }
+        }
+      }
+    },
+    "Alla regia e sul supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To the control room and on the storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alla regia e sul supporto"
+          }
+        }
+      }
+    },
+    "Alla regia va sempre lo Standard: questo è il file in più che tieni tu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The control room always gets the Standard: this is the extra file you keep."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alla regia va sempre lo Standard: questo è il file in più che tieni tu."
+          }
+        }
+      }
+    },
+    "Alla regia, leggero" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To the control room, light"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alla regia, leggero"
+          }
+        }
+      }
+    },
+    "Alta" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alta"
+          }
+        }
+      }
+    },
+    "Bassa" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bassa"
+          }
+        }
+      }
+    },
+    "Bitrate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitrate"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitrate"
+          }
+        }
+      }
+    },
+    "Codec" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec"
+          }
+        }
+      }
+    },
+    "Codec, colore e bitrate li scegli tu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You choose codec, colour and bitrate"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec, colore e bitrate li scegli tu"
+          }
+        }
+      }
+    },
+    "Colore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colore"
+          }
+        }
+      }
+    },
+    "Colori pronti, file leggero" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished colours, light file"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colori pronti, file leggero"
+          }
+        }
+      }
+    },
+    "Consenti il supporto esterno" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow external storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti il supporto esterno"
+          }
+        }
+      }
+    },
+    "Cosa si registra (codec, colore, qualità) si sceglie in «Formato»." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is recorded (codec, colour, quality) is chosen in “Format”."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa si registra (codec, colore, qualità) si sceglie in «Formato»."
+          }
+        }
+      }
+    },
+    "File %@ · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File %@ · %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File %@ · %@"
+          }
+        }
+      }
+    },
+    "H.264 si apre ovunque, ma solo in Rec.709." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "H.264 opens everywhere, but only in Rec.709."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "H.264 si apre ovunque, ma solo in Rec.709."
+          }
+        }
+      }
+    },
+    "HDR: più luce sugli schermi che lo mostrano. Il LUT non entra nel file." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR: more light on the screens that show it. The LUT does not go into the file."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR: più luce sugli schermi che lo mostrano. Il LUT non entra nel file."
+          }
+        }
+      }
+    },
+    "HEVC pesa meno a parità di qualità." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HEVC weighs less at the same quality."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HEVC pesa meno a parità di qualità."
+          }
+        }
+      }
+    },
+    "Il file %@ è solo nell'app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %@ file is only in the app"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file %@ è solo nell'app"
+          }
+        }
+      }
+    },
+    "Il LUT lo vedi sullo schermo, nel file no." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You see the LUT on the screen, not in the file."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il LUT lo vedi sullo schermo, nel file no."
+          }
+        }
+      }
+    },
+    "Il massimo per il montaggio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The best for editing"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il massimo per il montaggio"
+          }
+        }
+      }
+    },
+    "Il ProRes non ha un bitrate: decide il tipo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes has no bitrate: the type decides."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ProRes non ha un bitrate: decide il tipo."
+          }
+        }
+      }
+    },
+    "Immagine piatta, per il montaggio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flat picture, for editing"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagine piatta, per il montaggio"
+          }
+        }
+      }
+    },
+    "In galleria e sul supporto, alla regia lo mandi tu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Photos and on the storage, you send it to the control room"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In galleria e sul supporto, alla regia lo mandi tu"
+          }
+        }
+      }
+    },
+    "In galleria, alla regia lo mandi tu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Photos, you send it to the control room"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In galleria, alla regia lo mandi tu"
+          }
+        }
+      }
+    },
+    "Le immagini non si convertono. Ferma la ripresa e riprova." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pictures cannot be converted. Stop recording and try again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini non si convertono. Ferma la ripresa e riprova."
+          }
+        }
+      }
+    },
+    "Le immagini non si convertono. Il file %@ continua." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pictures cannot be converted. The %@ file goes on."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini non si convertono. Il file %@ continua."
+          }
+        }
+      }
+    },
+    "Max" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max"
+          }
+        }
+      }
+    },
+    "Media" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media"
+          }
+        }
+      }
+    },
+    "Non collegato. Collegalo alla porta USB-C del telefono." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected. Plug it into the phone's USB-C port."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non collegato. Collegalo alla porta USB-C del telefono."
+          }
+        }
+      }
+    },
+    "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio, o usa un supporto esterno." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes needs at least a tenth of the phone's storage free. Free some space, or use an external storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio, o usa un supporto esterno."
+          }
+        }
+      }
+    },
+    "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes needs at least a tenth of the phone's storage free. Free some space."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio."
+          }
+        }
+      }
+    },
+    "Personalizzato" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizzato"
+          }
+        }
+      }
+    },
+    "ProRes sul telefono: %@, ancora %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes on the phone: %@, %@ left."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes sul telefono: %@, ancora %@."
+          }
+        }
+      }
+    },
+    "Qualità" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quality"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualità"
+          }
+        }
+      }
+    },
+    "Questo iPhone non registra in H.264 a %@ %@. Usa HEVC." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone does not record H.264 at %@ %@. Use HEVC."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non registra in H.264 a %@ %@. Usa HEVC."
+          }
+        }
+      }
+    },
+    "Questo iPhone non registra in ProRes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone does not record ProRes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non registra in ProRes."
+          }
+        }
+      }
+    },
+    "Questo iPhone non registra su un supporto esterno." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone does not record to an external storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non registra su un supporto esterno."
+          }
+        }
+      }
+    },
+    "Questo obiettivo non ha l'HDR a %@ fps. Ferma la ripresa e riprova." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This lens has no HDR at %@ fps. Stop recording and try again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo obiettivo non ha l'HDR a %@ fps. Ferma la ripresa e riprova."
+          }
+        }
+      }
+    },
+    "Serve il tuo permesso, per leggerne il nome e scriverci i video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your permission is needed, to read its name and write the videos on it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve il tuo permesso, per leggerne il nome e scriverci i video."
           }
         }
       }
@@ -2355,23 +3018,6 @@
         }
       }
     },
-    "Collegalo alla porta USB-C del telefono." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect it to the phone's USB-C port."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Collegalo alla porta USB-C del telefono."
-          }
-        }
-      }
-    },
     "Collegalo alla porta USB-C del telefono: compare qui da solo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2538,23 +3184,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Colori del telefono"
-          }
-        }
-      }
-    },
-    "Colori pronti, file leggero. Per pubblicare subito." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finished colors, light file. To publish right away."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Colori pronti, file leggero. Per pubblicare subito."
           }
         }
       }
@@ -2742,23 +3371,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Consegnato alla regia alle %@"
-          }
-        }
-      }
-    },
-    "Consenti il disco esterno" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow the external drive"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Consenti il disco esterno"
           }
         }
       }
@@ -3048,23 +3660,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dopo la ripresa: chiude la camera"
-          }
-        }
-      }
-    },
-    "Dove salvare" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dove salvare"
           }
         }
       }
@@ -4276,23 +4871,6 @@
         }
       }
     },
-    "I video finiscono nella cartella DCIM dell'SSD. L'app non li cancella mai." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Videos go to the DCIM folder of the SSD. The app never deletes them."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I video finiscono nella cartella DCIM dell'SSD. L'app non li cancella mai."
-          }
-        }
-      }
-    },
     "I video già registrati non cambiano." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4531,74 +5109,6 @@
         }
       }
     },
-    "Il Log non contiene il LUT: lo vedi solo sullo schermo." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Log doesn't contain the LUT: you see it only on the screen."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il Log non contiene il LUT: lo vedi solo sullo schermo."
-          }
-        }
-      }
-    },
-    "Il Log non contiene il LUT: lo vedi sullo schermo e nel video Standard." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Log doesn't contain the LUT: you see it on the screen and in the Standard video."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il Log non contiene il LUT: lo vedi sullo schermo e nel video Standard."
-          }
-        }
-      }
-    },
-    "Il Log è solo nell'app" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Log is only in the app"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il Log è solo nell'app"
-          }
-        }
-      }
-    },
-    "Il ProRes si salva solo su SSD." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ProRes only saves to an SSD."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il ProRes si salva solo su SSD."
-          }
-        }
-      }
-    },
     "Il QR non è valido o è già stato usato: chiedi alla regia di mostrarne uno nuovo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4799,23 +5309,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il file non si è aperto. Riprova; se succede ancora, chiudi e riapri l'app."
-          }
-        }
-      }
-    },
-    "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The best for editing. About 6 GB per minute in 4K 30, only on an SSD."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il massimo per il montaggio. Circa 6 GB al minuto in 4K 30, solo su SSD."
           }
         }
       }
@@ -5241,23 +5734,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il video è a metà invio (%@). Toglierlo?"
-          }
-        }
-      }
-    },
-    "Immagine piatta, più margine sui colori. Per il montaggio." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flat picture, more room for the colors. For editing."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immagine piatta, più margine sui colori. Per il montaggio."
           }
         }
       }
@@ -6108,23 +6584,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L'SSD non si apre"
-          }
-        }
-      }
-    },
-    "L'SSD scelto non è collegato." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The chosen SSD is not connected."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'SSD scelto non è collegato."
           }
         }
       }
@@ -7149,40 +7608,6 @@
         }
       }
     },
-    "Le immagini Log non si convertono. Ferma la ripresa e riprova." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Log pictures can't be converted. Stop the recording and try again."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le immagini Log non si convertono. Ferma la ripresa e riprova."
-          }
-        }
-      }
-    },
-    "Le immagini Log non si convertono. Il file %@ continua." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Log pictures can't be converted. The %@ file goes on."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le immagini Log non si convertono. Il file %@ continua."
-          }
-        }
-      }
-    },
     "Le luci del palazzetto possono lampeggiare nel video." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7819,23 +8244,6 @@
         }
       }
     },
-    "Nessun SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No SSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun SSD"
-          }
-        }
-      }
-    },
     "Nessun preset. Salva i valori di adesso." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8172,23 +8580,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Non cambiato"
-          }
-        }
-      }
-    },
-    "Non collegato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not connected"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non collegato"
           }
         }
       }
@@ -8907,23 +9298,6 @@
         }
       }
     },
-    "Per leggere il nome di un disco esterno e scriverci i video." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To read the name of an external drive and write videos to it."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per leggere il nome di un disco esterno e scriverci i video."
-          }
-        }
-      }
-    },
     "Per registrare servono tre permessi" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9362,23 +9736,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo file non si può importare"
-          }
-        }
-      }
-    },
-    "Questo iPhone non registra su un disco esterno." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This iPhone can't record to an external drive."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo iPhone non registra su un disco esterno."
           }
         }
       }
@@ -9859,23 +10216,6 @@
         }
       }
     },
-    "Resta su %@, cartella DCIM" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stays on %@, DCIM folder"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resta su %@, cartella DCIM"
-          }
-        }
-      }
-    },
     "Resta su Auto" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10325,6 +10665,91 @@
         }
       }
     },
+    "Solo a te, in galleria" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only yours, in Photos"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo a te, in galleria"
+          }
+        }
+      }
+    },
+    "Solo a te, sul supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only yours, on the storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo a te, sul supporto"
+          }
+        }
+      }
+    },
+    "Solo alla regia" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To the control room only"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo alla regia"
+          }
+        }
+      }
+    },
+    "Solo con lo Standard: è il file che va in regia." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only with the Standard: it is the file the control room gets."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo con lo Standard: è il file che va in regia."
+          }
+        }
+      }
+    },
+    "Sopra %@ serve un supporto esterno." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Above %@ you need an external storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sopra %@ serve un supporto esterno."
+          }
+        }
+      }
+    },
     "SSD collegato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10355,23 +10780,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SSD non collegato"
-          }
-        }
-      }
-    },
-    "SSD o disco esterno" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD or external drive"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD o disco esterno"
           }
         }
       }
@@ -10920,23 +11328,6 @@
         }
       }
     },
-    "Senza SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without an SSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Senza SSD"
-          }
-        }
-      }
-    },
     "Senza copia in galleria" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11073,23 +11464,6 @@
         }
       }
     },
-    "Serve il tuo permesso" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your permission is needed"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Serve il tuo permesso"
-          }
-        }
-      }
-    },
     "Serve l'accesso alla galleria: vedi la spiegazione qui sotto." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11209,40 +11583,6 @@
         }
       }
     },
-    "Si salva solo su un SSD, e questo iPhone non lo usa." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It only saves to an SSD, and this iPhone can't use one."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si salva solo su un SSD, e questo iPhone non lo usa."
-          }
-        }
-      }
-    },
-    "Si salva solo su un SSD: sceglilo prima in «Dove salvare»." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It only saves to an SSD: choose one first in “Save to”."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si salva solo su un SSD: sceglilo prima in «Dove salvare»."
-          }
-        }
-      }
-    },
     "Si è spento da solo: in regia è cambiata la serata. Se ti serve, riaccendilo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11341,23 +11681,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo camera"
-          }
-        }
-      }
-    },
-    "Solo quando il file salvato è lo stesso che va in regia." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only when the saved file is the same one that goes to the control room."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo quando il file salvato è lo stesso che va in regia."
           }
         }
       }
@@ -11668,6 +11991,74 @@
         }
       }
     },
+    "Sul supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul supporto"
+          }
+        }
+      }
+    },
+    "Sul supporto i video stanno nella cartella DCIM. L'app non li cancella mai." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the storage the videos are in the DCIM folder. The app never deletes them."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul supporto i video stanno nella cartella DCIM. L'app non li cancella mai."
+          }
+        }
+      }
+    },
+    "Sul telefono il ProRes arriva a %@. Scendi a %@, o usa un supporto esterno." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the phone ProRes goes up to %@. Go down to %@, or use an external storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul telefono il ProRes arriva a %@. Scendi a %@, o usa un supporto esterno."
+          }
+        }
+      }
+    },
+    "Sul telefono il ProRes arriva a %@. Scendi a %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the phone ProRes goes up to %@. Go down to %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul telefono il ProRes arriva a %@. Scendi a %@."
+          }
+        }
+      }
+    },
     "Sullo schermo della regia deve esserci **lo stesso numero**. Se è diverso, premi Annulla." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11681,6 +12072,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sullo schermo della regia deve esserci **lo stesso numero**. Se è diverso, premi Annulla."
+          }
+        }
+      }
+    },
+    "Supporto esterno" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "External storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto esterno"
           }
         }
       }
@@ -11953,6 +12361,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tinta"
+          }
+        }
+      }
+    },
+    "Tipo di ProRes: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRes type: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipo di ProRes: %@"
           }
         }
       }
@@ -12348,19 +12773,19 @@
         }
       }
     },
-    "Troppo lento per il ProRes %@ %@: scrive %@ MB al secondo, ne servono %@. Usa il Log." : {
+    "Troppo lento per il ProRes %@ %@ %@: scrive %@ MB al secondo, ne servono %@. Usa un altro supporto, o un formato più leggero." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Too slow for ProRes %@ %@: it writes %@ MB per second, %@ are needed. Use Log."
+            "value" : "Too slow for ProRes %@ %@ %@: it writes %@ MB per second, %@ are needed. Use another storage, or a lighter format."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Troppo lento per il ProRes %@ %@: scrive %@ MB al secondo, ne servono %@. Usa il Log."
+            "value" : "Troppo lento per il ProRes %@ %@ %@: scrive %@ MB al secondo, ne servono %@. Usa un altro supporto, o un formato più leggero."
           }
         }
       }
@@ -12463,74 +12888,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usa la regia"
-          }
-        }
-      }
-    },
-    "Va in galleria" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes to Photos"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Va in galleria"
-          }
-        }
-      }
-    },
-    "Va in galleria: in regia lo mandi tu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes to Photos: you send it to the control room"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Va in galleria: in regia lo mandi tu"
-          }
-        }
-      }
-    },
-    "Va in regia" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes to the control room"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Va in regia"
-          }
-        }
-      }
-    },
-    "Va in regia, con una copia in galleria" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes to the control room, with a copy in Photos"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Va in regia, con una copia in galleria"
           }
         }
       }
@@ -12803,23 +13160,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "acceso"
-          }
-        }
-      }
-    },
-    "ancora da registrare con %@ %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "left to record at %@ %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ancora da registrare con %@ %@"
           }
         }
       }

@@ -14,8 +14,7 @@
         }
 
         let entries: [Entry]
-
-        var capabilities: CameraCapabilities { CameraCapabilities(lenses: entries.map(\.lens)) }
+        let capabilities: CameraCapabilities
 
         init() {
             let types: [AVCaptureDevice.DeviceType] = [
@@ -39,11 +38,13 @@
                     // ones pay with a smaller readout.
                     .sorted { Self.topRate($0.1) < Self.topRate($1.1) }
                 guard !usable.isEmpty else { continue }
-                let logs = Self.logFormats(device).map(\.capability)
+                let logs = Self.formats(device, .log).map(\.capability)
+                let hdr = Self.formats(device, .hdr).map(\.capability)
                 entries.append(
                     Entry(
-                        lens: LensCapability(id: name, zoom: zoom, formats: usable.map(\.1), logFormats: logs), device: device,
-                        deviceZoom: 1, formats: usable.map(\.0)))
+                        lens: LensCapability(
+                            id: name, zoom: zoom, formats: usable.map(\.1), logFormats: logs, hdrFormats: hdr),
+                        device: device, deviceZoom: 1, formats: usable.map(\.0)))
                 // The ultra-wide declares one too (0.89x, seen on an iPhone 16
                 // Pro Max): next to the 1x it is of no use to anybody.
                 guard name != "ultrawide" else { continue }
@@ -56,11 +57,13 @@
                     entries.append(
                         Entry(
                             lens: LensCapability(
-                                id: "\(name)@\(crop)", zoom: zoom * crop, formats: sharp.map(\.1), logFormats: logs),
+                                id: "\(name)@\(crop)", zoom: zoom * crop, formats: sharp.map(\.1), logFormats: logs,
+                                hdrFormats: hdr),
                             device: device, deviceZoom: crop, formats: sharp.map(\.0)))
                 }
             }
             self.entries = entries
+            capabilities = CameraCapabilities(lenses: entries.map(\.lens), codecs: Encoders.families())
         }
 
         func entry(_ id: String) -> Entry? { entries.first { $0.lens.id == id } }
@@ -93,31 +96,44 @@
             format.frameRates.map(\.upperBound).max() ?? 0
         }
 
-        /// The format to record in Apple Log with; `nil` = this lens has none.
-        static func logFormat(_ entry: Entry, _ resolution: VideoResolution, fps: Int)
-            -> (av: AVCaptureDevice.Format, capability: FormatCapability)?
-        {
-            logFormats(entry.device).first { $0.capability.resolution == resolution && $0.capability.supports(fps: fps) }
-                .map { ($0.av, $0.capability) }
+        /// The format to record with in the 10 bit colours; `nil` = this lens
+        /// has none.
+        /// - Parameter isProRes: it takes all the colour of a 4:2:2, HEVC half.
+        ///   In Log there is only the first.
+        static func format(
+            _ entry: Entry, _ colour: VideoColour, _ resolution: VideoResolution, fps: Int, isProRes: Bool
+        ) -> (av: AVCaptureDevice.Format, capability: FormatCapability)? {
+            let usable = formats(entry.device, colour).filter {
+                $0.capability.resolution == resolution && $0.capability.supports(fps: fps)
+            }
+            guard colour == .hdr else { return usable.first }
+            let wanted =
+                isProRes
+                ? kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            return usable.first { CMFormatDescriptionGetMediaSubType($0.av.formatDescription) == wanted } ?? usable.first
         }
 
-        private static func logFormats(_ device: AVCaptureDevice)
+        private static func formats(_ device: AVCaptureDevice, _ colour: VideoColour)
             -> [(av: AVCaptureDevice.Format, capability: FormatCapability)]
         {
-            device.formats.compactMap { format in capability(format, isLog: true).map { (format, $0) } }
+            device.formats.compactMap { format in capability(format, colour).map { (format, $0) } }
                 .sorted { topRate($0.capability) < topRate($1.capability) }
         }
 
-        /// `nil` for what the app does not record in Standard.
-        private static func capability(_ format: AVCaptureDevice.Format, isLog: Bool = false) -> FormatCapability? {
+        /// `nil` for what the app does not record in these colours.
+        private static func capability(_ format: AVCaptureDevice.Format, _ colour: VideoColour = .rec709)
+            -> FormatCapability?
+        {
             let description = format.formatDescription
-            guard
-                // Those in Log are 4:2:2; the output is asked for what it needs.
-                isLog
-                    || CMFormatDescriptionGetMediaSubType(description)
-                        == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                format.supportedColorSpaces.contains(isLog ? .appleLog : .sRGB)
-            else { return nil }
+            let pixels = CMFormatDescriptionGetMediaSubType(description)
+            let isRight =
+                switch colour {
+                case .rec709: pixels == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                case .hdr: CameraCurve.isTenBit(pixels)
+                // They are 4:2:2; the output is asked for what it needs.
+                case .log: true
+                }
+            guard isRight, format.supportedColorSpaces.contains(colour.space) else { return nil }
             let size = CMVideoFormatDescriptionGetDimensions(description)
             guard
                 let resolution = VideoResolution.allCases.first(where: {
@@ -134,6 +150,16 @@
                 iso: format.minISO...format.maxISO,
                 exposure: format.minExposureDuration.seconds...format.maxExposureDuration.seconds,
                 stabilization: modes)
+        }
+    }
+
+    extension VideoColour {
+        var space: AVCaptureColorSpace {
+            switch self {
+            case .rec709: .sRGB
+            case .hdr: .HLG_BT2020
+            case .log: .appleLog
+            }
         }
     }
 

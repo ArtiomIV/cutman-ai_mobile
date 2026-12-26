@@ -33,7 +33,7 @@ public struct WhiteBalance: Codable, Sendable, Equatable {
     }
 }
 
-/// Everything a preset holds. Not here on purpose: the lens and «Dove salvare»
+/// Everything a preset holds. Not here on purpose: the lens and «File»
 /// (ARCHITETTURA § 8.1).
 public struct CameraSettings: Codable, Sendable, Equatable {
     public var resolution: VideoResolution = .uhd4K
@@ -52,8 +52,10 @@ public struct CameraSettings: Codable, Sendable, Equatable {
     /// 0...1.
     public var lutIntensity: Float = 1
     public var lutInVideo = true
-    /// «Salva»: a preset of before it is Standard.
+    /// «Qualità»: a preset of before it is Standard.
     public var saveFormat = SaveFormat.standard
+    /// Kept also while `saveFormat` is another.
+    public var custom = CustomFormat()
 
     public init() {}
 
@@ -119,6 +121,7 @@ extension CameraSettings {
         lutIntensity = saved.tolerant(.lutIntensity, lutIntensity)
         lutInVideo = saved.tolerant(.lutInVideo, lutInVideo)
         saveFormat = saved.tolerant(.saveFormat, saveFormat)
+        custom = saved.tolerant(.custom, custom)
     }
 }
 

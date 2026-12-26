@@ -31,7 +31,7 @@ public struct Take: Sendable {
         self.now = now
         self.secondStopped = secondStopped
         standard =
-            plan.makesStandardAfter ? StandardWork(settings: settings, bytesPerMinute: rates.standard) : nil
+            plan.makesStandardAfter ? StandardWork(settings: settings, bytesPerMinute: rates[.standard]) : nil
     }
 
     func newMain(_ main: TakePlan.Main) throws -> URL {

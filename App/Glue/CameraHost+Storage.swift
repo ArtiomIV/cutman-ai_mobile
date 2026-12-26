@@ -2,7 +2,7 @@ import CutmanAppModel
 import CutmanCamera
 import Foundation
 
-/// «Salva» and «Dove salvare» inside the app: what a drive did, on the screen,
+/// «File» inside the app: what a drive did, on the screen,
 /// and the files cut on it.
 extension CameraHost {
     /// What was said already.
@@ -147,8 +147,8 @@ extension CameraHost {
         let missing = failed.compactMap { parts.store?.recording($0)?.kind }
         let standards = Set((parts.store?.forRegia ?? []).compactMap(\.kind.take))
         // The other file of the same recording is where it must be.
-        if !missing.isEmpty, missing.allSatisfy({ !$0.isForRegia && $0.take.map(standards.contains) == true }) {
-            return CameraWords.logNotCopied(hasPhotos: hasPhotos)
+        if let first = missing.first, missing.allSatisfy({ !$0.isForRegia && $0.take.map(standards.contains) == true }) {
+            return CameraWords.notCopied(first.format, hasPhotos: hasPhotos)
         }
         return copyNotice(leftOut: leftOut, failed: !failed.isEmpty)
     }
@@ -190,9 +190,9 @@ extension CameraWords {
     /// Added to what takes the place of `drive(.doNotUnplug)`.
     static let doNotUnplug = String(localized: "Non staccare l'SSD: sta ancora scrivendo.")
 
-    static func logNotCopied(hasPhotos: Bool) -> CameraNotice {
+    static func notCopied(_ format: FileFormat, hasPhotos: Bool) -> CameraNotice {
         CameraNotice(
-            tone: .warning, title: String(localized: "Il Log è solo nell'app"),
+            tone: .warning, title: String(localized: "Il file \(format.name) è solo nell'app"),
             detail: hasPhotos
                 ? String(localized: "La copia in galleria non è riuscita. La riprovo alla prossima apertura dell'app.")
                 : photosNeededThenCopied)

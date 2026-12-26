@@ -31,6 +31,10 @@
         static let requested =
             UserDefaults.standard.string(forKey: "cutmanSSD").flatMap(FixtureSSD.init(rawValue:)) ?? .ready
 
+        /// Another quality from the start (`-cutmanQuality custom`: in HDR).
+        private static let quality =
+            UserDefaults.standard.string(forKey: "cutmanQuality").flatMap(SaveFormat.init(rawValue:))
+
         /// How long a message stays: what lasts comes after it.
         var messageSeconds: Double { [.writing, .writingCreate, .writingCut, .opening].contains(self) ? 1 : 60 }
 
@@ -63,9 +67,15 @@
             for one in storage.drives where self != .notWritable {
                 storage.pretend(DriveSpeed(bytesPerSecond: self == .slow ? 60e6 : 900e6), of: one.id)
             }
+            if let quality = Self.quality {
+                await host.change {
+                    $0.saveFormat = quality
+                    $0.custom.colour = .hdr
+                }
+            }
             if self == .absent { return }
             host.save(to: self == .many ? .drive(id: "USB", name: "USB DISK 32 GB") : FixtureDrive.target)
-            await host.change { $0.saveFormat = self == .slow ? .logProRes : .log }
+            if Self.quality == nil { await host.change { $0.saveFormat = self == .slow ? .logProRes : .log } }
             let camera = host.driver as? FixtureCamera
             switch self {
             case .recording: await record()

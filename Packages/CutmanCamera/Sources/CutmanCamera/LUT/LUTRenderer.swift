@@ -9,8 +9,8 @@ public enum LUTRendererError: Error, Sendable, Equatable {
 }
 
 /// Applies a LUT to the camera's frames: 4:2:0 video range in 8 bit, or Apple
-/// Log in 10 bit (4:2:0 or 4:2:2), which is brought to Rec.709 in the same
-/// pass. Out: 8-bit 4:2:0 Rec.709, for the screen and for the file.
+/// Log and HLG in 10 bit (4:2:0 or 4:2:2), which are brought to Rec.709 in the
+/// same pass. Out: 8-bit 4:2:0 Rec.709, for the screen and for the file.
 ///
 /// `render` is called from one queue (the frames'); `setLUT` from any.
 public final class LUTRenderer: @unchecked Sendable {
@@ -23,26 +23,27 @@ public final class LUTRenderer: @unchecked Sendable {
         var codes: SIMD4<Float>
         /// R from Cr, G from Cb and from Cr, B from Cb.
         var matrix: SIMD4<Float>
-        var isLog: UInt32
+        /// `CameraCurve`.
+        var curve: UInt32
 
-        static let rec709 = Reading(
-            codes: SIMD4(255, 16, 219, 224), matrix: SIMD4(1.5748, 0.187324, 0.468124, 1.8556), isLog: 0)
-        /// Ten bits at the top of sixteen; the matrix of BT.2020.
-        static let appleLog = Reading(
-            codes: SIMD4(65535.0 / 64, 64, 876, 896), matrix: SIMD4(1.4746, 0.16455, 0.57135, 1.8814), isLog: 1)
-    }
-
-    /// The camera gives 10 bit only for Apple Log.
-    static func isLog(_ frame: CVPixelBuffer) -> Bool {
-        [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange]
-            .contains(CVPixelBufferGetPixelFormatType(frame))
+        init(_ curve: CameraCurve) {
+            self.curve = curve.rawValue
+            if curve == .rec709 {
+                codes = SIMD4(255, 16, 219, 224)
+                matrix = SIMD4(1.5748, 0.187324, 0.468124, 1.8556)
+            } else {
+                // Ten bits at the top of sixteen; the matrix of BT.2020.
+                codes = SIMD4(65535.0 / 64, 64, 876, 896)
+                matrix = SIMD4(1.4746, 0.16455, 0.57135, 1.8814)
+            }
+        }
     }
 
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLComputePipelineState
     private let textures: FrameTextures
-    /// For a Log without a LUT.
+    /// For a Log or an HDR without a LUT.
     private let none: LoadedLUT
     private let lock = NSLock()
     private var lut: LoadedLUT?
@@ -68,7 +69,7 @@ public final class LUTRenderer: @unchecked Sendable {
     var current: LoadedLUT? { lock.withLock { lut } }
 
     /// `nil` = «Nessuno»: the frames pass through untouched, or are only
-    /// converted from the Log.
+    /// converted from the Log or the HDR.
     public func setLUT(_ table: CubeLUT?, intensity: Float = 1) throws {
         guard let table, intensity > 0 else {
             lock.withLock { lut = nil }
@@ -86,14 +87,15 @@ public final class LUTRenderer: @unchecked Sendable {
     /// to do.
     /// - Parameter withLUT: false = as the sensor saw it.
     public func render(_ source: CVPixelBuffer, withLUT: Bool = true) throws -> CVPixelBuffer {
-        let isLog = Self.isLog(source)
-        guard let lut = (withLUT ? lock.withLock { lut } : nil) ?? (isLog ? none : nil) else { return source }
+        let curve = CameraCurve(source)
+        let converts = curve != .rec709
+        guard let lut = (withLUT ? lock.withLock { lut } : nil) ?? (converts ? none : nil) else { return source }
         let format = CVPixelBufferGetPixelFormatType(source)
-        guard isLog || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else {
+        guard converts || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else {
             throw LUTRendererError.unsupportedPixelFormat(format)
         }
         let output = try pool.buffer(like: source)
-        if isLog { Self.tagRec709(output) }
+        if converts { Self.tagRec709(output) }
         let lumaIn = try textures.texture(source, plane: 0, writable: false)
         let chromaIn = try textures.texture(source, plane: 1, writable: false)
         let lumaOut = try textures.texture(output, plane: 0, writable: true)
@@ -108,7 +110,7 @@ public final class LUTRenderer: @unchecked Sendable {
         }
         encoder.setTexture(lut.texture, index: 4)
         encoder.setBytes(&parameters, length: MemoryLayout<LoadedLUT.Parameters>.stride, index: 0)
-        var reading = isLog ? Reading.appleLog : .rec709
+        var reading = Reading(curve)
         encoder.setBytes(&reading, length: MemoryLayout<Reading>.stride, index: 1)
         encoder.dispatch(pipeline, over: output)
         encoder.endEncoding()
@@ -119,7 +121,7 @@ public final class LUTRenderer: @unchecked Sendable {
         return output
     }
 
-    /// Not those of the Log: the file would say what the picture is not.
+    /// Not those of the camera: the file would say what the picture is not.
     private static func tagRec709(_ buffer: CVPixelBuffer) {
         CVBufferRemoveAllAttachments(buffer)
         for (key, value) in [
@@ -132,10 +134,10 @@ public final class LUTRenderer: @unchecked Sendable {
     private static let shader = """
         #include <metal_stdlib>
         using namespace metal;
-        \(AppleLog.shader)
+        \(WideLight.shader)
 
         struct Parameters { float4 domainMin; float4 domainScale; float4 values; };
-        struct Reading { float4 codes; float4 matrix; uint isLog; };
+        struct Reading { float4 codes; float4 matrix; uint curve; };
 
         kernel void applyLUT(
             texture2d<float, access::read> lumaIn [[texture(0)]],
@@ -159,7 +161,7 @@ public final class LUTRenderer: @unchecked Sendable {
                 float y = (lumaIn.read(pixel).r * r.codes.x - r.codes.y) / r.codes.z;
                 float3 rgb = saturate(
                     y + float3(r.matrix.x * c.y, -r.matrix.y * c.x - r.matrix.z * c.y, r.matrix.w * c.x));
-                if (r.isLog) rgb = appleLogToRec709(rgb);
+                if (r.curve != 0) rgb = cameraToRec709(rgb, r.curve);
                 float3 position = saturate((rgb - p.domainMin.xyz) * p.domainScale.xyz);
                 float3 graded = lut.sample(linear, position * p.values.y + p.values.z).rgb;
                 rgb = mix(rgb, graded, p.values.x);
