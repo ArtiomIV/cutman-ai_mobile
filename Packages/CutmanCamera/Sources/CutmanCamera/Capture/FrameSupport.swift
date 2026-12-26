@@ -52,10 +52,18 @@ struct FramePool {
 
     /// As big as `source`, with its colour tags.
     mutating func buffer(like source: CVPixelBuffer) throws -> CVPixelBuffer {
-        let wanted = (width: CVPixelBufferGetWidth(source), height: CVPixelBufferGetHeight(source))
+        try buffer(
+            like: source, width: CVPixelBufferGetWidth(source), height: CVPixelBufferGetHeight(source),
+            format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+    }
+
+    /// With the colour tags of `source`.
+    /// - Parameter format: always the same for one pool.
+    mutating func buffer(like source: CVPixelBuffer, width: Int, height: Int, format: OSType) throws -> CVPixelBuffer {
+        let wanted = (width: width, height: height)
         if pool == nil || size != wanted {
             let attributes: [CFString: Any] = [
-                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                kCVPixelBufferPixelFormatTypeKey: format,
                 kCVPixelBufferWidthKey: wanted.width, kCVPixelBufferHeightKey: wanted.height,
                 kCVPixelBufferIOSurfacePropertiesKey: [String: Any](),
                 kCVPixelBufferMetalCompatibilityKey: true,

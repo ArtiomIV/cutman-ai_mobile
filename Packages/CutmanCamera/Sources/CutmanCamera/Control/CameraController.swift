@@ -190,6 +190,9 @@ public final class CameraController {
     @ObservationIgnored var wantedRecipe: (recipe: LUTRecipe, lutID: String?)?
     @ObservationIgnored var cooking: Task<Void, Never>?
     @ObservationIgnored var previewRotation = 90
+    /// Clockwise degrees of the file being written, or of the next: what a 4:5
+    /// keeps of the frame depends on them (`setFileRotation`).
+    public private(set) var fileRotation = 90
     /// Nothing over the picture: see `showOnlyPicture`.
     public internal(set) var isOnlyPicture = false
     @ObservationIgnored var shownPreview = PreviewSetup()
@@ -608,7 +611,9 @@ public final class CameraController {
     /// before the tap.
     public func refusal(for settings: CameraSettings) -> ChangeRefusal? {
         guard state.isWriting else { return nil }
-        let fixed: Set<SettingDifference.Setting> = [.resolution, .frameRate, .stabilization, .saveFormat, .custom]
+        let fixed: Set<SettingDifference.Setting> = [
+            .resolution, .frameRate, .shape, .stabilization, .saveFormat, .custom,
+        ]
         let changed = settings.differences(from: book.current, lutName: { _ in "" }).map(\.setting)
             .filter(fixed.contains)
         return changed.isEmpty ? nil : .whileRecording(changed)
@@ -689,6 +694,7 @@ public final class CameraController {
             seen = change
         }
         guard canRecord else { return }
+        fileRotation = rotation
         checkSpace()
         guard space != .stop, !isTooHotForRate else { return }
         let isResuming = state.isInterrupted
@@ -719,8 +725,8 @@ public final class CameraController {
             }
         }
         let take = await storage.take(
-            book.current.fileFormat, conditions, settings: book.current, rates: rates, store: store,
-            date: environment.now)
+            book.current.fileFormat, conditions, settings: book.current, rates: rates, rotation: rotation,
+            store: store, date: environment.now)
         running = take
         do {
             try await driver.startRecording(rotation: rotation, take: take)
@@ -892,7 +898,7 @@ public final class CameraController {
                     closed.files += 1
                 }
                 saved.append(id)
-                measure(file, format, active, endedBy: closed.cause)
+                measure(file, format, active, of: take, endedBy: closed.cause)
             case .failure(MovieWriterError.empty):
                 store.discardEmpty(id)
             case .failure:
@@ -902,7 +908,7 @@ public final class CameraController {
         // Begun, but with no writer (a second file that could not be opened).
         for id in take?.unsettledOnPhone(isSecondClosed: ended.late == nil) ?? [] { await judge(id, &closed, &saved) }
         for case .success(let file) in ended.drive.map(\.result) {
-            measure(file, take?.plan.second?.format ?? .standard, active, endedBy: closed.cause)
+            measure(file, take?.plan.second?.format ?? .standard, active, of: take, endedBy: closed.cause)
             guard isAlone else { continue }
             closed.seconds += file.seconds
             closed.files += 1
@@ -947,10 +953,12 @@ public final class CameraController {
 
     /// - Parameter cause: what ended the take, if not the operator.
     private func measure(
-        _ file: RecordedFile, _ format: FileFormat, _ active: ActiveCapture?, endedBy cause: InterruptionCause?
+        _ file: RecordedFile, _ format: FileFormat, _ active: ActiveCapture?, of take: Take?,
+        endedBy cause: InterruptionCause?
     ) {
         guard cause != .failure, let active, let rate = MeasuredRate.bytesPerMinute(file, fps: active.fps) else { return }
-        memory.measured[Self.rateKey(active, format)] = rate
+        let crop = take.flatMap { Self.crop(active, $0.shape, rotation: $0.rotation) }
+        memory.measured[Self.rateKey(active, crop, format)] = rate
     }
 
     /// What is on disk may still play: treated as after a crash.
@@ -995,8 +1003,11 @@ public final class CameraController {
     /// What a minute of each format weighs at the size and the rate in use.
     public var rates: FormatRates {
         var measured: [FileFormat: Int64] = [:]
+        var share = 1.0
         if let active {
-            let start = Self.rateKey(active)
+            let crop = Self.crop(active, book.current.shape, rotation: fileRotation)
+            if let crop { share = Double(crop.width) / Double(active.resolution.width) }
+            let start = Self.rateKey(active, crop)
             for (key, rate) in memory.measured {
                 if key == start {
                     measured[.standard] = rate
@@ -1007,7 +1018,23 @@ public final class CameraController {
         }
         return FormatRates(
             nominal: active.map(Self.estimate) ?? 1, measured: measured, resolution: active?.resolution ?? .uhd4K,
-            fps: active?.fps ?? 30)
+            fps: active?.fps ?? 30, share: share)
+    }
+
+    private static func crop(_ active: ActiveCapture, _ shape: VideoShape, rotation: Int) -> FrameCrop? {
+        shape.crop(width: active.resolution.width, height: active.resolution.height, rotation: rotation)
+    }
+
+    /// What the file keeps of the frame, 0...1 of the sensor's: the only part
+    /// to show.
+    public var visiblePart: CGRect { book.current.shape.part(rotation: fileRotation) }
+
+    /// The phone turned, or the screen: how the next file will be, as `record`
+    /// will be told. The one being written stays.
+    public func setFileRotation(_ degrees: Int) {
+        guard !state.isWriting, degrees != fileRotation else { return }
+        fileRotation = degrees
+        checkSpace()
     }
 
     private var lutLimit: Int? { Self.isRendered(book.current) ? lutFrameRateLimit : nil }
@@ -1125,8 +1152,10 @@ public final class CameraController {
         if minutes != minutesLeft { minutesLeft = minutes }
     }
 
-    static func rateKey(_ active: ActiveCapture, _ format: FileFormat = .standard) -> String {
-        "\(active.resolution.rawValue)-\(active.fps)" + (format == .standard ? "" : "-\(format.id)")
+    /// A picture that is cut has rates of its own.
+    static func rateKey(_ active: ActiveCapture, _ crop: FrameCrop? = nil, _ format: FileFormat = .standard) -> String {
+        "\(active.resolution.rawValue)-\(active.fps)" + (crop.map { "~\($0.width)x\($0.height)" } ?? "")
+            + (format == .standard ? "" : "-\(format.id)")
     }
 
     /// Until a recording has been measured: 200 MB a minute for 4K 30, in

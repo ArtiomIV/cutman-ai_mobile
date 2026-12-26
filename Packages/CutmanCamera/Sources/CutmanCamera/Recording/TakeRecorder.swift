@@ -39,15 +39,24 @@ public final class TakeRecorder: @unchecked Sendable {
     private let main: SegmentedRecorder?
     private let second: SecondFile?
     private var missing: Missing
+    /// «Proporzioni»; `nil` = the frames are written whole. Tests make it fail.
+    var cut: ((CVPixelBuffer) throws -> CVPixelBuffer)?
 
     /// - Parameters:
     ///   - limit: of a file for the regia.
-    ///   - format: size, rate, rotation and the advice of iOS for a content.
+    ///   - format: size of the frames, rate, rotation and the advice of iOS for
+    ///     a content. The shape of the take is cut out of them here.
     public init(
         _ take: Take, limit: Int64 = SegmentedRecorder.maxFileBytes, format: (FileFormat) -> MovieWriter.Format
     ) throws {
         self.take = take
-        let standard = format(.standard)
+        let whole = format(.standard)
+        let part = whole.crop(take.shape)
+        if let part {
+            let cropper = try FrameCropper()
+            cut = { try cropper.cut(part, of: $0) }
+        }
+        let standard = whole.cut(to: part)
         missing = Missing(limit: standard.fps)
         main = try take.plan.main.map { plan in
             try SegmentedRecorder(limit: limit) { _ in
@@ -55,7 +64,7 @@ public final class TakeRecorder: @unchecked Sendable {
             }
         }
         second = take.plan.second.map { plan in
-            var format = format(plan.format)
+            var format = format(plan.format).cut(to: part)
             format.content = plan.format
             format.fragmentSeconds = plan.isOnDrive ? MovieWriter.driveFragmentSeconds : MovieWriter.fragmentSeconds
             let (size, fps) = ("\(format.width)x\(format.height)", format.fps)
@@ -82,12 +91,23 @@ public final class TakeRecorder: @unchecked Sendable {
     ///     Log or HDR frame that could not be converted: its file goes on
     ///     without it.
     ///   - original: as the camera gave it.
+    ///
+    /// One that cannot be cut is left out of its file, as one that could not be
+    /// converted.
     public func append(standard: CVPixelBuffer?, original: CVPixelBuffer, at time: CMTime) throws {
+        let isOriginal = take.plan.second?.format.isOriginal == true
+        let standard = main != nil || !isOriginal ? standard.flatMap(shaped) : nil
         // First: the file for the regia.
         if let standard { try main?.append(standard, at: time) }
-        if main != nil, missing.isTooMuch(standard == nil) { take.standardMissing() }
-        if let frame = take.plan.second?.format.isOriginal == true ? original : standard { second?.append(frame, at: time) }
+        let other = isOriginal ? shaped(original) : standard
+        if missing.isTooMuch((main == nil ? other : standard) == nil) { take.standardMissing(second != nil && other != nil) }
+        if let other { second?.append(other, at: time) }
         if main == nil, let stop = second?.stopped { throw Failure.onlyFileStopped(stop.cause) }
+    }
+
+    private func shaped(_ frame: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let cut else { return frame }
+        return try? cut(frame)
     }
 
     public func append(audio sample: CMSampleBuffer) throws {
@@ -139,8 +159,8 @@ public final class TakeRecorder: @unchecked Sendable {
     }
 }
 
-/// Frames that cannot be converted, one after the other: said once, when they
-/// are as many as `limit`. One now and then is not worth a word.
+/// Frames that cannot be converted, or cut, one after the other: said once,
+/// when they are as many as `limit`. One now and then is not worth a word.
 struct Missing {
     let limit: Int
     private var count = 0

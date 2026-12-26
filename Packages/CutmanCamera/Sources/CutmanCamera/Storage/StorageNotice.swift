@@ -51,6 +51,7 @@ public enum StorageNotice: Sendable, Equatable {
         case .tooSlowForProRes: String(localized: "SSD troppo lento")
         case .openingDrive: String(localized: "Sto aprendo l'SSD")
         case .driveDidNotOpen: String(localized: "L'SSD non si apre")
+        case .standardMissing(nil): String(localized: "Il video è senza immagini")
         case .standardMissing: String(localized: "Il video Standard è senza immagini")
         case .framesLost(let count, _):
             count == 1

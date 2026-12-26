@@ -131,13 +131,19 @@ public struct FormatRates: Sendable, Equatable {
     private var measured: [FileFormat: Int64]
     private var resolution: VideoResolution
     private var fps: Int
+    private var share: Double
 
     /// - Parameters:
     ///   - nominal: of the Standard, see `CameraController.estimate`. The 10
     ///     bit ones count for twice that, on the safe side.
+    ///   - share: of the frame that is written (`VideoShape`): the estimates
+    ///     weigh in proportion.
     ///   - measured: believed as far as `MeasuredRate.bounded` says.
-    public init(nominal: Int64, measured: [FileFormat: Int64] = [:], resolution: VideoResolution, fps: Int) {
-        self.nominal = nominal
+    public init(
+        nominal: Int64, measured: [FileFormat: Int64] = [:], resolution: VideoResolution, fps: Int, share: Double = 1
+    ) {
+        self.nominal = Int64(Double(nominal) * share)
+        self.share = share
         self.measured = measured
         self.resolution = resolution
         self.fps = fps
@@ -146,7 +152,7 @@ public struct FormatRates: Sendable, Equatable {
     public subscript(_ format: FileFormat) -> Int64 {
         if case .proRes(let kind) = format.codec {
             return MeasuredRate.bounded(
-                measured[format], nominal: Int64(DriveSpeed.proRes(kind, resolution, fps: fps) * 60))
+                measured[format], nominal: Int64(DriveSpeed.proRes(kind, resolution, fps: fps) * 60 * share))
         }
         if let megabits = format.megabits {
             // What was asked: a still picture that weighed less says nothing
