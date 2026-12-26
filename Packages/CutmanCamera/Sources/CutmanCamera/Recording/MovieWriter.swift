@@ -74,6 +74,24 @@ public final class MovieWriter: @unchecked Sendable {
             self.audio = audio
         }
 
+        /// What is kept of these frames for a shape; `nil` = all.
+        func crop(_ shape: VideoShape) -> FrameCrop? { shape.crop(width: width, height: height, rotation: rotation) }
+
+        /// Of the frames once they are cut. The advice was for the whole ones:
+        /// so many bits a second for each pixel, as before.
+        func cut(to part: FrameCrop?) -> Format {
+            guard let part else { return self }
+            var format = self
+            (format.width, format.height) = (part.width, part.height)
+            var compression = video?[AVVideoCompressionPropertiesKey] as? [String: Any]
+            if let rate = compression?[AVVideoAverageBitRateKey] as? NSNumber {
+                let share = Double(part.width * part.height) / Double(width * height)
+                compression?[AVVideoAverageBitRateKey] = Int(rate.doubleValue * share)
+                format.video?[AVVideoCompressionPropertiesKey] = compression
+            }
+            return format
+        }
+
         /// For `AVAssetWriterInput`. The advice of a session in 10 bit is for
         /// 10 bit, also when the file is the Standard one.
         var videoSettings: [String: Any] {

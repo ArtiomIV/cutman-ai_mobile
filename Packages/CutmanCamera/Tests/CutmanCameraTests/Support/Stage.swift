@@ -9,12 +9,14 @@ final class StageTold: @unchecked Sendable {
     // @unchecked: touched only under `lock`.
     private let lock = NSLock()
     private var list: [SecondFile.Stop] = []
-    private var count = 0
+    private var missing: [Bool] = []
     var stops: [SecondFile.Stop] { lock.withLock { list } }
     func add(_ stop: SecondFile.Stop) { lock.withLock { list.append(stop) } }
     /// How many times it was said that the regia gets no pictures.
-    var standardMissing: Int { lock.withLock { count } }
-    func addMissing() { lock.withLock { count += 1 } }
+    var standardMissing: Int { hasOther.count }
+    /// Each time, whether the other file had them.
+    var hasOther: [Bool] { lock.withLock { missing } }
+    func addMissing(hasOther: Bool) { lock.withLock { missing.append(hasOther) } }
 }
 
 /// A take on real encoders, small and faster than real time, on a drive made
@@ -49,7 +51,7 @@ struct Stage {
 
     func recorder(
         _ format: FileFormat, on target: SaveTarget = .drive(id: "T7", name: "Samsung T7"), usesRegia: Bool = true,
-        mode: TakePlan.Mode = .together
+        mode: TakePlan.Mode = .together, shape: VideoShape = .auto, rotation: Int = 0
     ) throws -> TakeRecorder {
         let plan = TakePlan(
             format: format, target: target, now: SaveConditions(
@@ -57,12 +59,14 @@ struct Stage {
             drives: drives.drives, mode: mode)
         let rates = FormatRates(nominal: 30_000_000, resolution: .hd1080, fps: Self.fps)
         let told = told
+        var settings = CameraSettings()
+        settings.shape = shape
         let take = Take(
-            plan: plan, store: store, drives: drives, settings: CameraSettings(), rates: rates, now: Date.init,
-            secondStopped: { told.add($0) }, standardMissing: { told.addMissing() })
+            plan: plan, store: store, drives: drives, settings: settings, rates: rates, rotation: rotation,
+            now: Date.init, secondStopped: { told.add($0) }, standardMissing: { told.addMissing(hasOther: $0) })
         return try TakeRecorder(take) { _ in
             MovieWriter.Format(
-                width: 640, height: 360, fps: Self.fps, rotation: 0,
+                width: 640, height: 360, fps: Self.fps, rotation: rotation,
                 audio: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1])
         }
     }

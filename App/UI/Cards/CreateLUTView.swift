@@ -41,7 +41,7 @@ struct CreateLUTView: View {
         if layout.isLandscape {
             HStack(spacing: 12) {
                 PictureSlot(place: $slot, state: controller.state)
-                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .aspectRatio(16 / 9 * host.seenPart.width / host.seenPart.height, contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.leading, max(insets.leading, 12))
                 sheet(rowHeight: 40)

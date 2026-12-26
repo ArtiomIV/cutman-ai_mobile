@@ -233,7 +233,7 @@ public final class TakeStorage {
 
     /// The files of a take about to start, as the drives are now.
     func take(
-        _ format: FileFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates,
+        _ format: FileFormat, _ now: SaveConditions, settings: CameraSettings, rates: FormatRates, rotation: Int = 0,
         store: RecordingStore, date: @escaping @Sendable () -> Date = Date.init
     ) async -> Take {
         let known = notWritable.keys
@@ -252,10 +252,11 @@ public final class TakeStorage {
         default: break
         }
         return Take(
-            plan: plan, store: store, drives: provider, settings: settings, rates: rates, now: date, id: id,
+            plan: plan, store: store, drives: provider, settings: settings, rates: rates, rotation: rotation,
+            now: date, id: id,
             secondStopped: { [weak self] stop in Task { @MainActor in self?.stopped(stop, plan, id) } },
-            standardMissing: { [weak self] in
-                Task { @MainActor in self?.standardMissing(plan, id) }
+            standardMissing: { [weak self] hasOther in
+                Task { @MainActor in self?.standardMissing(kept: hasOther ? plan.second?.format : nil, id) }
             })
     }
 
@@ -346,8 +347,8 @@ public final class TakeStorage {
             stop.cause, second.format, seconds: stop.seconds, goesOn: plan.main != nil && current?.isOver == false)
     }
 
-    private func standardMissing(_ plan: TakePlan, _ id: UUID) {
-        if id == current?.id { takeNotice = .standardMissing(kept: plan.second?.format) }
+    private func standardMissing(kept: FileFormat?, _ id: UUID) {
+        if id == current?.id { takeNotice = .standardMissing(kept: kept) }
     }
 }
 

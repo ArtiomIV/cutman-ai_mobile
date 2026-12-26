@@ -51,6 +51,7 @@ struct CameraOverlay: View {
             if hasPanel {
                 panel
             } else {
+                TurnHint(host: host)
                 ZStack {
                     LensRow(host: host, controller: controller)
                     FocusLock(host: host, controller: controller).frame(maxWidth: .infinity, alignment: .trailing)
@@ -63,6 +64,13 @@ struct CameraOverlay: View {
     /// The tools on the side away from «Registra», what they open next to them
     /// (Q5-Q7).
     private var landscape: some View {
+        VStack(spacing: 14) {
+            if !hasPanel { TurnHint(host: host) }
+            lyingBar
+        }
+    }
+
+    private var lyingBar: some View {
         HStack(alignment: .bottom, spacing: 10) {
             if !layout.isMirrored { tools.frame(width: layout.toolsWidth) }
             if hasPanel {

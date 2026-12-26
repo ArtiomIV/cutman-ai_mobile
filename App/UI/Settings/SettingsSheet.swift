@@ -84,7 +84,7 @@ private struct SettingsRows: Hashable {
         }
         let settings = controller.book.current
         choices = [
-            settings.resolution, settings.wantedFPS, settings.stabilization, settings.antiflicker, settings.iso == .auto,
+            settings.resolution, settings.wantedFPS, settings.shape, settings.stabilization, settings.antiflicker, settings.iso == .auto,
             settings.shutter == .auto, settings.lutID, settings.lutInVideo, settings.saveFormat, settings.custom.codec,
             settings.custom.proRes, settings.custom.colour, controller.lensID,
             controller.book.activeID, controller.book.isModified, controller.book.presets.count, controller.luts.count,

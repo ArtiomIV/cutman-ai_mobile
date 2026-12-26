@@ -411,7 +411,10 @@ private final class Shelf {
         try stage.drives.plug(folder: image.folder)
         let recorder = try stage.recorder(.log)
         try await stage.record(0..<60, recorder)
-        try stage.settle(await recorder.finish())
+        let outcome = await recorder.finish()
+        // A busy Mac closes the file on the drive after the other.
+        _ = await outcome.late?.end.value
+        try stage.settle(outcome)
         let own = try #require(stage.store.originals.first)
         try Data([1]).write(to: image.folder.appendingPathComponent("IMG_0001 copia.MOV"))
         let notes = DriveVideoNotes(folder: stage.root, pictures: stage.root)

@@ -41,6 +41,9 @@
         /// It does not start, until this is `nil`.
         var failing: NSError? { get { lock.withLock { broken } } set { lock.withLock { broken = newValue } } }
         private var broken = Fixture.brokenCamera
+        /// How the phone is held, in degrees; `nil` = it does not say.
+        var held: Int? { get { lock.withLock { hold } } set { lock.withLock { hold = newValue } } }
+        private var hold: Int?
 
         /// - Parameter hasLog: every lens gives Apple Log and HDR, whatever the rate.
         init(hasLog: Bool = false, now: @escaping @Sendable () -> Date) {
@@ -185,7 +188,10 @@
         func setZoom(_ factor: Double) async -> Double { min(max(1, factor), 10) }
         func focus(at point: SIMD2<Double>?, locked: Bool) async {}
         func activeStabilization() async -> StabilizationMode { lock.withLock { mode } }
-        func captureRotation() async -> Int? { nil }
+        func captureRotation() async -> Int? {
+            if let held { return held }
+            return Fixture.followsHand ? await Fixture.hand : nil
+        }
     }
 
     /// Frames as the sensor gives them, ten a second, for the layer.
@@ -242,6 +248,22 @@
     extension Fixture {
         /// Turns the screen (`-cutmanLandscape YES`): there is no hand to do it.
         static let wantsLandscape = UserDefaults.standard.bool(forKey: "cutmanLandscape")
+
+        /// The camera feels how the simulator is held (`-cutmanHold YES`),
+        /// whatever the screen does.
+        static let followsHand = UserDefaults.standard.bool(forKey: "cutmanHold")
+        @MainActor
+        static var hand: Int {
+            if !UIDevice.current.isGeneratingDeviceOrientationNotifications {
+                UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            }
+            return switch UIDevice.current.orientation {
+            // Turned to its left, the screen is `landscapeRight`.
+            case .landscapeLeft: 0
+            case .landscapeRight: 180
+            default: 90
+            }
+        }
 
         /// The camera takes its time to open (`-cutmanCameraDelay 1.5`).
         static let cameraDelay = UserDefaults.standard.double(forKey: "cutmanCameraDelay")

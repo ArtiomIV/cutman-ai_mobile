@@ -11,19 +11,24 @@ public struct Take: Sendable {
     let now: @Sendable () -> Date
     /// The second file stopped by itself. From any thread.
     let secondStopped: @Sendable (SecondFile.Stop) -> Void
-    /// For a second no frame could be converted for the regia. From the
-    /// frames' queue.
-    let standardMissing: @Sendable () -> Void
+    /// For a second no frame could be converted for the regia, or cut for any
+    /// file (`hasOther` = false). From the frames' queue.
+    let standardMissing: @Sendable (_ hasOther: Bool) -> Void
     let id: UUID
+    let shape: VideoShape
+    /// Of its files, clockwise degrees.
+    let rotation: Int
     private let begun = Begun()
 
     init(
         plan: TakePlan, store: RecordingStore, drives: any DriveProviding, settings: CameraSettings, rates: FormatRates,
-        now: @escaping @Sendable () -> Date, id: UUID = UUID(),
+        rotation: Int = 0, now: @escaping @Sendable () -> Date, id: UUID = UUID(),
         secondStopped: @escaping @Sendable (SecondFile.Stop) -> Void,
-        standardMissing: @escaping @Sendable () -> Void = {}
+        standardMissing: @escaping @Sendable (_ hasOther: Bool) -> Void = { _ in }
     ) {
         self.id = id
+        self.rotation = rotation
+        shape = settings.shape
         self.standardMissing = standardMissing
         self.plan = plan
         self.store = store
