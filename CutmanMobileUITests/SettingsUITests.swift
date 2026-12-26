@@ -432,14 +432,6 @@ final class SettingsUITests: CutmanUITestCase {
         }
     }
 
-    /// Whole also lying down, where that of the app is cut.
-    private func keepScreen(named name: String) {
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = name
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-    }
-
     /// O18b, from the page: «Annulla» brings the unsaved values back.
     func testUndoAChangeOfPresetInTheSettings() throws {
         continueAfterFailure = false
