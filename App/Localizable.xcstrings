@@ -715,6 +715,47 @@
         }
       }
     },
+    "%lld di questi video, per l'app, non hanno altre copie: né in regia, né sul telefono, né in galleria." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of these videos, as far as the app knows, has no other copy: not in the control room, on the phone or in the gallery."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld of these videos, as far as the app knows, have no other copy: not in the control room, on the phone or in the gallery."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld di questi video, per l'app, non ha altre copie: né in regia, né sul telefono, né in galleria."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld di questi video, per l'app, non hanno altre copie: né in regia, né sul telefono, né in galleria."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld video" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1655,6 +1696,23 @@
         }
       }
     },
+    "Controllo il file…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the file…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo il file…"
+          }
+        }
+      }
+    },
     "Cosa si registra (codec, colore, qualità) si sceglie in «Formato»." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1995,6 +2053,23 @@
         }
       }
     },
+    "L'app sta controllando questo file: riprova tra poco." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is checking this file: try again in a moment."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'app sta controllando questo file: riprova tra poco."
+          }
+        }
+      }
+    },
     "L'iPhone non può scrivere su questo supporto" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2178,6 +2253,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio."
+          }
+        }
+      }
+    },
+    "Per l'app sono le uniche copie: non sono in regia, né sul telefono, né in galleria." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As far as the app knows these are the only copies: they are not in the control room, on the phone or in the gallery."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per l'app sono le uniche copie: non sono in regia, né sul telefono, né in galleria."
+          }
+        }
+      }
+    },
+    "Per l'app è l'unica copia: non è in regia, né sul telefono, né in galleria." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As far as the app knows this is the only copy: it is not in the control room, on the phone or in the gallery."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per l'app è l'unica copia: non è in regia, né sul telefono, né in galleria."
           }
         }
       }

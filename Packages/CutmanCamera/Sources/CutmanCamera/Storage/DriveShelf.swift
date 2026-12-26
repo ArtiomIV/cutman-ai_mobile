@@ -45,7 +45,7 @@ public final class DriveShelf {
         self.storage = storage
         self.files = files
         self.isRecording = isRecording
-        storage.driveFileClosed = { [weak self] in self?.rememberNew() }
+        storage.driveFileClosed = { [weak self] in Task { await self?.fileOnDriveClosed() } }
     }
 
     /// How many are on the drive now; `nil` = not known.
@@ -54,9 +54,20 @@ public final class DriveShelf {
     /// The videos on the drive now.
     public var bytes: Int64 { (videos ?? []).filter { !$0.isOnlyNote }.reduce(0) { $0 + ($1.bytes ?? 0) } }
 
-    private func rememberNew() {
+    private func fileOnDriveClosed() async {
+        await judgeCut()
         let files = files
-        Task { await Blocking.run { files.rememberNew() } }
+        await Blocking.run { files.rememberNew() }
+    }
+
+    /// A file its writer could not close is looked at as after a crash. One
+    /// still being closed is not among them.
+    private func judgeCut() async {
+        guard files.store.hasCutOnDrive, !isRecording() else { return }
+        await storage.useVideos(isUrgent: false)
+        defer { storage.videosDone() }
+        // One may have begun meanwhile.
+        if !isRecording() { _ = await files.store.recoverFromDrives() }
     }
 
     // MARK: - The page
@@ -97,6 +108,8 @@ public final class DriveShelf {
         guard !isRecording() else { return }
         guard !storage.drives.isEmpty else { return empty() }
         let (now, wasShown, files) = (question, isShown, files)
+        await judgeCut()
+        guard now == question else { return }
         let listing = await Blocking.run { files.list() }
         guard now == question, isShown == wasShown, deleting == nil else { return }
         guard let listing else { return empty() }
@@ -129,8 +142,15 @@ public final class DriveShelf {
         let earlier = looking
         looking = Task { [weak self] in
             await earlier?.value
-            while !Task.isCancelled, let video = self?.nextWithoutPicture() { await self?.look(at: video) }
+            await self?.lookAtEach()
         }
+    }
+
+    private func lookAtEach() async {
+        guard !Task.isCancelled, nextWithoutPicture() != nil else { return }
+        await storage.useVideos(isUrgent: false)
+        defer { storage.videosDone() }
+        while !Task.isCancelled, let video = nextWithoutPicture() { await look(at: video) }
     }
 
     private func nextWithoutPicture() -> DriveVideo? {
@@ -169,8 +189,11 @@ public final class DriveShelf {
     /// To play it from where it is. Whoever asks closes it.
     public func file(of id: UUID) async -> Result<ScopedFile, DriveRefusal> {
         guard !isRecording() else { return .failure(.recording) }
+        let wasWatched = isWatched
         isWatched = true
         looking?.cancel()
+        // First: `fileClosed` may come while it waits.
+        if !wasWatched { await storage.useVideos(isUrgent: true) }
         await looking?.value
         let files = files
         return await Blocking.run { files.read(id) }
@@ -178,12 +201,28 @@ public final class DriveShelf {
 
     /// Whatever `file(of:)` answered: the pictures go on.
     public func fileClosed() {
+        if isWatched { storage.videosDone() }
         isWatched = false
         lookAtThem()
     }
 
-    /// Its Standard is still to reach the regia.
-    public func isStandardToDeliver(of id: UUID) -> Bool { files.store.isStandardToDeliver(ofTakeOf: id) }
+    /// Why one that is open cannot be read any more; `nil` = the drive has it.
+    public func trouble(of id: UUID) async -> DriveRefusal? {
+        let files = files
+        return await Blocking.run {
+            switch files.read(id) {
+            case .success(let file):
+                file.close()
+                return nil
+            case .failure(let why): return why
+            }
+        }
+    }
+
+    /// - Parameter isInGallery: whether Photos has the video of this identifier.
+    public func copies(of videos: [DriveVideo], isInGallery: (String) -> Bool) -> DriveCopies {
+        files.store.copies(ofTakesOf: videos.map(\.id), isInGallery: isInGallery)
+    }
 
     /// Out of the list, and nothing on the drive is touched.
     public func forget(_ id: UUID) {
@@ -207,6 +246,7 @@ public final class DriveShelf {
         again?.cancel()
         looking?.cancel()
         await looking?.value
+        await storage.useVideos(isUrgent: true)
         for (index, video) in chosen.enumerated() {
             if let why = await delete(video, marks[video.id]) {
                 result.kept.append(.init(video: video, why: why))
@@ -218,6 +258,7 @@ public final class DriveShelf {
             deleting = (index + 1, chosen.count)
         }
         deleting = nil
+        storage.videosDone()
         storage.refresh()
         await refresh()
         return result

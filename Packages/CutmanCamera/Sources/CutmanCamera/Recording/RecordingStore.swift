@@ -231,10 +231,28 @@ public final class RecordingStore: @unchecked Sendable {
             guard let bookmark = item.kind.drive?.bookmark,
                 let file = await Blocking.run({ ScopedFile.resolve(bookmark) })
             else { continue }
-            if let kept = await judge(item, file.url, isPlayable) { recovered.append(kept) }
+            let url = file.url
+            let playable = await isPlayable(url)
+            // Pulled out meanwhile: nothing is known of it.
+            if await Blocking.run({ FileManager.default.fileExists(atPath: url.path) }),
+                let kept = await judge(item, url, { _ in playable })
+            {
+                recovered.append(kept)
+            }
             await Blocking.run { file.close() }
         }
         return recovered
+    }
+
+    /// On a drive there is a file nobody writes nor has judged: cut by a crash,
+    /// or by a writer that could not close it.
+    var hasCutOnDrive: Bool {
+        lock.withLock {
+            items.values.contains {
+                $0.state == .recording && $0.kind.drive?.bookmark != nil && !active.contains($0.id)
+                    && !judged.contains($0.id)
+            }
+        }
     }
 
     /// Those nobody writes nor judges now, oldest first.

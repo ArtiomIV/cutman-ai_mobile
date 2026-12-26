@@ -80,12 +80,37 @@ struct DriveVideosTests {
     @Test("the question: how many, how much, no way back, and what the regia has not got")
     func question() async throws {
         let rig = try await opened(2)
-        let one = DriveVideoWords.askText([rig.videos[0]], toSend: 0, usesRegia: false)
+        let one = DriveVideoWords.askText([rig.videos[0]], DriveCopies(nowhere: 1))
         #expect(one == "Si liberano 17 GB. Dal supporto sparisce subito e non si recupera.")
-        let two = DriveVideoWords.askText(rig.videos, toSend: 1, usesRegia: true)
+        let two = DriveVideoWords.askText(rig.videos, DriveCopies(toSend: 1, inRegia: 1))
         #expect(two.hasPrefix("Si liberano 31 GB. Dal supporto spariscono subito e non si recuperano. Quello che ha la regia resta."))
         #expect(two.hasSuffix("1 video è ancora da inviare alla regia: il suo Standard è sul telefono, non si tocca."))
         #expect(DriveVideoWords.askTitle(count: 2) == "Eliminare 2 video?")
+    }
+
+    @Test("the only copy left: said before everything else, of one, of all, of some")
+    func onlyCopy() async throws {
+        #expect(DriveVideoWords.onlyCopy(DriveCopies(toSend: 1, inRegia: 1), of: 2) == nil)
+        #expect(
+            DriveVideoWords.onlyCopy(DriveCopies(nowhere: 1), of: 1)
+                == "Per l'app è l'unica copia: non è in regia, né sul telefono, né in galleria.")
+        #expect(DriveVideoWords.onlyCopy(DriveCopies(nowhere: 3), of: 3)?.hasPrefix("Per l'app sono le uniche copie") == true)
+        #expect(DriveVideoWords.onlyCopy(DriveCopies(nowhere: 1), of: 3)?.hasPrefix("1 di questi video, per l'app, non ha") == true)
+        #expect(DriveVideoWords.onlyCopy(DriveCopies(nowhere: 2), of: 3)?.hasPrefix("2 di questi video, per l'app, non hanno") == true)
+        let rig = try await opened(2)
+        // One has its Standard on the phone.
+        let take = try #require(rig.store.recording(rig.ids[1])?.kind.take)
+        let standard = try rig.store.begin(at: Date(), galleryCopy: false, kind: RecordingKind(take: take)).id
+        try Data([1]).write(to: rig.store.movieURL(standard))
+        try rig.store.finish(standard)
+        rig.desk.select(true)
+        rig.videos.forEach(rig.desk.tap)
+        rig.desk.askForPicked()
+        #expect(rig.desk.copies == DriveCopies(toSend: 1, nowhere: 1))
+        try FileManager.default.removeItem(at: rig.store.movieURL(standard))
+        rig.desk.dismiss()
+        rig.desk.askForPicked()
+        #expect(rig.desk.copies == DriveCopies(nowhere: 2))
     }
 
     @Test("every format has its name: short in the list, with its rate over the video")
@@ -118,7 +143,8 @@ struct DriveVideosTests {
     @Test("every reason has its own words, and none says SSD")
     func reasons() {
         let all: [DriveRefusal] = [
-            .recording, .inUse(.writing), .inUse(.makingStandard), .gone, .changed, .disconnected, .notAllowed, .failed,
+            .recording, .inUse(.writing), .inUse(.makingStandard), .inUse(.checking), .gone, .changed, .disconnected, .notAllowed,
+            .failed,
         ]
         let words = all.map(DriveVideoWords.why)
         #expect(Set(words).count == all.count && words.allSatisfy { !$0.isEmpty && !$0.contains("SSD") })

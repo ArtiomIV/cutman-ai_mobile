@@ -99,6 +99,9 @@ private final class Shelf {
         return id
     }
 
+    func copies(_ ids: [UUID], gallery: Set<String> = []) -> DriveCopies {
+        shelf.copies(of: (shelf.videos ?? []).filter { ids.contains($0.id) }) { gallery.contains($0) }
+    }
     func state(_ id: UUID) -> DriveVideo.State? { shelf.videos?.first { $0.id == id }?.state }
     var isBalanced: Bool { counts.now.opened == counts.now.closed && counts.now.opened > 0 }
 }
@@ -144,7 +147,7 @@ private final class Shelf {
         try FileManager.default.createDirectory(at: rig.url("IMG_0012"), withIntermediateDirectories: false)
         try rig.write("IMG_0012/IMG_0012.MOV", Data(count: 500), created: rig.now.addingTimeInterval(1))
         await rig.shelf.open()
-        #expect(rig.shelf.isStandardToDeliver(of: id) && !rig.shelf.isStandardToDeliver(of: other))
+        #expect(rig.copies([id]) == DriveCopies(toSend: 1) && rig.copies([other]) == DriveCopies(nowhere: 1))
 
         let result = await rig.shelf.delete([id])
         #expect(result.deleted.map(\.id) == [id] && result.kept.isEmpty && result.freedBytes == 500)
@@ -365,6 +368,130 @@ private final class Shelf {
         try rig.store.finish(writing)
         try await until { rig.state(writing) == .ready }
         #expect(await rig.shelf.delete([writing]).deleted.count == 1)
+    }
+
+    /// The small notes outlive the movies: only what is really there counts.
+    @Test func whetherItIsTheOnlyCopy() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let take = UUID()
+        let id = try rig.add("IMG_0001.MOV", 0, take: take)
+        // Without a regia the drive has the only one from the start.
+        let alone = try rig.add("IMG_0002.MOV", 1, take: UUID())
+        func standard() throws -> UUID {
+            let id = try rig.store.begin(at: rig.now, galleryCopy: false, kind: RecordingKind(take: take)).id
+            try Data([1]).write(to: rig.store.movieURL(id))
+            try rig.store.finish(id)
+            return id
+        }
+        let parts = [try standard(), try standard()]
+        await rig.shelf.open()
+        #expect(rig.copies([id]) == DriveCopies(toSend: 1) && rig.copies([alone]) == DriveCopies(nowhere: 1))
+        // Half of it is not enough.
+        try FileManager.default.removeItem(at: rig.store.movieURL(parts[1]))
+        #expect(rig.store.recording(parts[1])?.state == .finished && rig.copies([id]) == DriveCopies(nowhere: 1))
+        try rig.store.setGallery(parts[1], .saved("A"))
+        #expect(rig.copies([id]) == DriveCopies(nowhere: 1), "deleted from Photos")
+        #expect(rig.copies([id], gallery: ["A"]) == DriveCopies(toSend: 1))
+        try FileManager.default.removeItem(at: rig.store.movieURL(parts[0]))
+        #expect(rig.copies([id], gallery: ["A"]) == DriveCopies(nowhere: 1))
+        try parts.forEach(rig.store.markDelivered)
+        #expect(rig.copies([id, alone]) == DriveCopies(inRegia: 1, nowhere: 1))
+    }
+
+    /// The drive is still there, but its writer failed.
+    @Test func aFileThatCouldNotBeClosed() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let movie = rig.root.appendingPathComponent("movie.mov")
+        try await Self.makeMovie(at: movie, seconds: 1)
+        let good = try rig.add("IMG_0001.MOV", 0, movie: movie, isFinished: false)
+        let bad = try rig.add("IMG_0002.MOV", 1, isFinished: false)
+        let open = try rig.add("IMG_0003.MOV", 2, isFinished: false)
+        await rig.shelf.open()
+        #expect([good, bad, open].allSatisfy { rig.state($0) == .inUse(.writing) })
+        rig.shelf.close()
+        // As `Take.settle` does.
+        for id in [good, bad] { _ = await rig.store.recoverFailed(id) }
+        rig.recording.value = true
+        rig.storage.driveFileClosed?()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(rig.store.hasCutOnDrive && rig.store.recording(good)?.state == .recording, "not during another take")
+        rig.recording.value = false
+        rig.storage.driveFileClosed?()
+        try await until { !rig.store.hasCutOnDrive && rig.notes[good] != nil }
+        #expect(rig.store.recording(open)?.state == .recording, "nobody looks into one still open")
+        // Another, with nobody to tell: the page finds out.
+        let next = try rig.add("IMG_0004.MOV", 3, movie: movie, isFinished: false)
+        _ = await rig.store.recoverFailed(next)
+        await rig.shelf.open()
+        #expect([good, bad, open, next].map(rig.state) == [.ready, .unplayable, .inUse(.writing), .ready])
+        let result = await rig.shelf.delete([good, bad, open])
+        #expect(Set(result.deleted.map(\.id)) == [good, bad] && result.kept.map(\.why) == [.inUse(.writing)])
+        #expect(rig.onDrive == ["IMG_0003.MOV", "IMG_0004.MOV"])
+    }
+
+    /// Pulled out while the app looks into it: it is looked at another time.
+    @Test func goneWhileItIsJudged() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let id = try rig.add("IMG_0001.MOV", 0, isFinished: false)
+        _ = await rig.store.recoverFailed(id)
+        let url = rig.url("IMG_0001.MOV")
+        let found = await rig.store.recoverFromDrives { _ in
+            try? FileManager.default.removeItem(at: url)
+            return false
+        }
+        #expect(found.isEmpty && rig.store.recording(id)?.state == .recording && rig.store.hasCutOnDrive)
+    }
+
+    /// The speed test would measure them too, and they would wait for it.
+    @Test func theSpeedTestAndTheVideosTakeTurns() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let (shelf, storage) = (try #require(rig.shelf), rig.storage)
+        let movie = rig.root.appendingPathComponent("movie.mov")
+        try await Self.makeMovie(at: movie, seconds: 1)
+        let id = try rig.add("IMG_0001.MOV", 0, movie: movie)
+        storage.target = .drive(id: "T7", name: "Samsung T7")
+        let plan = storage.plan(.logProRes, storage.conditions(regia: .byItself, hasLog: true))
+        func measure() async throws -> Task<Void, Never> {
+            let task = Task { await storage.measureIfNeeded(for: plan) }
+            try await until { storage.testing != nil }
+            return task
+        }
+        // The pictures can wait.
+        storage.speedTest.seconds = 0.5
+        let first = try await measure()
+        await shelf.open()
+        #expect(shelf.videos?.count == 1 && shelf.pictures.isEmpty)
+        try await until { shelf.pictures[id] != nil }
+        #expect(storage.speeds["T7"] != nil && storage.testing == nil)
+        await first.value
+
+        // Plugged in again: to be measured again. Who wants to watch does not wait.
+        rig.drives.pull()
+        try await until { storage.drives.isEmpty && storage.speeds.isEmpty }
+        try rig.drives.plug()
+        try await until { storage.drive != nil }
+        storage.speedTest.seconds = 4
+        let second = try await measure()
+        let file = try await shelf.file(of: id).get()
+        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive == ["IMG_0001.MOV"])
+        await second.value
+        await storage.measureIfNeeded(for: plan)
+        #expect(storage.testing == nil && storage.speeds.isEmpty, "not while it plays")
+        file.close()
+        shelf.fileClosed()
+
+        // Nor who deletes; and in the end it is measured.
+        let third = try await measure()
+        #expect(await shelf.delete([id]).deleted.map(\.id) == [id])
+        #expect(storage.testing == nil && storage.speeds.isEmpty && rig.onDrive.isEmpty)
+        await third.value
+        storage.speedTest.seconds = 0.1
+        await storage.measureIfNeeded(for: plan)
+        #expect(storage.speeds["T7"] != nil && rig.onDrive.isEmpty)
     }
 
     /// It was in the list as free, and the app took it a moment ago.

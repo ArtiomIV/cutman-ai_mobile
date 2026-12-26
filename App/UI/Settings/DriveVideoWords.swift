@@ -38,6 +38,7 @@ enum DriveVideoWords {
         case .unplayable: String(localized: "Non si legge") + " · " + weight(video)
         case .inUse(.writing): String(localized: "Ancora in scrittura")
         case .inUse(.makingStandard): String(localized: "Preparo lo Standard")
+        case .inUse(.checking): String(localized: "Controllo il file…")
         case .gone: String(localized: "Non c'è più")
         case .changed: String(localized: "File cambiato")
         }
@@ -55,6 +56,7 @@ enum DriveVideoWords {
         case .recording: String(localized: "Stai registrando: il supporto serve alla ripresa.")
         case .inUse(.writing): String(localized: "L'app lo sta ancora scrivendo: riprova tra poco.")
         case .inUse(.makingStandard): String(localized: "L'app ne sta facendo lo Standard per la regia: riprova tra poco.")
+        case .inUse(.checking): String(localized: "L'app sta controllando questo file: riprova tra poco.")
         case .gone: String(localized: "Sul supporto non c'è più.")
         case .changed: String(localized: "Il file non è più quello registrato: l'app non lo tocca.")
         case .disconnected: String(localized: "Il supporto non è collegato.")
@@ -83,10 +85,24 @@ enum DriveVideoWords {
 
     static func askTitle(count: Int) -> String { String(localized: "Eliminare \(count) video?") }
 
-    /// - Parameters:
-    ///   - toSend: how many of them the regia has not got yet.
-    ///   - usesRegia: without one, not a word about it.
-    static func askText(_ videos: [DriveVideo], toSend: Int, usesRegia: Bool) -> String {
+    /// Before everything else: nothing else will be left of them. `nil` = there
+    /// is a copy of each.
+    static func onlyCopy(_ copies: DriveCopies, of count: Int) -> String? {
+        switch copies.nowhere {
+        case 0: nil
+        case count where count == 1:
+            String(localized: "Per l'app è l'unica copia: non è in regia, né sul telefono, né in galleria.")
+        case count: String(localized: "Per l'app sono le uniche copie: non sono in regia, né sul telefono, né in galleria.")
+        default: someOnly(count: copies.nowhere)
+        }
+    }
+
+    private static func someOnly(count: Int) -> String {
+        String(localized: "\(count) di questi video, per l'app, non hanno altre copie: né in regia, né sul telefono, né in galleria.")
+    }
+
+    /// Nothing is said of a regia that has none of them.
+    static func askText(_ videos: [DriveVideo], _ copies: DriveCopies) -> String {
         let bytes = ScreenFormat.bytes(videos.reduce(0) { $0 + ($1.bytes ?? 0) })
         var lines = [
             String(localized: "Si liberano \(bytes)."),
@@ -94,8 +110,8 @@ enum DriveVideoWords {
                 ? String(localized: "Dal supporto sparisce subito e non si recupera.")
                 : String(localized: "Dal supporto spariscono subito e non si recuperano."),
         ]
-        if usesRegia { lines.append(String(localized: "Quello che ha la regia resta.")) }
-        if toSend > 0 { lines.append(self.toSend(count: toSend)) }
+        if copies.inRegia > 0 { lines.append(String(localized: "Quello che ha la regia resta.")) }
+        if copies.toSend > 0 { lines.append(toSend(count: copies.toSend)) }
         return lines.joined(separator: " ")
     }
 

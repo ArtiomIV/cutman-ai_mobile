@@ -42,10 +42,14 @@ private struct DriveVideoCard: View {
             switch card {
             case .ask(let videos):
                 CardTitle(text: DriveVideoWords.askTitle(count: videos.count))
-                text(
-                    DriveVideoWords.askText(
-                        videos, toSend: videos.count { desk.shelf.isStandardToDeliver(of: $0.id) },
-                        usesRegia: host.model.usesRegia))
+                if let only = DriveVideoWords.onlyCopy(desk.copies, of: videos.count) {
+                    Text(only)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.yellow)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("drive.onlyCopy")
+                }
+                text(DriveVideoWords.askText(videos, desk.copies))
                 Button("Elimina", action: desk.confirm)
                     .buttonStyle(CutmanButtonStyle(kind: .destructive))
                     .accessibilityIdentifier("card.done")

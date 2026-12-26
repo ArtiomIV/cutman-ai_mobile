@@ -17,6 +17,8 @@ public struct DriveVideo: Sendable, Equatable, Identifiable {
 
     public enum Use: Sendable, Equatable {
         case writing, makingStandard
+        /// It was cut: the app is finding out what is in it.
+        case checking
     }
 
     public let id: UUID
@@ -34,6 +36,21 @@ public struct DriveVideo: Sendable, Equatable, Identifiable {
     public var isDeletable: Bool { state == .ready || state == .unplayable }
     /// Only the note about it can go, from the phone.
     public var isOnlyNote: Bool { state == .gone || state == .changed }
+}
+
+/// Where else there is what some videos of a drive show, as far as the app
+/// knows: how many of them.
+public struct DriveCopies: Sendable, Equatable {
+    /// Their Standard is on the phone, and the regia has not got it.
+    public var toSend = 0
+    public var inRegia = 0
+    /// Not in the regia, nor on the phone, nor in the gallery: also when only a
+    /// part of it is missing.
+    public var nowhere = 0
+
+    public init(toSend: Int = 0, inRegia: Int = 0, nowhere: Int = 0) {
+        (self.toSend, self.inRegia, self.nowhere) = (toSend, inRegia, nowhere)
+    }
 }
 
 /// Why a video of a drive was not opened, or not deleted.

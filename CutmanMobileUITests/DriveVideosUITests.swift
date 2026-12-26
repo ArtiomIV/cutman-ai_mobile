@@ -38,6 +38,8 @@ final class DriveVideosUITests: CutmanUITestCase {
         let title = app.staticTexts["Eliminare 2 video?"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["card.reason"].label.contains("non si recuperano"))
+        // Nothing of them is on the phone.
+        XCTAssertTrue(app.staticTexts["drive.onlyCopy"].label.contains("sono le uniche copie"))
         keepScreenshot(of: app, named: "video-supporto-domanda")
         app.buttons["card.cancel"].tap()
         waitFor("exists == false", title)

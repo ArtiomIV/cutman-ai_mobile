@@ -21,6 +21,8 @@ final class DriveVideosDesk {
     let storage: TakeStorage
     private(set) var isSelecting = false
     private(set) var card: Card?
+    /// Of the videos in the question: where else they are.
+    private(set) var copies = DriveCopies()
     private(set) var watching: DriveWatch?
     /// What was deleted, for the seconds of a message.
     private(set) var said: CameraNotice?
@@ -122,12 +124,7 @@ final class DriveVideosDesk {
     /// iOS only says that it cannot go on: the drive knows better.
     private func whyStopped(_ id: UUID) async -> DriveRefusal {
         storage.refresh()
-        switch await shelf.file(of: id) {
-        case .success(let file):
-            file.close()
-            return .failed
-        case .failure(let why): return why
-        }
+        return await shelf.trouble(of: id) ?? .failed
     }
 
     func closeVideo() {
@@ -147,13 +144,18 @@ final class DriveVideosDesk {
 
     func askForPicked() {
         guard !picked.isEmpty else { return }
-        card = .ask(picked)
+        ask(picked)
     }
 
     func askForWatched() {
         guard let watch = watching else { return }
         watch.pause()
-        card = .ask([watch.video])
+        ask([watch.video])
+    }
+
+    private func ask(_ videos: [DriveVideo]) {
+        copies = shelf.copies(of: videos, isInGallery: host?.parts.isInGallery ?? { _ in false })
+        card = .ask(videos)
     }
 
     /// «Tieni», «Lascia», «Ho capito».

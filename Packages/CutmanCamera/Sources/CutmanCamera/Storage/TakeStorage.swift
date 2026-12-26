@@ -49,6 +49,8 @@ public final class TakeStorage {
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// The write check or the speed test: one at a time.
     @ObservationIgnored private var test: (id: String, run: Task<Void, Never>, end: Later<Bool>)?
+    /// How many are at work on the videos there (`useVideos`).
+    @ObservationIgnored private var videoUses = 0
     /// A drive may take its time to say how much is free: its own queue, and
     /// one question at a time.
     @ObservationIgnored private let asking = DispatchQueue(label: "cutman.camera.drives", qos: .utility)
@@ -161,8 +163,24 @@ public final class TakeStorage {
 
     // MARK: - Tests of the drive
 
-    /// Never while recording, nor while a file is being closed.
-    private var canTest: Bool { test == nil && closing.isEmpty && !isInUse }
+    /// Never while recording, nor while a file is being closed, nor while the
+    /// videos there are read or deleted: it would measure those too. Who asks
+    /// (`CameraController.tick`) asks again.
+    private var canTest: Bool { test == nil && closing.isEmpty && !isInUse && videoUses == 0 }
+
+    /// `DriveShelf` is about to read, play or delete: no test from here to
+    /// `videosDone`. Returns when the one at work is over.
+    /// - Parameter isUrgent: the operator waits: the speed test is stopped, and
+    ///   made again later.
+    func useVideos(isUrgent: Bool) async {
+        videoUses += 1
+        guard let test else { return }
+        if isUrgent { test.run.cancel() }
+        // A drive that hangs does not hold the operator here too.
+        _ = await test.end.get(within: isUrgent ? TakeRecorder.moment : nil)
+    }
+
+    func videosDone() { videoUses -= 1 }
 
     /// Finds out whether the chosen drive takes files, once for every time it
     /// is plugged in.

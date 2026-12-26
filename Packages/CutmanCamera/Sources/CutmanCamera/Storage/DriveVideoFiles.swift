@@ -31,8 +31,8 @@ struct DriveVideoFiles: Sendable {
         return .ours(file, mark)
     }
 
-    private static func use(_ item: StoredRecording) -> DriveVideo.Use? {
-        if item.state == .recording { return .writing }
+    private func use(_ item: StoredRecording) -> DriveVideo.Use? {
+        if item.state == .recording { return store.unsettled.contains(item.id) ? .writing : .checking }
         return item.kind.standard == nil ? nil : .makingStandard
     }
 
@@ -67,7 +67,7 @@ struct DriveVideoFiles: Sendable {
             case .ours(let file, let mark):
                 file.close()
                 video.bytes = mark.bytes
-                video.state = Self.use(item).map { .inUse($0) } ?? (item.state == .broken ? .unplayable : .ready)
+                video.state = use(item).map { .inUse($0) } ?? (item.state == .broken ? .unplayable : .ready)
                 listing.marks[item.id] = mark
                 // Still growing: known when it is closed.
                 if item.state != .recording {
@@ -123,7 +123,7 @@ struct DriveVideoFiles: Sendable {
     /// To read it. The caller closes it.
     func read(_ id: UUID) -> Result<ScopedFile, DriveRefusal> {
         guard let item = store.recording(id) else { return .failure(.gone) }
-        if let use = Self.use(item) { return .failure(.inUse(use)) }
+        if let use = use(item) { return .failure(.inUse(use)) }
         switch find(item) {
         case .ours(let file, _): return .success(file)
         case .missing: return .failure(missing(item))
@@ -142,7 +142,7 @@ struct DriveVideoFiles: Sendable {
     /// - Returns: why it is still there.
     func delete(_ id: UUID, _ chosen: DriveFileMark) -> DriveRefusal? {
         guard let item = store.recording(id), item.kind.drive != nil else { return .gone }
-        if let use = Self.use(item) { return .inUse(use) }
+        if let use = use(item) { return .inUse(use) }
         switch find(item) {
         case .missing: return missing(item)
         case .changed: return .changed
@@ -192,9 +192,25 @@ extension RecordingStore {
         discardEmpty(id)
     }
 
-    /// The Standard of the same take is not in the regia yet.
-    func isStandardToDeliver(ofTakeOf id: UUID) -> Bool {
-        guard let take = recording(id)?.kind.take else { return false }
-        return forRegia.contains { $0.kind.take == take && $0.id != id && $0.state == .finished && !$0.delivered }
+    /// The small notes stay when a movie is deleted: each one is looked for.
+    func copies(ofTakesOf ids: [UUID], isInGallery: (String) -> Bool) -> DriveCopies {
+        var copies = DriveCopies()
+        for id in ids {
+            let take = recording(id)?.kind.take
+            let standards = forRegia.filter { take != nil && $0.kind.take == take && $0.id != id }
+            let areThere = standards.allSatisfy { standard in
+                guard standard.state == .finished else { return false }
+                if standard.delivered || hasMovie(standard.id) { return true }
+                if case .saved(let copy) = standard.gallery { return isInGallery(copy) }
+                return false
+            }
+            if standards.isEmpty || !areThere {
+                copies.nowhere += 1
+                continue
+            }
+            if standards.contains(where: { !$0.delivered && hasMovie($0.id) }) { copies.toSend += 1 }
+            if standards.contains(where: \.delivered) { copies.inRegia += 1 }
+        }
+        return copies
     }
 }

@@ -118,6 +118,8 @@ struct CameraParts {
     var saveCopy: @Sendable (UUID) async -> Bool
     /// Makes the copies still missing (`CameraArchive.finishCopies`).
     var finishCopies: @Sendable () async -> Void = {}
+    /// Whether Photos has the copy of this identifier (`CameraArchive.isInGallery`).
+    var isInGallery: @Sendable (String) -> Bool = { _ in false }
     var permissions: CameraPermissions
     var memory: any KeyValueStore
     var freeSpace: @Sendable () -> Int64?
@@ -144,6 +146,7 @@ struct CameraParts {
             makeDriver: { try CaptureEngine.make(journal: journal) }, makeLibrary: { LUTLibrary.live() },
             store: archive?.store, journal: journal,
             saveCopy: { id in await archive?.saveCopy(id) ?? false }, finishCopies: { await archive?.finishCopies() },
+            isInGallery: { archive?.isInGallery($0) ?? false },
             permissions: .live, memory: UserDefaultsStore(),
             freeSpace: FreeSpace.live, totalSpace: FreeSpace.total, battery: BatteryReading.live)
     }
