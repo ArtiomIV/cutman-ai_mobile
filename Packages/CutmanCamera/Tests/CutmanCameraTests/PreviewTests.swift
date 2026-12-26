@@ -447,7 +447,7 @@ import Testing
     @Test func whatIsBurntStaysWhite() async throws {
         let router = try FrameRouter()
         router.setPreview(setup { $0.split = .before })
-        for (times, light) in [(0.3, 1), (0.25, 1), (0.125, 0.5), (0.03, 0.12)] as [(Double, Float)] {
+        for (times, light) in [(0.3, 1), (0.25, 1), (0.125, 0.5), (0.03, 0.12)] as [(Float, Float)] {
             let change = LightChange(times: SIMD3(repeating: times))
             let made = try halves(await picture(router, frame(.one), light: change))
             #expect(abs(made.left - relit(.one, SIMD3(repeating: light))).max() < 2.0 / 255, "\(times): \(made.left)")
