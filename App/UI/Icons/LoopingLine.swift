@@ -1,19 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// A line that moves while it is on the screen: without end, or for a few
-/// passes. Core Animation draws it, outside the app: nothing runs here at
-/// every frame, so it may go on while the camera records. Still, it is the
-/// plain line.
+/// A line that moves without end while it is on the screen. Core Animation
+/// draws it, outside the app: nothing runs here at every frame, so it may go on
+/// while the camera records. Still, it is the plain line.
 struct LoopingLine: View {
     enum Motion: Equatable {
-        /// Runs `distance` across, centred on the line, fading at the ends.
-        /// After the passes it is gone, with no animation left.
-        case run(distance: CGFloat, passes: Int)
         /// Rises through the line, fading at the ends.
         case rise
-        /// Swings to the other shape and back.
-        case swing(to: Path)
+        /// Turns around the middle of the drawing.
+        case turn
     }
 
     let line: IconLine
@@ -43,13 +39,12 @@ private struct LoopingLayer: UIViewRepresentable {
     }
 }
 
-final class LoopingLineView: UIView, CAAnimationDelegate {
-    static let animationKey = "icon.loop"
+final class LoopingLineView: UIView {
+    nonisolated static let animationKey = "icon.loop"
 
     private var line: IconLine
     private var motion: LoopingLine.Motion
     private var drawnSize: CGSize?
-    private var hasRun = false
 
     override class var layerClass: AnyClass { CAShapeLayer.self }
     private var shape: CAShapeLayer? { layer as? CAShapeLayer }
@@ -74,7 +69,6 @@ final class LoopingLineView: UIView, CAAnimationDelegate {
         self.line = line
         self.motion = motion
         drawnSize = nil
-        hasRun = false
         setNeedsLayout()
     }
 
@@ -100,59 +94,53 @@ final class LoopingLineView: UIView, CAAnimationDelegate {
         shape?.lineJoin = .round
         shape?.fillColor = nil
         shape?.strokeColor = UIColor(line.ink ?? Palette.text).cgColor
-        // Seen only through its animation.
-        if case .run = motion { alpha = 0 } else { alpha = 1 }
     }
 
     @objc func startAgain() {
         layer.removeAnimation(forKey: Self.animationKey)
-        // A run is about one moment: a new size or a return never repeats it.
-        guard window != nil, !bounds.isEmpty, !hasRun else { return }
-        let loop = CAAnimationGroup()
-        // Small and slow: half the usual frames are enough.
-        loop.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        guard window != nil, !bounds.isEmpty else { return }
         switch motion {
-        case .run(let distance, let passes):
-            hasRun = true
-            loop.repeatCount = Float(passes)
-            loop.delegate = self
-            let half = distance * line.grid.scale(in: bounds) / 2
-            loop.duration = 1.8
-            loop.animations = [
-                keyframes("transform.translation.x", [-half, half], at: [0, 1]),
-                keyframes("opacity", [0, 1, 1, 0], at: [0, 0.15, 0.85, 1]),
-            ]
         case .rise:
             let step = 4 * line.grid.scale(in: bounds)
-            loop.duration = 1.4
-            loop.animations = [
-                keyframes("transform.translation.y", [step, 0, 0, -step], at: [0, 0.35, 0.7, 1], eased: true),
-                keyframes("opacity", [0, 1, 1, 0], at: [0, 0.35, 0.7, 1], eased: true),
-            ]
-        case .swing(let other):
-            loop.duration = 0.5
-            loop.animations = [
-                keyframes("path", [scaled(line.path), scaled(other), scaled(line.path)], at: [0, 0.5, 1], eased: true)
-            ]
+            layer.loop(
+                1.4,
+                [
+                    .keyframes("transform.translation.y", [step, 0, 0, -step], at: [0, 0.35, 0.7, 1], eased: true),
+                    .keyframes("opacity", [0, 1, 1, 0], at: [0, 0.35, 0.7, 1], eased: true),
+                ])
+        case .turn:
+            layer.loop(1.1, [.keyframes("transform.rotation.z", [0, 2 * Double.pi], at: [0, 1])])
         }
-        if !hasRun {
-            loop.repeatCount = .infinity
-            loop.isRemovedOnCompletion = false
-        }
-        // Without it a part lasts 0.25 s, whatever the group says.
-        loop.animations?.forEach { $0.duration = loop.duration }
-        layer.add(loop, forKey: Self.animationKey)
     }
-
-    /// Nothing to do, but it must be here: Core Animation takes an ended run
-    /// off the layer only when it has this to call (seen on iOS 26.3).
-    nonisolated func animationDidStop(_ animation: CAAnimation, finished: Bool) {}
 
     private func scaled(_ path: Path) -> CGPath {
         path.applying(line.grid.transform(in: bounds)).cgPath
     }
+}
 
-    private func keyframes(_ key: String, _ values: [Any], at times: [Double], eased: Bool = false) -> CAKeyframeAnimation {
+extension CALayer {
+    /// Without end, from `phase` seconds into it, or `delay` seconds from now.
+    func loop(_ duration: Double, _ parts: [CAKeyframeAnimation], phase: Double = 0, delay: Double = 0) {
+        let loop = CAAnimationGroup()
+        // Small and slow: half the usual frames are enough.
+        loop.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        loop.duration = duration
+        loop.repeatCount = .infinity
+        loop.isRemovedOnCompletion = false
+        loop.timeOffset = phase
+        if delay > 0 {
+            loop.beginTime = convertTime(CACurrentMediaTime(), from: nil) + delay
+            loop.fillMode = .backwards
+        }
+        // Without it a part lasts 0.25 s, whatever the group says.
+        parts.forEach { $0.duration = duration }
+        loop.animations = parts
+        add(loop, forKey: LoopingLineView.animationKey)
+    }
+}
+
+extension CAKeyframeAnimation {
+    static func keyframes(_ key: String, _ values: [Any], at times: [Double], eased: Bool = false) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: key)
         animation.values = values
         animation.keyTimes = times.map { NSNumber(value: $0) }

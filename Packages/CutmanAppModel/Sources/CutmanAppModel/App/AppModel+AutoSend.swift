@@ -94,7 +94,7 @@ extension AppModel {
     }
 
     /// Still to be sent, without the user doing anything.
-    static func goesOnByItself(_ item: TransferItem) -> Bool {
+    nonisolated static func goesOnByItself(_ item: TransferItem) -> Bool {
         switch item.state {
         case .toPrepare, .preparing, .queued, .sending: true
         case .stopped: item.stopReason?.clearsByItself == true

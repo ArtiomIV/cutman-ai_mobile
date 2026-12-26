@@ -49,7 +49,8 @@ final class ShellUITests: CutmanUITestCase {
             .matching(NSPredicate(format: "label CONTAINS 'in coda ripartono'")).firstMatch
         XCTAssertTrue(goingOn.waitForExistence(timeout: 20), "It does not say that the videos go on")
         XCTAssertEqual(toggle.value as? String, "1")
-        waitFor("label CONTAINS 'Collegata'", element(app, "connection.state"), 20)
+        // A video goes on at once: the drawing and the words say which.
+        waitFor("label CONTAINS 'Invio alla regia' AND label CONTAINS 'Video 2 di 3'", element(app, "connection.state"), 20)
         keepScreenshot(of: app, named: "regia-riaccesa")
     }
 

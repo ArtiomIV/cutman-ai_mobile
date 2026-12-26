@@ -5789,6 +5789,23 @@
         }
       }
     },
+    "Invio alla regia" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending to the control room"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invio alla regia"
+          }
+        }
+      }
+    },
     "Invio automatico" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12429,6 +12446,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vicino"
+          }
+        }
+      }
+    },
+    "Video %@ di %@ · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video %@ of %@ · %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video %@ di %@ · %@"
           }
         }
       }
