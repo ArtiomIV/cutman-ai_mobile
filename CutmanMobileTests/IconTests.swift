@@ -25,6 +25,7 @@ struct IconTests {
         Sample("regia-connected", RegiaIcon(link: .connected)),
         Sample("regia-sending", RegiaIcon(link: .sending(0.64))),
         Sample("regia-searching", RegiaIcon(link: .searching)),
+        Sample("regia-waiting", RegiaIcon(link: .waiting)),
         Sample("regia-off", RegiaIcon(link: .off)),
         Sample("lut", LUTIcon(colors: .of(lutID: "builtin.contrast"))),
         Sample("lut-none", LUTIcon(colors: .of(lutID: nil))),
@@ -86,6 +87,10 @@ struct IconTests {
         func green(_ link: RegiaLink) throws -> Int { try ring(link).filter(\.isGreen).count }
         #expect(try !ring(.connected).contains(where: \.isYellow))
         #expect(try ring(.searching).contains(where: \.isYellow) && green(.searching) == 0)
+        // Whole: also still it is not the arc of the search.
+        func yellow(_ link: RegiaLink) throws -> Int { try ring(link).filter(\.isYellow).count }
+        #expect(try green(.waiting) == 0 && yellow(.searching) * 3 < yellow(.waiting))
+        #expect(try abs(Double(yellow(.waiting)) / Double(green(.connected)) - 1) < 0.02)
         #expect(try !ring(.off).contains(where: \.isYellow) && green(.off) == 0)
         let shares = try [0, 0.25, 0.5, 0.75].map { try green(.sending($0)) } + [green(.connected)]
         #expect(shares[0] == 0 && shares == shares.sorted() && Set(shares).count == shares.count, "\(shares)")
@@ -97,7 +102,8 @@ struct IconTests {
     @Test(
         "Core Animation moves only the states that ask for it",
         arguments: [
-            ("regia-connected", 0), ("regia-sending", 0), ("regia-searching", 1), ("regia-off", 0), ("send", 1), ("send-idle", 0),
+            ("regia-connected", 0), ("regia-sending", 0), ("regia-searching", 1), ("regia-waiting", 0), ("regia-off", 0),
+            ("send", 1), ("send-idle", 0),
             ("lut", 0), ("pro", 0), ("aids-on", 0), ("settings", 0),
         ])
     func loops(name: String, count: Int) async throws {

@@ -26,12 +26,13 @@ private struct RegiaScene: UIViewRepresentable {
 
 final class RegiaDrawingView: UIView, CAAnimationDelegate {
     enum Scene: CaseIterable {
-        case off, searching, connected, sending
+        case off, searching, waiting, connected, sending
 
         init(_ link: RegiaLink) {
             switch link {
             case .off: self = .off
             case .searching: self = .searching
+            case .waiting: self = .waiting
             case .connected: self = .connected
             case .sending: self = .sending
             }
@@ -151,6 +152,8 @@ private final class RegiaParts {
     private let scan = CALayer()
     private var cards: [CALayer] = []
     private let done = CALayer()
+    private let notice = CALayer()
+    private let noticeSign = CAShapeLayer()
     private let cross = CALayer()
 
     private static let cablePaths = [
@@ -176,8 +179,11 @@ private final class RegiaParts {
         ring.position = CGPoint(x: 273, y: 82)
         ring.opacity = 0
         stroke(ring, Palette.green, 3, in: sheet)
-        badge(done, at: CGPoint(x: 329, y: 43), Palette.green, Path(svg: "M-6 .5l4.3 4.3 8-9"), Palette.background, 3)
-        badge(cross, at: CGPoint(x: 160, y: 78), Palette.border, Path(svg: "M-5-5l10 10M5-5l-10 10"), Palette.text, 2.6)
+        let corner = CGPoint(x: 329, y: 43)
+        badge(done, at: corner, Palette.green, CAShapeLayer(), Path(svg: "M-6 .5l4.3 4.3 8-9"), Palette.background, 3)
+        badge(notice, at: corner, Palette.yellow, noticeSign, Path(svg: "M0-6.2v6.8M0 5.8v.2"), Palette.background, 3)
+        badge(
+            cross, at: CGPoint(x: 160, y: 78), Palette.border, CAShapeLayer(), Path(svg: "M-5-5l10 10M5-5l-10 10"), Palette.text, 2.6)
     }
 
     // MARK: - The states
@@ -185,25 +191,38 @@ private final class RegiaParts {
     /// Every part as it is in this state, also with nothing that moves.
     func pose(_ scene: RegiaDrawingView.Scene) {
         let isLinked = scene.isLinked
-        monitorLight.opacity = isLinked ? 0.9 : scene == .searching ? 0.3 : 0.12
+        let isWaiting = scene == .waiting
+        monitorLight.opacity = isLinked ? 0.9 : isWaiting ? 0.6 : scene == .searching ? 0.3 : 0.12
         glow.opacity = isLinked ? 1 : 0
-        cables.strokeColor = UIColor(Color(hex: isLinked ? 0x24543A : scene == .off ? 0x4A4B55 : 0x2A2B33)).cgColor
+        cables.strokeColor = UIColor(Self.cable(scene)).cgColor
         cables.lineDashPattern = scene == .off ? [2, 9] : nil
         cables.opacity = scene == .searching ? 0.4 : 1
         lights.forEach { $0.opacity = isLinked ? 1 : 0 }
         waves.forEach { $0.opacity = scene == .searching ? 1 : 0 }
         monitor.opacity = scene == .off ? 0.45 : 1
-        cells.opacity = isLinked ? 1 : 0.12
-        camera.opacity = isLinked ? 1 : 0
+        // Waiting, the monitor is on but quiet: nothing green.
+        cells.opacity = isLinked ? 1 : isWaiting ? 0.7 : 0.12
+        bars.forEach { $0.strokeColor = UIColor(isWaiting ? Palette.muted : Palette.green).cgColor }
+        camera.opacity = isLinked ? 1 : isWaiting ? 0.4 : 0
         frame.opacity = isLinked ? 1 : 0
         scan.opacity = scene == .searching ? 0.3 : 0
         done.transform = isLinked ? CATransform3DIdentity : Self.shut
+        notice.transform = isWaiting ? CATransform3DIdentity : Self.shut
         cross.transform = scene == .off ? CATransform3DIdentity : Self.shut
         CATransaction.quietly {
             for (card, share) in zip(cards, [0.2, 0.62, 1]) {
                 card.position = Self.point(share)
                 card.opacity = scene == .sending && share < 1 ? 1 : 0
             }
+        }
+    }
+
+    private static func cable(_ scene: RegiaDrawingView.Scene) -> Color {
+        switch scene {
+        case .off: Palette.strongBorder
+        case .searching: Palette.border
+        case .waiting: Palette.yellow
+        case .connected, .sending: Color(hex: 0x24543A)
         }
     }
 
@@ -219,6 +238,9 @@ private final class RegiaParts {
             }
             scan.loop(
                 3, [.keyframes("transform.translation.y", [-Self.scanRun / 2, Self.scanRun / 2, -Self.scanRun / 2], at: [0, 0.5, 1], eased: true)])
+        case .waiting:
+            // The sign alone: its badge comes and goes with the state.
+            noticeSign.loop(3, [.keyframes("opacity", [1, 0.45, 1], at: [0, 0.5, 1], eased: true)])
         case .connected, .sending:
             let seconds = scene == .sending ? 0.9 : 2
             for (light, phase) in zip(lights, [0, 0.18, 0.31]) {
@@ -249,7 +271,7 @@ private final class RegiaParts {
     }
 
     func stopLoops() {
-        (lights + waves + bars + cards + [scan]).forEach { $0.removeAnimation(forKey: LoopingLineView.animationKey) }
+        (lights + waves + bars + cards + [scan, noticeSign]).forEach { $0.removeAnimation(forKey: LoopingLineView.animationKey) }
     }
 
     /// The last ones fade where they are.
@@ -318,11 +340,12 @@ private final class RegiaParts {
         shapes.append(layer)
     }
 
-    private func badge(_ layer: CALayer, at place: CGPoint, _ ground: Color, _ sign: Path, _ ink: Color, _ width: Double) {
+    private func badge(
+        _ layer: CALayer, at place: CGPoint, _ ground: Color, _ line: CAShapeLayer, _ sign: Path, _ ink: Color, _ width: Double
+    ) {
         layer.position = place
         sheet.addSublayer(layer)
         fill(.circle(0, 0, radius: 13), ground, in: layer)
-        let line = CAShapeLayer()
         line.path = sign.cgPath
         stroke(line, ink, width, in: layer)
     }

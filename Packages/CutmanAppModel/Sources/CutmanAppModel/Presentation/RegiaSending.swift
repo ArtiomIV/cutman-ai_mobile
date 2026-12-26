@@ -12,8 +12,8 @@ public struct RegiaSending: Sendable, Hashable {
     /// `nil` when no part travels: still being prepared, or being checked.
     ///
     /// The videos sent together are those that go on by themselves in this
-    /// evening, and those delivered since the oldest of them was made: one sent
-    /// again after an hour counts what went meanwhile.
+    /// evening and, going back, those delivered after the oldest one counted was
+    /// made: one sent again after an hour counts what went meanwhile.
     public init?(_ items: [TransferItem]) {
         let waiting = items.filter { AppModel.goesOnByItself($0) && $0.stopReason != .eventChanged }
         var travelling: [(TransferItem, Double)] = []

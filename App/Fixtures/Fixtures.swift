@@ -55,6 +55,7 @@
         case cameraHeat
         case cameraLowSpace
         case cameraNoRegia
+        case cameraNoEvent
         /// `-cutmanSSD`: FixtureSSD.
         case cameraSSD
         case cameraFast
@@ -107,7 +108,7 @@
                 .none
             case .pairedNotAssigned:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: Self.evening)))
-            case .pairedNoEvent:
+            case .pairedNoEvent, .cameraNoEvent:
                 .answers(.success(MeOut(deviceID: "D1", deviceName: "iPhone", label: nil, assigned: false, event: nil)))
             case .pairedUnreachable, .hotspotUnreachable, .cameraNoRegia:
                 .answers(.failure(.transport(.timedOut)))
@@ -283,7 +284,7 @@
                 _ = try await seeds.delivered("IMG_0410.MOV", size: 1_100_000_000)
                 _ = try await seeds.queued("IMG_0413.MOV", size: 420_000_000)
                 _ = try await seeds.sending("IMG_0412.MOV", size: 1_800_000_000, fraction: 0.64)
-            case .cameraNoRegia:
+            case .cameraNoRegia, .cameraNoEvent:
                 for name in ["CUT_20261219_211402.MOV", "CUT_20261219_212210.MOV", "CUT_20261219_213355.MOV"] {
                     _ = try await seeds.queued(name, size: 900_000_000)
                 }
