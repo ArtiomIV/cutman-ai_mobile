@@ -87,14 +87,14 @@ public enum ConnectionStatus: Sendable, Hashable {
         switch self {
         case .off: String(localized: "I video restano nella galleria.")
         case .notPaired:
-            String(localized: "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi.")
+            String(localized: "In regia premi «Camere» › «Collega camera…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi.")
         case .checking: String(localized: "Intanto puoi registrare.")
         case .connected(let label, let event): String(localized: "Sei \(label) · \(event)")
         case .notInEvening(let event):
             String(localized: "\(event): in regia devono premere «Aggiungi». I video aspettano in coda.")
         case .noEvening: String(localized: "I video aspettano in coda e partono quando la aprono.")
         case .unreachable:
-            String(localized: "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa.")
+            String(localized: "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere accesa.")
         case .regiaProblem: String(localized: "Ha risposto con un errore. Riprovo da solo.")
         case .pairingLost: String(localized: "Non lo riconosce più: inquadra un QR nuovo.")
         case .identityChanged:

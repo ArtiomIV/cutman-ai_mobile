@@ -28,7 +28,7 @@ app, in Settings › CutManAI › Language.
 - The tests run in Italian (`-testLanguage it`); `LanguageTests` and
   `LanguageUITests` cover English and a phone in French.
 - Never translated: names of files and folders, what is saved, what goes to the
-  regia. The names of the regia's own buttons («Telefoni», «Accetta») stay in
+  regia. The names of the regia's own buttons («Camere», «Accetta») stay in
   Italian, as they are on its screen.
 
 ## Hotspot regia (T16.22)
