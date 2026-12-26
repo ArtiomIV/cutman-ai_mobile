@@ -428,7 +428,7 @@
                 target.iso.isFinite, target.shutter.isFinite, (try? device.lockForConfiguration()) != nil
             else { return }
             // The format's own limits: a hair outside is an exception. A hair
-            // longer than the frame (1/60 at 60 fps) would slow the video.
+            // longer than the frame (1/60 at 60 fps) may slow the video.
             let format = device.activeFormat
             let duration = min(
                 CMTime(seconds: target.shutter, preferredTimescale: 1_000_000_000), device.activeVideoMaxFrameDuration)
