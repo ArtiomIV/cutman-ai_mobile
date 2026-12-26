@@ -548,10 +548,10 @@ struct AppModelTests {
         let model = h.model()
         await model.start(loop: false)
         await model.addPicked(["a", "log"])
-        #expect(model.toast.current?.text == "1 video in coda: parte dopo il collegamento · 1 è in Log: non va in regia")
+        #expect(model.toast.current?.text == "1 video in coda: parte dopo il collegamento · 1 non è uno Standard: non va in regia")
         await model.addPicked(["log", "log2"])
         #expect(model.items.count == 1 && model.libraryNotice == nil)
-        #expect(model.toast.current?.text == "2 sono in Log: non vanno in regia")
+        #expect(model.toast.current?.text == "2 non sono Standard: non vanno in regia")
         #expect(model.toast.current?.kind == .refused)
     }
 
@@ -565,7 +565,7 @@ struct AppModelTests {
         let model = h.model()
         await model.start(loop: false)
         await model.addPicked(["log"])
-        #expect(model.toast.current?.text == "1 è in Log: scegli il suo video Standard")
+        #expect(model.toast.current?.text == "1 non è uno Standard: scegli il suo video Standard")
         #expect(model.items.isEmpty && model.toast.current?.kind == .refused)
         await model.addPicked(["log", "standard"])
         #expect(model.items.map(\.recordingID) == ["cam1-A"])
