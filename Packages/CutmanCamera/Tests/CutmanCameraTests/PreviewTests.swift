@@ -395,8 +395,8 @@ import Testing
         }
     }
 
-    /// Apart from the test: with the loops in it the optimizer of Swift 6.2
-    /// spoiled the memory of the task.
+    /// Apart from the test: with the loops in it the optimized build crashed
+    /// right after it, and only that one (e1861bc).
     private func compare(_ log: SIMD3<Float>, _ format: OSType, _ now: LogCase) async throws {
         let router = try FrameRouter()
         try router.lut.setLUT(now.isNegative ? CubeLUT { 1 - $0 } : nil)
