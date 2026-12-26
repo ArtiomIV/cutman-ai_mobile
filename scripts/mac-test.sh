@@ -426,6 +426,9 @@ fi
 step "texts in both languages" "$run_dir/texts.log" python3 scripts/check-texts.py
 record "texts in both languages" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/texts.log" | cut -c1-60)"
 
+step "no wide vectors" "$run_dir/vectors.log" bash scripts/check-vectors.sh
+record "no wide vectors" "$step_rc" "$step_seconds" "$(tail -n 1 "$run_dir/vectors.log" | cut -c1-60)"
+
 # --- 3. package tests on the Mac host ---
 for package in $packages; do
     log="$run_dir/swift-test-$package.log"

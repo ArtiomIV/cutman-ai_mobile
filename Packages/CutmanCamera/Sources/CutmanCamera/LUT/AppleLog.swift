@@ -28,7 +28,7 @@ public enum AppleLog {
     /// One pixel, without a LUT.
     public static func rec709(_ log: SIMD3<Float>) -> SIMD3<Float> {
         WideLight.rec709(
-            SIMD3(light(Double(log.x)), light(Double(log.y)), light(Double(log.z))), brightest: brightest)
+            light(Double(log.x)), light(Double(log.y)), light(Double(log.z)), brightest: brightest)
     }
 
     /// `float3 appleLogToLight(float3)`.
