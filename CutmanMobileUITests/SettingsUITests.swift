@@ -70,10 +70,10 @@ final class SettingsUITests: CutmanUITestCase {
         waitFor("label CONTAINS '4K 30 · HEVC · Rec.709'", minutes, 60)
         keepScreenshot(of: app, named: "formato")
         let custom = app.buttons["quality.custom"], log = app.buttons["Log"], hdr = app.buttons["HDR"]
-        for _ in 0..<4 where !custom.isHittable { app.buttons["quality.standard"].swipeUp() }
+        for _ in 0..<8 where !custom.isHittable { scrollThePage(app) }
         custom.tap()
         waitFor("isSelected == true", custom)
-        for _ in 0..<4 where !hdr.isHittable { custom.swipeUp() }
+        for _ in 0..<8 where !hdr.isHittable { scrollThePage(app) }
         hdr.tap()
         waitFor("label CONTAINS 'HEVC · HDR'", minutes)
         keepScreenshot(of: app, named: "formato-personalizzato")
@@ -127,14 +127,6 @@ final class SettingsUITests: CutmanUITestCase {
             XCTAssertTrue(element(app, "file.next").waitForExistence(timeout: 60))
             keepScreen(named: "file-\(language)\(landscape ? "-land" : "")")
         }
-    }
-
-    /// Lying down XCTest takes what is on the right for out of sight: it does
-    /// not swipe it, and `isHittable` is false. So the finger goes to a point
-    /// of the app, and the tests look at the frames.
-    private func scrollThePage(_ app: XCUIApplication) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72)).press(
-            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45)))
     }
 
     /// The whole screen: lying down XCTest cuts the picture of the app.

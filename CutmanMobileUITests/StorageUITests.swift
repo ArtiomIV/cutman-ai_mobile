@@ -28,7 +28,7 @@ final class StorageUITests: CutmanUITestCase {
         sixty.tap()
         waitFor("isSelected == true", sixty)
         let proRes = app.buttons["quality.logProRes"], standard = app.buttons["quality.standard"]
-        for _ in 0..<4 where !proRes.isHittable { sixty.swipeUp() }
+        for _ in 0..<6 where !proRes.isHittable { scrollThePage(app) }
         proRes.tap()
         waitFor("isSelected == true", proRes)
         app.buttons["sheet.back"].tap()
@@ -41,7 +41,7 @@ final class StorageUITests: CutmanUITestCase {
         app.buttons["sheet.back"].tap()
         app.buttons["settings.format"].tap()
         XCTAssertTrue(sixty.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !standard.isHittable { sixty.swipeUp() }
+        for _ in 0..<6 where !standard.isHittable { scrollThePage(app) }
         standard.tap()
         waitFor("isSelected == true", standard)
         app.buttons["sheet.back"].tap()
