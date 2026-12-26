@@ -42,7 +42,7 @@ struct SettingsIcon: View {
 /// The icons with no state: `PlainIcon(.close)`.
 struct PlainIcon: View {
     enum Name: CaseIterable {
-        case back, forward, close, plus, check, more, info, edit
+        case back, forward, close, plus, check, more, info, edit, restore
         case monitor, qr, wifi, usb, moon, file, gallery, film
         case compare, zebra, audio, antiflicker
     }
@@ -78,6 +78,7 @@ extension PlainIcon.Name {
         case .more: .circle(6, 12, radius: 1.7) + .circle(12, 12, radius: 1.7) + .circle(18, 12, radius: 1.7)
         case .info: .circle(12, 12, radius: 8.6) + Path(svg: "M12 11.2v5M12 7.8v.1")
         case .edit: Path(svg: "M5 19l.8-3.8L16 5l3 3L8.8 18.2z")
+        case .restore: Path(svg: "M4.5 5v5h5M5 10a7.6 7.6 0 1 1-.6 4")
         case .monitor: .box(3.5, 5, 17, 11, corner: 1.8) + Path(svg: "M12 16v3.5M8.5 19.5h7")
         case .qr:
             .box(4, 4, 6, 6, corner: 1) + .box(14, 4, 6, 6, corner: 1) + .box(4, 14, 6, 6, corner: 1)

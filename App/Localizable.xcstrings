@@ -9162,6 +9162,23 @@
         }
       }
     },
+    "Preset e LUT salvati restano. Dopo puoi annullare." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved presets and LUTs stay. You can undo it afterwards."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preset e LUT salvati restano. Dopo puoi annullare."
+          }
+        }
+      }
+    },
     "Preset rinominato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10219,6 +10236,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ripresa precedente: %@"
+          }
+        }
+      }
+    },
+    "Ripristina" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina"
           }
         }
       }
@@ -11375,6 +11409,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo regia"
+          }
+        }
+      }
+    },
+    "Sono già i valori in uso." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These values are already in use."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sono già i valori in uso."
           }
         }
       }
@@ -12552,6 +12603,57 @@
         }
       }
     },
+    "Valori del preset «%@»" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values of the preset “%@”"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valori del preset «%@»"
+          }
+        }
+      }
+    },
+    "Valori di partenza dell'app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app's starting values"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valori di partenza dell'app"
+          }
+        }
+      }
+    },
+    "Valori ripristinati" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values reset"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valori ripristinati"
+          }
+        }
+      }
+    },
     "Versione" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13366,23 +13468,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@»"
-          }
-        }
-      }
-    },
-    "«%@» come l'hai salvato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” as you saved it"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«%@» come l'hai salvato"
           }
         }
       }

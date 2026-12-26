@@ -51,10 +51,23 @@ extension CameraHost {
         await preset(String(localized: "Preset «\(active.name)» aggiornato"), about: active.name) { try $0.saveToActive() }
     }
 
-    /// «Torna al preset».
-    func revertPreset() async {
-        guard let controller, let active = controller.book.active else { return }
-        await preset(String(localized: "«\(active.name)» come l'hai salvato"), about: active.name) { try $0.revert() }
+    /// «Ripristina», and «Torna al preset».
+    func restore(_ origin: PresetBook.Origin) async {
+        guard let controller else { return }
+        // The last value of a slider is one of those «Annulla» brings back.
+        await slid()
+        do {
+            let result = try await controller.restore(origin)
+            guard result.isApplied else { return showRefusal() }
+            let title = String(localized: "Valori ripristinati")
+            if let undo = result.undo {
+                offer(undo, CameraNotice(tone: .good, title: title, action: .undo))
+            } else {
+                answer(CameraNotice(tone: .good, title: title))
+            }
+        } catch {
+            answer(CameraNotice(tone: .bad, title: String(localized: "Non cambiato"), detail: error.explanation(for: "")))
+        }
     }
 
     func duplicate(preset: CameraPreset) async {

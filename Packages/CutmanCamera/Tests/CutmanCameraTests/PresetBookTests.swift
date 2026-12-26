@@ -16,13 +16,41 @@ struct PresetBookTests {
         #expect(book.active?.settings.iso == .fixed(800))
     }
 
-    @Test func revert() throws {
+    /// The values, the preset in use and its asterisk; the saved ones never.
+    @Test(arguments: [PresetBook.Origin.preset, .app]) func restoringAndBack(origin: PresetBook.Origin) throws {
         var book = PresetBook()
+        book.current.lutID = "mine"
         try book.create(named: "Ring")
         book.current.wantedFPS = 120
-        try book.revert()
-        #expect(book.current.wantedFPS == 30)
-        #expect(!book.isModified)
+        book.current.whiteBalance = .fixed(WhiteBalance(kelvin: 4300, tint: 5))
+        let before = book
+        let undo = try #require(try book.restore(origin))
+        #expect(book.current == (origin == .preset ? before.presets[0].settings : CameraSettings()))
+        #expect(book.activeID == (origin == .preset ? before.activeID : nil))
+        #expect(!book.isModified && book.presets == before.presets)
+        book.undo(undo)
+        #expect(book == before && book.isModified)
+    }
+
+    @Test func restoringWithoutAPreset() throws {
+        var book = PresetBook()
+        book.current.iso = .fixed(400)
+        let before = book
+        #expect(book.settings(of: .preset) == nil)
+        #expect(throws: PresetError.notFound) { try book.restore(.preset) }
+        #expect(book == before)
+        let undo = try #require(try book.restore(.app))
+        #expect(book == PresetBook())
+        book.undo(undo)
+        #expect(book == before)
+    }
+
+    @Test(arguments: [PresetBook.Origin.preset, .app]) func nothingToRestore(origin: PresetBook.Origin) throws {
+        var book = PresetBook()
+        try book.create(named: "Ring")
+        let before = book
+        #expect(try book.restore(origin) == nil)
+        #expect(book == before, "the preset stays in use too")
     }
 
     @Test func changingPresetCanBeUndone() throws {
@@ -37,7 +65,7 @@ struct PresetBookTests {
         #expect(book.current.iso == .fixed(400))
         #expect(book.activeID == fast.id)
         #expect(book.isModified)
-        try book.revert()
+        _ = try book.restore(.preset)
         let nothingLost = try book.select(ring.id)
         #expect(nothingLost == nil)
     }

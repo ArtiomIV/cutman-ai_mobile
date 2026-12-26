@@ -18,6 +18,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// The page its way back leads to; `nil` = the tiles.
     var parent: SettingsPage? { self == .saveFormat || self == .savePlace ? .file : nil }
 
+    /// «Ripristina» in its header. Not where nothing is of the camera.
+    var hasRestore: Bool { self != .phone }
+
     var title: String {
         switch self {
         case .format: String(localized: "Formato")

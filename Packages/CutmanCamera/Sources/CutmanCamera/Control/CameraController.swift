@@ -617,7 +617,17 @@ public final class CameraController {
         return (isApplied, isApplied ? undo : nil)
     }
 
-    /// «Annulla» after `selectPreset`.
+    /// «Ripristina»: every value at once, or none (`PresetBook.restore`).
+    /// - Returns: as `selectPreset`; `undo` is `nil` when nothing changed.
+    @discardableResult
+    public func restore(_ origin: PresetBook.Origin) async throws(PresetError) -> (isApplied: Bool, undo: PresetBook.Undo?) {
+        guard book.settings(of: origin) != nil else { throw .notFound }
+        var undo: PresetBook.Undo?
+        let isApplied = (try? await use { undo = try $0.restore(origin) }) ?? false
+        return (isApplied, isApplied ? undo : nil)
+    }
+
+    /// «Annulla» after `selectPreset` and `restore`.
     @discardableResult
     public func undoPreset(_ undo: PresetBook.Undo) async -> Bool {
         await use { $0.undo(undo) }

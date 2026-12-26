@@ -131,6 +131,41 @@ struct PresetControllerTests {
         await #expect(throws: PresetError.notFound) { try await camera.selectPreset(UUID()) }
     }
 
+    @Test func restoringWhileRecording() async throws {
+        let camera = try await opened()
+        await camera.change { $0.wantedFPS = 60 }
+        try await camera.use { try $0.create(named: "Ingressi") }
+        await camera.change { $0.iso = .fixed(1250) }
+        await camera.record(rotation: 90)
+        let before = camera.book
+        let refused = try await camera.restore(.app)
+        #expect(!refused.isApplied && refused.undo == nil && camera.refusal == .whileRecording([.frameRate]))
+        #expect(camera.book == before, "not the ISO either")
+        // The same size and rate: at once.
+        let undo = try #require(try await camera.restore(.preset).undo)
+        #expect(camera.refusal == nil && camera.book.current.iso == .auto && camera.active?.fps == 60)
+        #expect(await camera.undoPreset(undo))
+        #expect(camera.book == before)
+        await camera.stop()
+        #expect(try await camera.restore(.app).isApplied)
+        #expect(camera.active?.fps == 30 && camera.book.current == CameraSettings() && camera.book.active == nil)
+        await #expect(throws: PresetError.notFound) { try await camera.restore(.preset) }
+    }
+
+    @Test func aRestoreTheCameraRefuses() async throws {
+        let camera = try await opened()
+        await camera.change { $0.wantedFPS = 60 }
+        await camera.change { $0.iso = .fixed(1250) }
+        let before = camera.book
+        driver.failing = (1, 0)
+        let refused = try await camera.restore(.app)
+        #expect(!refused.isApplied && refused.undo == nil && camera.refusal == .cameraFailed)
+        #expect(camera.book == before && camera.active?.fps == 60 && camera.state == .ready)
+        // What is on disk is what is in use.
+        let saved = CameraMemory.read(try #require(outside.saved)).memory
+        #expect(saved?.book == before)
+    }
+
     @Test func undo() async throws {
         let camera = try await opened()
         try await camera.use { try $0.create(named: "Interno") }

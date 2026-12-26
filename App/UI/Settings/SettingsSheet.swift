@@ -8,6 +8,7 @@ struct SettingsSheet: View {
     let model: AppModel
     let layout: CameraLayout
     let close: () -> Void
+    @State private var isRestoring = false
 
     /// `nil` = the tiles.
     private var page: SettingsPage? { host.settingsPage ?? (layout.isLandscape ? .format : nil) }
@@ -22,7 +23,8 @@ struct SettingsSheet: View {
             SheetBody(
                 title: page?.title ?? AppSheet.settings.title, identifier: AppSheet.settings.screenIdentifier,
                 page: page.map { "settings.page.\($0.rawValue)" } ?? "settings.home", slide: host.settingsSlide,
-                rows: AnyHashable(SettingsRows(host)), layout: layout, host: host, back: back, close: close
+                rows: AnyHashable(SettingsRows(host)), layout: layout, host: host, back: back,
+                restore: restore, close: close
             ) {
                 if let page {
                     SettingsPageContent(page: page, host: host, model: model)
@@ -32,6 +34,15 @@ struct SettingsSheet: View {
             }
             .undoBar(host, isShown: page != nil)
         }
+        .accessibilityHidden(isRestoring)
+        .overlay {
+            if isRestoring, let controller = host.controller {
+                RestoreCard(host: host, controller: controller) { isRestoring = false }.transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: isRestoring)
+        // Turned upright with the list open: there is no page under it.
+        .onChange(of: page) { isRestoring = false }
         .onAppear { host.watchValues(true, for: "settings") }
         .onDisappear {
             host.watchValues(false, for: "settings")
@@ -42,6 +53,11 @@ struct SettingsSheet: View {
             // It may be made only now.
             host.controller?.watchValues(!host.valueViewers.isEmpty)
         }
+    }
+
+    private var restore: (() -> Void)? {
+        guard page?.hasRestore == true, host.controller != nil else { return nil }
+        return { isRestoring = true }
     }
 
     private var back: (() -> Void)? {
