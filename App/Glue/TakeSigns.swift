@@ -46,8 +46,7 @@ struct TakeSigns: Equatable {
         } else if isOnDrive {
             drive =
                 isDriveShut
-                ? Drive(text: String(localized: "Non si apre"), spoken: String(localized: "SSD: non si apre"), isTrouble: true)
-                : Self.left(driveMinutes, free: free)
+                ? Self.trouble(String(localized: "Non si apre")) : Self.left(driveMinutes, free: free)
             // The phone writes nothing: the minutes are the drive's.
             if plan.main == nil, !plan.makesStandardAfter { return }
             isPhoneShorter = driveMinutes.map { (minutes ?? .max) < $0 } ?? true
@@ -59,12 +58,16 @@ struct TakeSigns: Equatable {
     private static func left(_ minutes: Int?, free: Int64?) -> Drive {
         if let minutes {
             return Drive(
-                text: CameraWords.minutes(minutes), spoken: "SSD. \(CameraWords.minutesSpoken(minutes))",
+                text: CameraWords.minutes(minutes), spoken: String(localized: "Supporto. \(CameraWords.minutesSpoken(minutes))"),
                 isTrouble: Double(minutes) <= SpaceBudget.warningMinutes)
         }
-        let text = free.map(ScreenFormat.bytes) ?? "SSD"
+        let text = free.map(ScreenFormat.bytes) ?? String(localized: "Supporto")
         return Drive(text: text, spoken: free == nil
-                ? String(localized: "SSD collegato") : String(localized: "SSD, \(text) liberi"))
+                ? String(localized: "Supporto collegato") : String(localized: "Supporto, \(text) liberi"))
+    }
+
+    private static func trouble(_ text: String) -> Drive {
+        Drive(text: text, spoken: String(localized: "Supporto: \(text.lowercased())"), isTrouble: true)
     }
 
     private static func trouble(_ why: StorageNotice.Unready) -> Drive {
@@ -76,7 +79,7 @@ struct TakeSigns: Equatable {
             case .busy: String(localized: "Non risponde")
             case .notWritable: String(localized: "Non scrivibile")
             }
-        return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
+        return trouble(text)
     }
 
     private static func trouble(_ why: SecondFile.StopCause) -> Drive {
@@ -87,7 +90,7 @@ struct TakeSigns: Equatable {
             case .tooSlow: String(localized: "Troppo lento")
             case .phoneTooSlow, .failed: String(localized: "Fermo")
             }
-        return Drive(text: text, spoken: "SSD: \(text.lowercased())", isTrouble: true)
+        return trouble(text)
     }
 }
 

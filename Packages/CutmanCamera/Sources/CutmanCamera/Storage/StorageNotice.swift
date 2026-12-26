@@ -41,26 +41,26 @@ public enum StorageNotice: Sendable, Equatable {
 
     public var title: String {
         switch self {
-        case .driveNotReady(.missing, _): String(localized: "SSD non collegato")
-        case .driveNotReady(.full, _): String(localized: "SSD pieno")
-        case .driveNotReady(.notAllowed, _): String(localized: "SSD senza permesso")
-        case .driveNotReady(.busy, _): String(localized: "L'SSD non risponde")
-        case .driveNotReady(.notWritable, _): String(localized: "L'iPhone non può scrivere su questo SSD")
+        case .driveNotReady(.missing, _): String(localized: "Supporto non collegato")
+        case .driveNotReady(.full, _): String(localized: "Supporto pieno")
+        case .driveNotReady(.notAllowed, _): String(localized: "Supporto senza permesso")
+        case .driveNotReady(.busy, _): String(localized: "Il supporto non risponde")
+        case .driveNotReady(.notWritable, _): String(localized: "L'iPhone non può scrivere su questo supporto")
         case .formatChanged(let from, _, _): String(localized: "\(from.name) non disponibile")
         case .keptInGallery: String(localized: "Il video resta in galleria")
-        case .tooSlowForProRes: String(localized: "SSD troppo lento")
-        case .openingDrive: String(localized: "Sto aprendo l'SSD")
-        case .driveDidNotOpen: String(localized: "L'SSD non si apre")
+        case .tooSlowForProRes: String(localized: "Supporto troppo lento")
+        case .openingDrive: String(localized: "Sto aprendo il supporto")
+        case .driveDidNotOpen: String(localized: "Il supporto non si apre")
         case .standardMissing: String(localized: "Il video Standard è senza immagini")
         case .framesLost(let count, _):
             count == 1
                 ? String(localized: "Un fotogramma perso") : String(localized: "\(String(count)) fotogrammi persi")
-        case .stillWriting: String(localized: "L'SSD sta ancora scrivendo")
+        case .stillWriting: String(localized: "Il supporto sta ancora scrivendo")
         case .secondStopped(let cause, _, _, _):
             switch cause {
-            case .disconnected: String(localized: "SSD scollegato")
-            case .full: String(localized: "SSD pieno")
-            case .tooSlow: String(localized: "SSD troppo lento")
+            case .disconnected: String(localized: "Supporto scollegato")
+            case .full: String(localized: "Supporto pieno")
+            case .tooSlow: String(localized: "Supporto troppo lento")
             case .phoneTooSlow: String(localized: "Il telefono non regge due file")
             case .failed: String(localized: "File interrotto da un errore")
             }

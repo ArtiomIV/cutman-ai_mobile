@@ -16,7 +16,7 @@ struct DriveVideosPage: View {
             if !storage.isSupported {
                 SettingsNote(text: String(localized: "Questo iPhone non usa supporti esterni."))
             } else if storage.access != .granted {
-                SettingsNote(text: String(localized: "Per vedere i video serve il permesso: lo dai in «Dove salvare»."))
+                SettingsNote(text: String(localized: "Per vedere i video serve il permesso: lo dai in «File»."))
             } else if storage.drives.isEmpty {
                 notConnected
             } else if host.isRecording || host.isStarting {
@@ -98,7 +98,7 @@ private struct DriveVideosHeader: View {
                         .lineLimit(2)
                     Text(
                         DriveVideoWords.summary(
-                            count: videos.count { !$0.isOnlyNote }, bytes: desk.shelf.bytes, free: only?.freeBytes)
+                            count: desk.shelf.onDrive ?? 0, bytes: desk.shelf.bytes, free: only?.freeBytes)
                     )
                     .font(.footnote)
                     .foregroundStyle(Palette.muted)

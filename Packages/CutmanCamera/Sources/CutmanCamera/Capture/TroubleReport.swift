@@ -17,7 +17,7 @@ public enum TroubleReport {
             return [
                 header.joined(separator: "\n"),
                 "== Fotocamera, errori ==\n" + json(CameraFailureLog(folder: folder).all),
-                "== SSD, errori ==\n" + json(drive),
+                "== Supporto esterno, errori ==\n" + json(drive),
                 "== Fotocamera, diario ==\n" + (lines.isEmpty ? "vuoto" : lines),
             ].joined(separator: "\n\n") + "\n"
         }

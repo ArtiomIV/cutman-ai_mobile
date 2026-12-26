@@ -29,7 +29,7 @@ struct PhonePage: View {
             RowLine()
             Button(action: share) {
                 InfoRow(
-                    title: String(localized: "Registro errori"), detail: String(localized: "Fotocamera e SSD"),
+                    title: String(localized: "Registro errori"), detail: String(localized: "Fotocamera e supporto"),
                     value: isMaking ? String(localized: "Preparo…") : String(localized: "Condividi"), leadsOn: true
                 ) {
                     PlainIcon(.file)

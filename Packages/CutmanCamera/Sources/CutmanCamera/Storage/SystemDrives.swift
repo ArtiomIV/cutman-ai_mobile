@@ -27,7 +27,7 @@ public struct SystemDrives: DriveProviding {
 
     private static func describe(_ device: AVExternalStorageDevice) -> ExternalDrive {
         ExternalDrive(
-            id: id(device), name: device.displayName ?? "SSD",
+            id: id(device), name: device.displayName ?? String(localized: "Supporto esterno"),
             // -1 = iOS could not read it.
             freeBytes: device.freeSize < 0 ? nil : Int64(device.freeSize),
             isRecommended: !device.isNotRecommendedForCaptureUse)

@@ -11,7 +11,7 @@ final class StorageUITests: CutmanUITestCase {
         let badge = element(app, "camera.saveFormat"), drive = element(app, "camera.drive")
         XCTAssertTrue(badge.waitForExistence(timeout: 20))
         XCTAssertEqual(badge.label, "Salva Log")
-        XCTAssertTrue(drive.label.hasPrefix("SSD"), drive.label)
+        XCTAssertTrue(drive.label.hasPrefix("Supporto"), drive.label)
         open("settings", app)
         XCTAssertEqual(app.buttons["settings.file"].value as? String, "Samsung T7")
         app.buttons["settings.file"].tap()
@@ -20,6 +20,13 @@ final class StorageUITests: CutmanUITestCase {
         XCTAssertTrue(files.label.contains("Solo a te, sul supporto") && files.label.contains("Alla regia"), files.label)
         XCTAssertTrue(app.buttons["place.drive.T7"].isSelected)
         keepScreenshot(of: app, named: "file-supporto")
+        // Nothing recorded there yet.
+        let videos = app.buttons["file.driveVideos"]
+        waitFor("label CONTAINS '0'", videos)
+        videos.tap()
+        XCTAssertTrue(app.staticTexts["drive.empty"].waitForExistence(timeout: 10))
+        app.buttons["sheet.back"].tap()
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
         // ProRes at 60, then a place where it cannot go.
         app.buttons["sheet.back"].tap()
         app.buttons["settings.format"].tap()
@@ -100,8 +107,8 @@ final class StorageUITests: CutmanUITestCase {
         continueAfterFailure = false
         for landscape in [false, true] {
             let app = launch("cameraSSD", landscape: landscape, ["-cutmanSSD", "notWritable"])
-            waitFor("label == 'SSD: non scrivibile'", element(app, "camera.drive"), 60)
-            waitFor("label CONTAINS 'non può scrivere su questo SSD'", element(app, "camera.notice"))
+            waitFor("label == 'Supporto: non scrivibile'", element(app, "camera.drive"), 60)
+            waitFor("label CONTAINS 'non può scrivere su questo supporto'", element(app, "camera.notice"))
             // In landscape XCTest cuts the picture.
             if !landscape { keepScreenshot(of: app, named: "ssd-non-scrivibile") }
         }
@@ -117,7 +124,7 @@ final class StorageUITests: CutmanUITestCase {
         continueAfterFailure = false
         for landscape in [false, true] {
             let app = launch("cameraSSD", landscape: landscape, ["-cutmanSSD", "unplugged"])
-            waitFor("label == 'SSD: scollegato'", element(app, "camera.drive"), 60)
+            waitFor("label == 'Supporto: scollegato'", element(app, "camera.drive"), 60)
             XCTAssertTrue(element(app, "camera.notice").label.contains("La ripresa continua"))
             let record = app.buttons["camera.record"]
             XCTAssertEqual(record.label, "Ferma")

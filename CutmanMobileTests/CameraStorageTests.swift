@@ -49,9 +49,9 @@ struct CameraStorageTests {
         Row(.byItself, .standard, .drive, ["regia: Standard", "drive: Standard"]),
         Row(.byItself, .log, .drive, ["regia: Standard", "drive: Log"]),
         Row(.byItself, .logProRes, .drive, ["regia: Standard", "drive: Log ProRes"]),
-        Row(.byItself, .standard, .driveMissing, ["regia: Standard"], "SSD non collegato"),
-        Row(.byItself, .log, .driveMissing, ["regia: Standard"], "SSD non collegato"),
-        Row(.byItself, .logProRes, .driveMissing, ["regia: Standard"], "SSD non collegato"),
+        Row(.byItself, .standard, .driveMissing, ["regia: Standard"], "Supporto non collegato"),
+        Row(.byItself, .log, .driveMissing, ["regia: Standard"], "Supporto non collegato"),
+        Row(.byItself, .logProRes, .driveMissing, ["regia: Standard"], "Supporto non collegato"),
         // Off: the same files, and the Standard waits in the gallery.
         Row(.byHand, .standard, .gallery, ["gallery: Standard"]),
         Row(.byHand, .log, .gallery, ["gallery: Standard", "gallery: Log"]),
@@ -62,9 +62,9 @@ struct CameraStorageTests {
         Row(.byHand, .standard, .drive, ["gallery: Standard", "drive: Standard"]),
         Row(.byHand, .log, .drive, ["gallery: Standard", "drive: Log"]),
         Row(.byHand, .logProRes, .drive, ["gallery: Standard", "drive: Log ProRes"]),
-        Row(.byHand, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
-        Row(.byHand, .log, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
-        Row(.byHand, .logProRes, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
+        Row(.byHand, .standard, .driveMissing, ["gallery: Standard"], "Supporto non collegato"),
+        Row(.byHand, .log, .driveMissing, ["gallery: Standard"], "Supporto non collegato"),
+        Row(.byHand, .logProRes, .driveMissing, ["gallery: Standard"], "Supporto non collegato"),
         // The regia not in use: the operator's file only, and never nowhere.
         Row(.notInUse, .standard, .gallery, ["gallery: Standard"]),
         Row(.notInUse, .log, .gallery, ["gallery: Log"]),
@@ -75,9 +75,9 @@ struct CameraStorageTests {
         Row(.notInUse, .standard, .drive, ["drive: Standard"]),
         Row(.notInUse, .log, .drive, ["drive: Log"]),
         Row(.notInUse, .logProRes, .drive, ["drive: Log ProRes"]),
-        Row(.notInUse, .standard, .driveMissing, ["gallery: Standard"], "SSD non collegato"),
-        Row(.notInUse, .log, .driveMissing, ["gallery: Log"], "SSD non collegato"),
-        Row(.notInUse, .logProRes, .driveMissing, ["gallery: Log"], "SSD non collegato"),
+        Row(.notInUse, .standard, .driveMissing, ["gallery: Standard"], "Supporto non collegato"),
+        Row(.notInUse, .log, .driveMissing, ["gallery: Log"], "Supporto non collegato"),
+        Row(.notInUse, .logProRes, .driveMissing, ["gallery: Log"], "Supporto non collegato"),
     ]
 
     private final class Gallery: @unchecked Sendable {
@@ -257,14 +257,14 @@ struct CameraStorageTests {
         let rig = try await opened(.notInUse, .log, FixtureDrive.target)
         rig.drive.hang(at: .opening)
         let tap = Task { await rig.host.record() }
-        try await until("said") { rig.host.notice?.title == "Sto aprendo l'SSD" }
+        try await until("said") { rig.host.notice?.title == "Sto aprendo il supporto" }
         #expect(!rig.host.isRecording)
         rig.drive.release(.opening)
         await tap.value
         #expect(rig.host.isRecording && rig.host.notice == nil)
         await rig.host.toggleRecording()
         try await until("said") { rig.host.message?.title == "Video salvato" }
-        #expect(rig.host.message?.detail?.hasSuffix("sull'SSD") == true)
+        #expect(rig.host.message?.detail?.hasSuffix("sul supporto") == true)
     }
 
     @Test("the iPhone cannot write on it: said before, and the take goes where it does without the drive")
@@ -274,7 +274,7 @@ struct CameraStorageTests {
         rig.host.save(to: FixtureDrive.target)
         let controller = try rig.controller
         try await until("found out by itself") { !controller.storage.notWritable.isEmpty }
-        #expect(rig.host.notice?.title == "L'iPhone non può scrivere su questo SSD")
+        #expect(rig.host.notice?.title == "L'iPhone non può scrivere su questo supporto")
         #expect(rig.host.notice?.detail == "Il video va solo in regia, in Standard.")
         #expect(TakeSigns(controller, isRoomy: true).drive?.text == "Non scrivibile")
         #expect(CameraWords.place(controller) == "Samsung T7, non scrivibile")
@@ -298,11 +298,11 @@ struct CameraStorageTests {
         let rig = try await opened(.notInUse, .log, FixtureDrive.target)
         rig.drive.isBroken = true
         await rig.host.record()
-        #expect(rig.host.notice?.title == "L'SSD non si apre")
+        #expect(rig.host.notice?.title == "Il supporto non si apre")
         // The top bar too, instead of the time left there.
         let controller = try rig.controller
         func signs() -> TakeSigns { TakeSigns(controller, isRoomy: true) }
-        #expect(signs().drive == .init(text: "Non si apre", spoken: "SSD: non si apre", isTrouble: true))
+        #expect(signs().drive == .init(text: "Non si apre", spoken: "Supporto: non si apre", isTrouble: true))
         #expect(signs().minutes == nil, "they are the drive's")
         rig.host.save(to: .gallery)
         #expect(signs().drive == nil)
@@ -352,7 +352,7 @@ struct CameraStorageTests {
         #expect(rig.host.notice?.title == rig.host.message?.title && rig.host.notice?.tone == .warning)
         #expect(rig.host.notice?.detail?.hasSuffix(CameraWords.doNotUnplug) == true)
         try await until("it stays") { rig.host.message == nil }
-        #expect(rig.host.notice?.title == "L'SSD sta ancora scrivendo")
+        #expect(rig.host.notice?.title == "Il supporto sta ancora scrivendo")
         #expect(rig.files().contains("regia: Standard"), "the regia does not wait for the drive")
         rig.drive.release(.closing)
         try await until("over") { rig.host.message == CameraWords.drive(.savedAndFree) }
@@ -381,7 +381,7 @@ struct CameraStorageTests {
         if opensSlowly { rig.drive.hang(at: .opening) }
         let tap = Task { await rig.host.record() }
         try await until("the next") {
-            opensSlowly ? rig.host.notice?.title == "Sto aprendo l'SSD" : rig.host.isRecording
+            opensSlowly ? rig.host.notice?.title == "Sto aprendo il supporto" : rig.host.isRecording
         }
         rig.drive.release(.closing)
         try await until("closed") { rig.host.closingNotice == nil }
@@ -403,11 +403,11 @@ struct CameraStorageTests {
         let rig = try await closingTheFirst(.notInUse)
         rig.drive.isBroken = true
         await rig.host.record()
-        #expect(rig.host.notice?.title == "L'SSD non si apre")
+        #expect(rig.host.notice?.title == "Il supporto non si apre")
         #expect(rig.host.notice?.detail?.hasSuffix(CameraWords.doNotUnplug) == true, "the first is still being closed")
         rig.drive.release(.closing)
-        try await until("free") { rig.host.notice?.detail?.hasSuffix("L'SSD lo puoi staccare.") == true }
-        #expect(rig.host.notice?.title == "L'SSD non si apre")
+        try await until("free") { rig.host.notice?.detail?.hasSuffix("Il supporto lo puoi staccare.") == true }
+        #expect(rig.host.notice?.title == "Il supporto non si apre")
         rig.drive.isBroken = false
         await rig.host.record()
         #expect(rig.host.isRecording && rig.host.notice?.detail?.contains("staccare") != true)
@@ -445,7 +445,7 @@ struct CameraStorageTests {
         try #require(rig.host.driver as? FixtureCamera).happen(.interrupted(.phoneCall))
         try await until("the card") { rig.host.cut != nil }
         #expect(rig.host.cutText(try #require(rig.host.cut)).hasSuffix(CameraWords.doNotUnplug))
-        #expect(rig.host.lastingNotice?.title == "L'SSD sta ancora scrivendo", "over a sheet and the picture alone")
+        #expect(rig.host.lastingNotice?.title == "Il supporto sta ancora scrivendo", "over a sheet and the picture alone")
         rig.host.dismissCut()
         rig.host.show(CameraNotice(tone: .good, title: "Preset salvato"))
         #expect(rig.host.notice == CameraNotice(tone: .warning, title: "Preset salvato", detail: CameraWords.doNotUnplug))
@@ -489,20 +489,20 @@ struct CameraStorageTests {
         try await until("the card") { rig.host.cut != nil }
         switch end {
         case .closing:
-            #expect(text() == "L'SSD sta ancora scrivendo. Non staccarlo.")
+            #expect(text() == "Il supporto sta ancora scrivendo. Non staccarlo.")
             rig.drive.release(.closing)
             try await until("closed") { storage.closingNotice == nil }
-            #expect(text().hasSuffix("è salvo sull'SSD."))
+            #expect(text().hasSuffix("è salvo sul supporto."))
         case .whole:
             // A slow computer closes it late.
             try await until("closed") { storage.closingNotice == nil }
-            #expect(text() == "Il video di 01:21 è salvo sull'SSD.")
-        case .full: #expect(text() == "SSD pieno. La ripresa si è fermata. Il file Log è salvo fino a 1:20.")
+            #expect(text() == "Il video di 01:21 è salvo sul supporto.")
+        case .full: #expect(text() == "Supporto pieno. La ripresa si è fermata. Il file Log è salvo fino a 1:20.")
         case .unplugged:
-            #expect(text() == "SSD scollegato. La ripresa si è fermata. Il file Log è salvo fino a 1:09.")
+            #expect(text() == "Supporto scollegato. La ripresa si è fermata. Il file Log è salvo fino a 1:09.")
             // Pulled out before anything was safe there: no file at all.
             let nothing = ClosedRecording(seconds: 0, files: 0, cause: .failure, problem: .empty)
-            #expect(rig.host.cutText(nothing).hasPrefix("SSD scollegato."), "not «prima della prima immagine»")
+            #expect(rig.host.cutText(nothing).hasPrefix("Supporto scollegato."), "not «prima della prima immagine»")
         }
         #expect(!text().contains("regia") && !text().contains("galleria"))
     }
@@ -549,7 +549,7 @@ struct CameraStorageTests {
         rig.host.hideControls()
         #expect(rig.host.isClean)
         rig.drive.plug(false)
-        try await until("said") { rig.host.message?.title == "SSD scollegato" }
+        try await until("said") { rig.host.message?.title == "Supporto scollegato" }
         #expect(!rig.host.isClean && rig.host.isRecording)
         await rig.host.toggleRecording()
         #expect(rig.files().contains("regia: Standard"))
@@ -584,7 +584,7 @@ struct CameraStorageTests {
         #expect(CameraWords.afterCrash([], lostOnDrive: [], model) == nil)
         #expect(CameraWords.afterCrash([regia, log], lostOnDrive: [], model)?.contains(regia.originalName) == true)
         let text = try #require(CameraWords.afterCrash([log], lostOnDrive: [lost], model))
-        #expect(text.contains(log.originalName) && text.hasSuffix("Interrotto sull'SSD Samsung T7: IMG_0007.MOV."))
+        #expect(text.contains(log.originalName) && text.hasSuffix("Interrotto sul supporto Samsung T7: IMG_0007.MOV."))
     }
 
     // MARK: - Never queued

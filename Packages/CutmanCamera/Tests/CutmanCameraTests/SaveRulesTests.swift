@@ -94,7 +94,7 @@ struct SaveRulesTests {
             }
         }
         let notice = try #require(plan(.log, onDrive, all).notice)
-        #expect(notice.title == "SSD non collegato")
+        #expect(notice.title == "Supporto non collegato")
         #expect(notice.detail == "Se registri adesso, il video va solo in regia, in Standard.")
         // Without the regia the video would be nowhere: the gallery.
         let saved = plan(.logProRes, onDrive, alone)

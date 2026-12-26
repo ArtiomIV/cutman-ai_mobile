@@ -79,14 +79,14 @@ struct TakeSignsTests {
     @Test("a drive that takes nothing says why, and the phone's minutes come back")
     func trouble() {
         let missing = TakeSigns(plan(.log, drives: []), minutes: 60, space: .enough, isRoomy: false)
-        #expect(missing.drive == .init(text: "Scollegato", spoken: "SSD: scollegato", isTrouble: true))
+        #expect(missing.drive == .init(text: "Scollegato", spoken: "Supporto: scollegato", isTrouble: true))
         #expect(missing.badge == nil, "it records a Standard")
         #expect(missing.minutes == 60)
         let denied = TakeSigns(plan(.log, access: .denied), minutes: 60, space: .enough, isRoomy: false)
         #expect(denied.drive?.text == "Senza permesso")
         let readOnly = TakeSigns(
             plan(.log, notWritable: ["T7"]), driveMinutes: 5000, minutes: 60, space: .enough, isRoomy: false)
-        #expect(readOnly.drive == .init(text: "Non scrivibile", spoken: "SSD: non scrivibile", isTrouble: true))
+        #expect(readOnly.drive == .init(text: "Non scrivibile", spoken: "Supporto: non scrivibile", isTrouble: true))
         #expect(readOnly.badge == nil && readOnly.minutes == 60, "never «oltre 24 h»")
         let stopped = TakeSigns(plan(.log), stop: .disconnected, minutes: 60, space: .enough, isRoomy: false)
         #expect(stopped.badge == .log && stopped.isBadgeOff && stopped.drive?.text == "Scollegato" && stopped.minutes == 60)

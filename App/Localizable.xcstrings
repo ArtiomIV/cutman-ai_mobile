@@ -562,19 +562,19 @@
         }
       }
     },
-    "%@ · sull'SSD" : {
+    "%@ · sul supporto" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ · on the SSD"
+            "value" : "%@ · on the storage"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ · sull'SSD"
+            "value" : "%@ · sul supporto"
           }
         }
       }
@@ -1689,6 +1689,40 @@
         }
       }
     },
+    "File sul supporto salvato" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File saved on the storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File sul supporto salvato"
+          }
+        }
+      }
+    },
+    "Fotocamera e supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera and storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotocamera e supporto"
+          }
+        }
+      }
+    },
     "H.264 si apre ovunque, ma solo in Rec.709." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1808,6 +1842,91 @@
         }
       }
     },
+    "Il supporto lo puoi staccare." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can unplug the storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il supporto lo puoi staccare."
+          }
+        }
+      }
+    },
+    "Il supporto non risponde" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The storage is not responding"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il supporto non risponde"
+          }
+        }
+      }
+    },
+    "Il supporto non si apre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The storage won't open"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il supporto non si apre"
+          }
+        }
+      }
+    },
+    "Il supporto sta ancora scrivendo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The storage is still writing"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il supporto sta ancora scrivendo"
+          }
+        }
+      }
+    },
+    "Il video di %@ è salvo sul supporto." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %@ video is safe on the storage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il video di %@ è salvo sul supporto."
+          }
+        }
+      }
+    },
     "Immagine piatta, per il montaggio" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1855,6 +1974,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In galleria, alla regia lo mandi tu"
+          }
+        }
+      }
+    },
+    "Interrotto sul supporto %@: %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted on the storage %@: %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrotto sul supporto %@: %@."
+          }
+        }
+      }
+    },
+    "L'iPhone non può scrivere su questo supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The iPhone can't write to this storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'iPhone non può scrivere su questo supporto"
           }
         }
       }
@@ -1944,6 +2097,57 @@
         }
       }
     },
+    "Non scrivibile. Serve un supporto in formato exFAT. Formattarlo cancella tutto quello che contiene." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't write to it. The storage must be formatted as exFAT. Formatting erases everything on it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non scrivibile. Serve un supporto in formato exFAT. Formattarlo cancella tutto quello che contiene."
+          }
+        }
+      }
+    },
+    "Non staccare il supporto: sta ancora scrivendo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't unplug the storage: it is still writing."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non staccare il supporto: sta ancora scrivendo."
+          }
+        }
+      }
+    },
+    "Ora puoi staccare il supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can unplug the storage now"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ora puoi staccare il supporto"
+          }
+        }
+      }
+    },
     "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio, o usa un supporto esterno." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1974,6 +2178,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Per il ProRes serve libero almeno un decimo della memoria del telefono. Libera spazio."
+          }
+        }
+      }
+    },
+    "Per vedere i video serve il permesso: lo dai in «File»." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To see the videos the app needs your permission: give it in “File”."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per vedere i video serve il permesso: lo dai in «File»."
           }
         }
       }
@@ -2872,23 +3093,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pausa"
-          }
-        }
-      }
-    },
-    "Per vedere i video serve il permesso: lo dai in «Dove salvare»." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To see the videos the app needs your permission: give it in “Save to”."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per vedere i video serve il permesso: lo dai in «Dove salvare»."
           }
         }
       }
@@ -5382,23 +5586,6 @@
         }
       }
     },
-    "File sull'SSD salvato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "File on the SSD saved"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "File sull'SSD salvato"
-          }
-        }
-      }
-    },
     "Fino a fine serata, solo i video nuovi. Non chiudere l'app scorrendola via." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5531,23 +5718,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fotocamera"
-          }
-        }
-      }
-    },
-    "Fotocamera e SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Camera and SSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fotocamera e SSD"
           }
         }
       }
@@ -6708,23 +6878,6 @@
         }
       }
     },
-    "Il video di %@ è salvo sull'SSD." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The %@ video is safe on the SSD."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il video di %@ è salvo sull'SSD."
-          }
-        }
-      }
-    },
     "Il video non si può leggere." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7422,23 +7575,6 @@
         }
       }
     },
-    "Interrotto sull'SSD %@: %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interrupted on the SSD %@: %@."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interrotto sull'SSD %@: %@."
-          }
-        }
-      }
-    },
     "Invii" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7660,74 +7796,6 @@
         }
       }
     },
-    "L'SSD lo puoi staccare." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can unplug the SSD."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'SSD lo puoi staccare."
-          }
-        }
-      }
-    },
-    "L'SSD non risponde" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The SSD is not responding"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'SSD non risponde"
-          }
-        }
-      }
-    },
-    "L'SSD non si apre" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The SSD won't open"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'SSD non si apre"
-          }
-        }
-      }
-    },
-    "L'SSD sta ancora scrivendo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The SSD is still writing"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'SSD sta ancora scrivendo"
-          }
-        }
-      }
-    },
     "L'app continua a riprovare da sola. Se non basta, riavvia il telefono." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7741,23 +7809,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L'app continua a riprovare da sola. Se non basta, riavvia il telefono."
-          }
-        }
-      }
-    },
-    "L'iPhone non può scrivere su questo SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The iPhone can't write to this SSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'iPhone non può scrivere su questo SSD"
           }
         }
       }
@@ -9894,23 +9945,6 @@
         }
       }
     },
-    "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can't write to it. The drive must be formatted as exFAT. Formatting erases everything on it."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene."
-          }
-        }
-      }
-    },
     "Non sei nella serata" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10009,23 +10043,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Non si è potuto togliere: riprova."
-          }
-        }
-      }
-    },
-    "Non staccare l'SSD: sta ancora scrivendo." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Don't unplug the SSD: it is still writing."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non staccare l'SSD: sta ancora scrivendo."
           }
         }
       }
@@ -10247,23 +10264,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ora lo puoi staccare."
-          }
-        }
-      }
-    },
-    "Ora puoi staccare l'SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can unplug the SSD now"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ora puoi staccare l'SSD"
           }
         }
       }
@@ -11941,142 +11941,6 @@
         }
       }
     },
-    "SSD collegato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD connected"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD collegato"
-          }
-        }
-      }
-    },
-    "SSD non collegato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD not connected"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD non collegato"
-          }
-        }
-      }
-    },
-    "SSD pieno" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD full"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD pieno"
-          }
-        }
-      }
-    },
-    "SSD scollegato" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD unplugged"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD scollegato"
-          }
-        }
-      }
-    },
-    "SSD senza permesso" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD without permission"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD senza permesso"
-          }
-        }
-      }
-    },
-    "SSD troppo lento" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD too slow"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD troppo lento"
-          }
-        }
-      }
-    },
-    "SSD, %@ liberi" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD, %@ free"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD, %@ liberi"
-          }
-        }
-      }
-    },
-    "SSD: non si apre" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD: won't open"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSD: non si apre"
-          }
-        }
-      }
-    },
     "Salva" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13165,6 +13029,23 @@
         }
       }
     },
+    "Sto aprendo il supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sto aprendo il supporto"
+          }
+        }
+      }
+    },
     "Su Auto usa %@ e %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13216,23 +13097,6 @@
         }
       }
     },
-    "Sto aprendo l'SSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opening the SSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sto aprendo l'SSD"
-          }
-        }
-      }
-    },
     "Sul supporto" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13250,19 +13114,19 @@
         }
       }
     },
-    "Sul supporto i video stanno nella cartella DCIM. L'app non li cancella mai." : {
+    "Sul supporto i video stanno nella cartella DCIM. L'app non li elimina mai da sola: puoi farlo solo tu, da «Video sul supporto»." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On the storage the videos are in the DCIM folder. The app never deletes them."
+            "value" : "On the storage the videos are in the DCIM folder. The app never deletes them by itself: only you can, from “Videos on the storage”."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sul supporto i video stanno nella cartella DCIM. L'app non li cancella mai."
+            "value" : "Sul supporto i video stanno nella cartella DCIM. L'app non li elimina mai da sola: puoi farlo solo tu, da «Video sul supporto»."
           }
         }
       }
@@ -13352,6 +13216,40 @@
         }
       }
     },
+    "Supporto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto"
+          }
+        }
+      }
+    },
+    "Supporto collegato" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage connected"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto collegato"
+          }
+        }
+      }
+    },
     "Supporto esterno" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13382,6 +13280,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Supporto non collegato"
+          }
+        }
+      }
+    },
+    "Supporto pieno" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage full"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto pieno"
+          }
+        }
+      }
+    },
+    "Supporto scollegato" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage unplugged"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto scollegato"
+          }
+        }
+      }
+    },
+    "Supporto senza permesso" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage without permission"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto senza permesso"
+          }
+        }
+      }
+    },
+    "Supporto troppo lento" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage too slow"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto troppo lento"
+          }
+        }
+      }
+    },
+    "Supporto, %@ liberi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage, %@ free"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto, %@ liberi"
+          }
+        }
+      }
+    },
+    "Supporto. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage. %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto. %@"
+          }
+        }
+      }
+    },
+    "Supporto: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supporto: %@"
           }
         }
       }
@@ -14389,19 +14406,19 @@
         }
       }
     },
-    "Video recuperato sull'SSD" : {
+    "Video recuperato sul supporto" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video recovered on the SSD"
+            "value" : "Video recovered on the storage"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video recuperato sull'SSD"
+            "value" : "Video recuperato sul supporto"
           }
         }
       }

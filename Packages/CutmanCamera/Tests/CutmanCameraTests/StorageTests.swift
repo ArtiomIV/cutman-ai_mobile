@@ -229,7 +229,7 @@ struct ScopedFileTests {
         storage.began()
         take.secondStopped(.init(cause: .disconnected, seconds: 80))
         try await until { storage.takeNotice != nil }
-        #expect(storage.takeNotice?.title == "SSD scollegato")
+        #expect(storage.takeNotice?.title == "Supporto scollegato")
         // The words of the sketch.
         #expect(storage.takeNotice?.detail == "La ripresa continua. Il file Log si ferma a 1:20.")
         _ = await storage.take(.log, now, settings: CameraSettings(), rates: rates, store: store)
@@ -358,7 +358,7 @@ struct ScopedFileTests {
         let onPhone = await next()
         storage.began()
         isEnded(third, .disconnected)
-        #expect(storage.earlierNotice?.title == "SSD scollegato" && storage.takeDriveWord() == nil)
+        #expect(storage.earlierNotice?.title == "Supporto scollegato" && storage.takeDriveWord() == nil)
         storage.ended(onPhone, .init())
         storage.target = .drive(id: "T7", name: "Samsung T7")
         // It did not close well.

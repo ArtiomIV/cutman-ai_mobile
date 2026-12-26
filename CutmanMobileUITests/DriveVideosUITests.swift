@@ -54,5 +54,10 @@ final class DriveVideosUITests: CutmanUITestCase {
         keepScreenshot(of: app, named: "video-supporto-eliminati")
         app.buttons["sheet.back"].tap()
         XCTAssertTrue(element(app, "settings.page.file").waitForExistence(timeout: 5))
+        // S4: the row that opens it, with how many are left.
+        let row = app.buttons["file.driveVideos"]
+        waitFor("label CONTAINS 'Video sul supporto' AND label CONTAINS '6'", row)
+        row.tap()
+        waitFor("label CONTAINS '6 video'", summary, 10)
     }
 }

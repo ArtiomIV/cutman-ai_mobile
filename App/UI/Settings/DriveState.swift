@@ -17,7 +17,7 @@ struct DriveState: Equatable {
             isUsable = false
             if let format = notWritable.format { detail += " · \(format)" }
             warning =
-                String(localized: "Non scrivibile. Serve un disco in formato exFAT. Formattarlo cancella tutto quello che contiene.")
+                String(localized: "Non scrivibile. Serve un supporto in formato exFAT. Formattarlo cancella tutto quello che contiene.")
             return
         }
         switch drive.fitness {

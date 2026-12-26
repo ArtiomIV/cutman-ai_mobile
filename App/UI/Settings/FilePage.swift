@@ -28,12 +28,13 @@ struct FilePage: View {
         }
         if host.isRecording { SettingsNote(text: String(localized: "Vale dalla prossima ripresa.")) }
         NextFiles(files: TakeFile.next(host, controller))
+        if storage.isSupported { driveVideos }
         if let explained {
             muted(explained).accessibilityIdentifier("file.explained")
         }
         missingCopies.freesMovies(host, $toFree)
         if isDriveChosen {
-            muted(String(localized: "Sul supporto i video stanno nella cartella DCIM. L'app non li cancella mai."))
+            muted(String(localized: "Sul supporto i video stanno nella cartella DCIM. L'app non li elimina mai da sola: puoi farlo solo tu, da «Video sul supporto»."))
         }
         muted(String(localized: "Cosa si registra (codec, colore, qualità) si sceglie in «Formato»."))
     }
@@ -119,6 +120,21 @@ struct FilePage: View {
                     .accessibilityIdentifier("place.allow")
             }
         }
+    }
+
+    /// S4: to what the app has recorded there, also with no drive.
+    private var driveVideos: some View {
+        RowsCard {
+            Button { host.settingsPage = .driveVideos } label: {
+                InfoRow(title: SettingsPage.driveVideos.title, value: SettingsPage.driveVideos.value(host), leadsOn: true) {
+                    PlainIcon(.gallery)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("file.driveVideos")
+        }
+        // While it records the drive is the camera's: counted after the stop.
+        .task(id: host.isRecording ? [] : storage.drives.map(\.id)) { await host.driveVideos?.shelf.count() }
     }
 
     // MARK: - A choice

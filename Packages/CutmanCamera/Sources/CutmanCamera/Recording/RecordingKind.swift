@@ -36,7 +36,8 @@ public struct RecordingKind: Codable, Sendable, Equatable {
     }
 }
 
-/// A file on an external drive. The app never deletes it.
+/// A file on an external drive. The app deletes it only when the operator asks
+/// (`DriveShelf`).
 public struct DriveFile: Codable, Sendable, Equatable {
     public var driveName: String
     /// As iOS called it: `IMG_0012.MOV`.

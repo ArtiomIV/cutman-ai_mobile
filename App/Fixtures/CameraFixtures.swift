@@ -459,7 +459,7 @@
                     host.panel = .aids
                     host.show(
                         CameraNotice(
-                            tone: .good, title: String(localized: "File sull'SSD salvato"),
+                            tone: .good, title: String(localized: "File sul supporto salvato"),
                             detail: String(localized: "Ora lo puoi staccare.")))
                 }
             case .cameraCreate:
