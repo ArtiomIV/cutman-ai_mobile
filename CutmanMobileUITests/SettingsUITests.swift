@@ -131,15 +131,15 @@ final class SettingsUITests: CutmanUITestCase {
             XCTAssertTrue(all.waitForExistence(timeout: 5))
             XCTAssertTrue(others.label.contains("Volume giù e Controllo fotocamera"), others.label)
             XCTAssertEqual([all, up, others].map { $0.value as? String }, ["1", "1", "1"])
-            keepScreenshot(of: app, named: landscape ? "pulsanti-land" : "pulsanti")
+            keepScreen(landscape ? "pulsanti-land" : "pulsanti")
             flip(up, in: app)
             waitFor("value == '0'", up)
             XCTAssertEqual(all.value as? String, "1")
-            keepScreenshot(of: app, named: landscape ? "pulsanti-senza-su-land" : "pulsanti-senza-su")
+            keepScreen(landscape ? "pulsanti-senza-su-land" : "pulsanti-senza-su")
             flip(others, in: app)
             waitFor("value == '0'", all)
             waitFor("isEnabled == false", up)
-            keepScreenshot(of: app, named: landscape ? "pulsanti-spenti-land" : "pulsanti-spenti")
+            keepScreen(landscape ? "pulsanti-spenti-land" : "pulsanti-spenti")
             if !landscape {
                 app.buttons["sheet.back"].tap()
                 waitFor("value == 'Spenti'", way)
@@ -164,6 +164,14 @@ final class SettingsUITests: CutmanUITestCase {
             }
             keepScreenshot(of: app, named: "pulsanti-\(phone ?? language)")
         }
+    }
+
+    /// The whole screen: that of the app is cut when it lies down.
+    private func keepScreen(_ name: String) {
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
     }
 
     /// The knob: a tap in the middle of a wide switch does not turn it.
