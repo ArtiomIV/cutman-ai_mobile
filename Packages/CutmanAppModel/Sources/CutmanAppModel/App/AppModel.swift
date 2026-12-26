@@ -1371,14 +1371,14 @@ public final class AppModel {
         }
         if originals > 0 {
             parts.append(originals == 1
-                    ? String(localized: "1 è in Log: non va in regia")
-                    : String(localized: "\(String(originals)) sono in Log: non vanno in regia"))
+                    ? String(localized: "1 non è uno Standard: non va in regia")
+                    : String(localized: "\(String(originals)) non sono Standard: non vanno in regia"))
         }
         if haveStandard > 0 {
             parts.append(
                 haveStandard == 1
-                    ? String(localized: "1 è in Log: scegli il suo video Standard")
-                    : String(localized: "\(String(haveStandard)) sono in Log: scegli i loro video Standard"))
+                    ? String(localized: "1 non è uno Standard: scegli il suo video Standard")
+                    : String(localized: "\(String(haveStandard)) non sono Standard: scegli i loro video Standard"))
         }
         if unreadable > 0 && outsideSelection {
             parts.append(
