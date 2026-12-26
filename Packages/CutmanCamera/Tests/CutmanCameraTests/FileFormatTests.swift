@@ -115,6 +115,32 @@ struct FileFormatTests {
         MovieWriter.Format(width: 3840, height: 2160, fps: 30, rotation: 0, video: advice, content: format).videoSettings
     }
 
+    /// An iPhone in HDR may advise other profiles than Main10, and what goes
+    /// into the file for a screen in HDR.
+    @Test(arguments: [kVTProfileLevel_HEVC_Main10_AutoLevel, kVTProfileLevel_HEVC_Main42210_AutoLevel].map { $0 as String })
+    func theAdviceOfAnHDR(profile: String) {
+        let ofHDR = [
+            kVTCompressionPropertyKey_HDRMetadataInsertionMode, kVTCompressionPropertyKey_MasteringDisplayColorVolume,
+            kVTCompressionPropertyKey_ContentLightLevelInfo, kVTCompressionPropertyKey_TransferFunction,
+        ].map { $0 as String }
+        var compression: [String: Any] = [AVVideoProfileLevelKey: profile, AVVideoAverageBitRateKey: 27_000_000]
+        for key in ofHDR { compression[key] = "x" }
+        let advice: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoCompressionPropertiesKey: compression,
+        ]
+        func asked(_ format: FileFormat) -> [String: Any] {
+            settings(format, advice: advice)[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+        }
+        for format in [FileFormat.standard, FileFormat(.hevc, .rec709, megabits: 60)] {
+            #expect(asked(format)[AVVideoProfileLevelKey] as? String == kVTProfileLevel_HEVC_Main_AutoLevel as String)
+        }
+        #expect(asked(.standard)[AVVideoAverageBitRateKey] as? Int == 27_000_000, "the rest of the advice stays")
+        for format in FileFormat.every where !format.isOriginal {
+            #expect(ofHDR.allSatisfy { asked(format)[$0] == nil }, "\(format.id)")
+        }
+        #expect(asked(.hdr)[ofHDR[0]] as? String == "x")
+    }
+
     @Test func theEncoderOfEveryFormat() throws {
         // iOS's advice for a session in 10 bit. Its quality is there only to
         // see that it never wins over a chosen rate.

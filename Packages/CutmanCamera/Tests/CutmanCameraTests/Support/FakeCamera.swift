@@ -104,6 +104,9 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     private var used: CameraSettings?
     /// What `configure` was given last.
     var configured: CameraSettings? { lock.withLock { used } }
+    /// The same, or `apply`.
+    var given: CameraSettings? { lock.withLock { last } }
+    private var last: CameraSettings?
     var isRecording: Bool { lock.withLock { url != nil } }
     var starts: Start { get { lock.withLock { state.start } } set { lock.withLock { state.start = newValue } } }
     var ends: End { get { lock.withLock { state.end } } set { lock.withLock { state.end = newValue } } }
@@ -143,10 +146,13 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     func emit(_ event: CaptureEvent) { send.yield(event) }
 
     func configure(lens id: String, settings: CameraSettings, fps: Int, audio: Bool) async throws -> ActiveCapture {
-        await configuring?.wait()
+        if let configuring {
+            lock.withLock { log.append("configuring") }
+            await configuring.wait()
+        }
         let fails = lock.withLock {
             log.append("\(id) \(fps)")
-            used = settings
+            (used, last) = (settings, settings)
             heard.append(audio)
             defer { toFail.configures = max(0, toFail.configures - 1) }
             return toFail.configures > 0
@@ -174,7 +180,16 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     /// The session runs and gives nothing.
     var isBlind: Bool { get { lock.withLock { blind } } set { lock.withLock { blind = newValue } } }
     private var blind = false
-    func hasFrames() async -> Bool { !isBlind }
+    /// `hasFrames` waits for this one.
+    var seeing: Latch? { get { lock.withLock { sight } } set { lock.withLock { sight = newValue } } }
+    private var sight: Latch?
+    func hasFrames() async -> Bool {
+        if let seeing {
+            lock.withLock { log.append("looking") }
+            await seeing.wait()
+        }
+        return !isBlind
+    }
     func reset() async { lock.withLock { log.append("reset") } }
     func audioRoute() async -> [String] { ["in MicrophoneBuiltIn"] }
     func stop() async { lock.withLock { log.append("stop") } }
@@ -249,7 +264,10 @@ final class FakeDriver: CaptureDriving, @unchecked Sendable {
     func focus(at point: SIMD2<Double>?, locked: Bool) async { lock.withLock { log.append("focus") } }
     func apply(_ settings: CameraSettings) async -> Bool {
         lock.withLock {
-            if canApply { log.append("apply") }
+            if canApply {
+                log.append("apply")
+                last = settings
+            }
             return canApply
         }
     }

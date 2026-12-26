@@ -82,7 +82,7 @@ public struct PresetBook: Codable, Sendable, Equatable {
 
     /// The asterisk.
     public var isModified: Bool {
-        active.map { $0.settings != current } ?? false
+        active.map { !$0.settings.isSame(as: current) } ?? false
     }
 
     /// «Nuovo preset»: from the settings in use, and it becomes the active one.
@@ -134,7 +134,8 @@ public struct PresetBook: Codable, Sendable, Equatable {
     /// left.
     public mutating func select(_ id: UUID) throws(PresetError) -> Undo? {
         let target = presets[try index(of: id)]
-        let isLost = active == nil ? current != target.settings : isModified
+        // Also those not in use now: nothing goes away without «Annulla».
+        let isLost = current != (active ?? target).settings
         let undo = isLost ? Undo(settings: current, activeID: activeID) : nil
         current = target.settings
         activeID = id

@@ -65,6 +65,14 @@ class CutmanUITestCase: XCTestCase {
         wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: query)], timeout: seconds)
     }
 
+    /// Lying down XCTest takes what is on the right for out of sight: it does
+    /// not swipe it, and `isHittable` is false. So the finger goes to a point
+    /// of the app, and the tests look at the frames.
+    func scrollThePage(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45)))
+    }
+
     func turn(_ app: XCUIApplication, _ to: UIDeviceOrientation) {
         XCUIDevice.shared.orientation = to
         let window = app.windows.firstMatch

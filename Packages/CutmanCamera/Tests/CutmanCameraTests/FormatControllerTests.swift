@@ -71,12 +71,148 @@ struct FormatControllerTests {
         #expect(camera.refusal?.text.contains("non ha l'HDR a 30 fps") == true)
         #expect(await camera.change { $0.custom.megabits = 30 } == false, "it is the file being written")
         #expect(camera.refusal == .whileRecording([.custom]))
+        #expect(camera.refusal?.text.contains("non si cambiano formato e stabilizzazione") == true)
         await camera.stop()
         #expect(await camera.select(lens: "tele"))
         #expect(driver.configured?.fileFormat == .standard && camera.book.current.saveFormat == .custom)
         #expect(camera.nextPlan.second == nil && camera.nextPlan.notice?.title == "HEVC HDR non disponibile")
         #expect(await camera.select(lens: "wide"))
         #expect(camera.nextPlan.second?.format.colour == .hdr && camera.nextPlan.notice == nil, "it comes back")
+    }
+
+    // MARK: - Changes the camera must not miss
+
+    /// The camera is set, and its frames are not there yet: what is chosen
+    /// then reaches it before «Registra» answers.
+    @Test(arguments: [false, true]) func chosenWhileTheCameraStarts(isHeld: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let seeing = Latch()
+        let configuring = Latch()
+        driver.seeing = seeing
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root), environment: outside.environment)
+        let opening = Task { await camera.open(camera: true, microphone: true) }
+        try await until { driver.calls.contains("looking") }
+        #expect(camera.state == .off && driver.configured?.fileFormat == .standard)
+        if isHeld {
+            driver.emit(.interrupted(.otherApp))
+            try await until { camera.isSessionInterrupted }
+        }
+        #expect(await choose(camera, .hevc, .hdr))
+        #expect(driver.configured?.fileFormat == .standard, "only written down")
+        // One more, while the camera takes the first.
+        driver.configuring = configuring
+        seeing.open()
+        try await until { driver.calls.contains("configuring") }
+        #expect(camera.state == .off)
+        #expect(
+            await camera.change {
+                $0.saveFormat = .log
+                $0.lutID = BuiltInLUT.warm.rawValue
+                $0.iso = .fixed(400)
+            })
+        configuring.open()
+        await opening.value
+        #expect(camera.state == .ready && camera.isSessionInterrupted == isHeld)
+        #expect(driver.configured?.fileFormat == .log && driver.given == camera.book.current && driver.hasLUT)
+        #expect(camera.nextPlan.second?.format == .log)
+    }
+
+    /// Without a new format of the camera (`apply`), and a lens.
+    @Test func aValueAndALensWhileTheCameraStarts() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let seeing = Latch()
+        driver.seeing = seeing
+        let camera = CameraController(
+            driver: driver, store: try RecordingStore(root: root), environment: outside.environment)
+        let opening = Task { await camera.open(camera: true, microphone: true) }
+        try await until { driver.calls.contains("looking") }
+        #expect(await camera.change { $0.whiteBalance = .fixed(WhiteBalance(kelvin: 4300, tint: 5)) })
+        seeing.open()
+        await opening.value
+        #expect(camera.state == .ready && driver.given == camera.book.current)
+        #expect(driver.calls.filter { $0 == "wide 30" }.count == 1, "the camera did not start again")
+        // Again, after the player had the camera.
+        await camera.close()
+        let again = Latch()
+        driver.seeing = again
+        let reopening = Task { await camera.open(camera: true, microphone: true) }
+        try await until { driver.calls.filter { $0 == "looking" }.count == 2 }
+        #expect(await camera.select(lens: "tele"))
+        #expect(await camera.change { $0.iso = .fixed(800) })
+        again.open()
+        await reopening.value
+        #expect(camera.state == .ready && camera.active?.lensID == "tele" && driver.given == camera.book.current)
+    }
+
+    /// A take that began in Rec.709 stays there on a lens that has the HDR;
+    /// the next one has it.
+    @Test func theColoursOfATakeStay() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        driver.framesToFilm = 10
+        #expect(await choose(camera, .hevc, .hdr))
+        #expect(await camera.select(lens: "tele"))
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.storage.takePlan?.second == nil)
+        #expect(await camera.select(lens: "wide"))
+        #expect(camera.active?.lensID == "wide" && driver.configured?.fileFormat == .standard)
+        #expect(await camera.change { $0.iso = .fixed(400) } && driver.given?.fileFormat == .standard)
+        await camera.stop()
+        #expect(camera.state == .ready && driver.configured?.fileFormat.colour == .hdr)
+        #expect(camera.nextPlan.second?.format.colour == .hdr && driver.given == camera.book.current)
+    }
+
+    /// The take has only the Standard, made from the frames in HDR: a lens
+    /// without it would change its look half way.
+    @Test func theColoursOfAStandardAloneStay() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        driver.framesToFilm = 10
+        #expect(await choose(camera, .hevc, .hdr))
+        camera.setTarget(.drive(id: "gone", name: "T7"))
+        await camera.record(rotation: 0)
+        #expect(camera.state == .recording && camera.storage.takePlan?.second == nil)
+        #expect(await camera.select(lens: "tele") == false && camera.refusal == .lensWithout(.hdr, fps: 30))
+        #expect(driver.configured?.fileFormat.colour == .hdr && camera.active?.lensID == "wide")
+        await camera.stop()
+    }
+
+    /// No take came of it: the colours that waited come all the same.
+    @Test func aTakeThatDoesNotStart() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        #expect(await choose(camera, .hevc, .hdr))
+        #expect(await camera.select(lens: "tele"))
+        let opening = Latch()
+        (driver.opening, driver.starts) = (opening, .failsBeforeTheFile)
+        let recording = Task { await camera.record(rotation: 0) }
+        try await until { driver.calls.contains("opening") }
+        #expect(await camera.select(lens: "wide"))
+        #expect(driver.configured?.fileFormat == .standard && camera.conditions.colours == [.rec709])
+        opening.open()
+        await recording.value
+        #expect(camera.startFailed && camera.state == .ready && driver.configured?.fileFormat.colour == .hdr)
+    }
+
+    /// The file does not change: a preset is not refused for «Personalizzato»
+    /// when nobody uses it, and its values come with it.
+    @Test func aPresetWithACustomFormatNotInUse() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let camera = try await opened()
+        #expect(try await camera.use { _ = try $0.create(named: "Ring") })
+        let ring = try #require(camera.book.activeID)
+        #expect(await camera.change { $0.custom.megabits = 120 })
+        #expect(!camera.book.isModified)
+        await camera.record(rotation: 0)
+        let done = try await camera.selectPreset(ring)
+        #expect(done.isApplied && camera.refusal == nil && camera.book.current.custom == CustomFormat())
+        let undo = try #require(done.undo)
+        #expect(await camera.undoPreset(undo) && camera.book.current.custom.megabits == 120)
+        #expect(try await camera.restore(.app).isApplied && camera.book.current == CameraSettings())
+        #expect(await choose(camera, .hevc, .hdr) == false)
+        #expect(camera.refusal == .whileRecording([.saveFormat, .custom]))
+        await camera.stop()
     }
 
     @Test func h264WhereItCannotBe() async throws {

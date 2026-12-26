@@ -39,6 +39,8 @@ public struct CameraSettings: Codable, Sendable, Equatable {
     public var resolution: VideoResolution = .uhd4K
     /// What the operator chose; what is used depends on the lens.
     public var wantedFPS = 30
+    /// «Proporzioni»: a preset of before it is Auto.
+    public var shape = VideoShape.auto
     public var stabilization: StabilizationMode = .standard
     public var antiflicker = Antiflicker.hz50
     public var iso: ManualValue<Float> = .auto
@@ -111,6 +113,7 @@ extension CameraSettings {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         resolution = saved.tolerant(.resolution, resolution)
         wantedFPS = saved.tolerant(.wantedFPS, wantedFPS)
+        shape = saved.tolerant(.shape, shape)
         stabilization = saved.tolerant(.stabilization, stabilization)
         antiflicker = saved.tolerant(.antiflicker, antiflicker)
         iso = saved.tolerant(.iso, iso)

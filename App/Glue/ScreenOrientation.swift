@@ -2,17 +2,58 @@ import SwiftUI
 import UIKit
 
 /// Which ways the screen may turn. The app delegate asks `allowed`; the
-/// camera narrows it to one while it records (T16.18).
+/// camera narrows it to one while it records (T16.18), and to those of the
+/// chosen shape (T16.43).
 @MainActor
 enum ScreenOrientation {
     private(set) static var allowed: UIInterfaceOrientationMask = .allButUpsideDown
 
+    /// While it records.
+    private static var locked: UIInterfaceOrientation?
+    /// Of the shape: lying down or upright.
+    private static var isLandscapeKept: Bool?
+
     /// `nil` = free again.
     static func lock(to orientation: UIInterfaceOrientation?) {
-        let wanted = orientation.map(mask) ?? .allButUpsideDown
+        locked = orientation
+        update()
+    }
+
+    /// Lying down (both ways) or upright, however the phone is held; `nil` =
+    /// free again. A lock comes first.
+    /// - Parameter held: how the phone is held, in degrees as for `rotation`.
+    static func keep(landscape: Bool?, held: Int?) {
+        let wasKept = isLandscapeKept != nil
+        isLandscapeKept = landscape
+        update()
+        guard locked == nil else { return }
+        if landscape != nil {
+            // Asked again until it turns: lost while something else is opening.
+            turn(to: allowed)
+        } else if wasKept, let held {
+            // With the turning of iOS locked it would stay as it is.
+            turn(to: mask(orientation(held)).intersection(allowed))
+        }
+    }
+
+    private static var scenes: [UIWindowScene] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    private static func turn(to wanted: UIInterfaceOrientationMask) {
+        guard !wanted.isEmpty else { return }
+        for scene in scenes where !wanted.contains(mask(scene.effectiveGeometry.interfaceOrientation)) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: wanted))
+        }
+    }
+
+    private static func update() {
+        let kept: UIInterfaceOrientationMask =
+            isLandscapeKept.map { $0 ? .landscape : .portrait } ?? .allButUpsideDown
+        let wanted = locked.map(mask) ?? kept
         guard wanted != allowed else { return }
         allowed = wanted
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+        for scene in scenes {
             for window in scene.windows {
                 var controller = window.rootViewController
                 while let current = controller {
@@ -40,6 +81,16 @@ enum ScreenOrientation {
         case .landscapeLeft: 180
         case .portraitUpsideDown: 270
         default: 90
+        }
+    }
+
+    /// The way back of `rotation`.
+    static func orientation(_ rotation: Int) -> UIInterfaceOrientation {
+        switch rotation {
+        case 0: .landscapeRight
+        case 180: .landscapeLeft
+        case 270: .portraitUpsideDown
+        default: .portrait
         }
     }
 }

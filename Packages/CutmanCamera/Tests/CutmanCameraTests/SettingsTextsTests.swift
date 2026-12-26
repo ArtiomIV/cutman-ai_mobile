@@ -41,6 +41,7 @@ struct SettingsTextsTests {
         let abroad = settings { $0.antiflicker = .hz60 }
         #expect(abroad.longSummary(lutName: name) == "4K · 30 fps · ISO Auto · 60 Hz · Nessun LUT")
         #expect(!settings { $0.antiflicker = .off }.longSummary(lutName: name).contains("Hz"))
+        #expect(settings { $0.shape = .fourFive }.longSummary(lutName: name) == "4K · 30 fps · 4:5 · ISO Auto · 50 Hz · Nessun LUT")
         #expect(
             abroad.differences(from: CameraSettings(), lutName: name).map(\.text)
                 == ["Antisfarfallio: 50 Hz nel preset, 60 Hz adesso"])
@@ -69,6 +70,7 @@ struct SettingsTextsTests {
         let other = settings {
             $0.resolution = .hd1080
             $0.wantedFPS = 60
+            $0.shape = .square
             $0.stabilization = .cinematicExtended
             $0.antiflicker = .off
             $0.iso = .fixed(400)
@@ -78,7 +80,7 @@ struct SettingsTextsTests {
             $0.lutID = BuiltInLUT.warm.rawValue
             $0.lutIntensity = 0.8
             $0.lutInVideo = false
-            $0.saveFormat = .log
+            $0.saveFormat = .custom
             $0.custom.codec = .h264
         }
         let found = other.differences(from: CameraSettings(), lutName: name)
@@ -86,6 +88,7 @@ struct SettingsTextsTests {
         #expect(Set(found.map(\.text)).count == found.count)
         let raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(other)) as? [String: Any]
         #expect(raw?.count == found.count, "a setting without its line")
+        #expect(found.last { $0.setting == .shape }?.text == "Proporzioni: Auto nel preset, 1:1 adesso")
         #expect(found.last { $0.setting == .shutter }?.text == "Tempo: Auto nel preset, 1/250 adesso")
         #expect(found.last { $0.setting == .antiflicker }?.text == "Antisfarfallio: 50 Hz nel preset, spento adesso")
         #expect(found.last { $0.setting == .whiteBalance }?.text == "Kelvin: Auto nel preset, 5600 K, tinta -10 adesso")

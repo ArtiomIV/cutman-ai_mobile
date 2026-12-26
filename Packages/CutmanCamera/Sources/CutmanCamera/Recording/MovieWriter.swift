@@ -74,6 +74,24 @@ public final class MovieWriter: @unchecked Sendable {
             self.audio = audio
         }
 
+        /// What is kept of these frames for a shape; `nil` = all.
+        func crop(_ shape: VideoShape) -> FrameCrop? { shape.crop(width: width, height: height, rotation: rotation) }
+
+        /// Of the frames once they are cut. The advice was for the whole ones:
+        /// so many bits a second for each pixel, as before.
+        func cut(to part: FrameCrop?) -> Format {
+            guard let part else { return self }
+            var format = self
+            (format.width, format.height) = (part.width, part.height)
+            var compression = video?[AVVideoCompressionPropertiesKey] as? [String: Any]
+            if let rate = compression?[AVVideoAverageBitRateKey] as? NSNumber {
+                let share = Double(part.width * part.height) / Double(width * height)
+                compression?[AVVideoAverageBitRateKey] = Int(rate.doubleValue * share)
+                format.video?[AVVideoCompressionPropertiesKey] = compression
+            }
+            return format
+        }
+
         /// For `AVAssetWriterInput`. The advice of a session in 10 bit is for
         /// 10 bit, also when the file is the Standard one.
         var videoSettings: [String: Any] {
@@ -89,7 +107,7 @@ public final class MovieWriter: @unchecked Sendable {
                 if content.isOriginal {
                     settings[AVVideoCodecKey] = AVVideoCodecType.hevc
                     compression[profile] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
-                } else if compression[profile] as? String == kVTProfileLevel_HEVC_Main10_AutoLevel as String {
+                } else {
                     compression[profile] = kVTProfileLevel_HEVC_Main_AutoLevel as String
                 }
             case .h264:
@@ -100,6 +118,7 @@ public final class MovieWriter: @unchecked Sendable {
                 // Its kind is its quality: nothing to ask of the encoder.
                 compression = [:]
             }
+            if !content.isOriginal { Self.ofHDR.forEach { compression[$0 as String] = nil } }
             if let megabits = content.megabits {
                 compression[AVVideoAverageBitRateKey] = megabits * 1_000_000
                 // It would win over the rate.
@@ -107,6 +126,16 @@ public final class MovieWriter: @unchecked Sendable {
             }
             settings[AVVideoCompressionPropertiesKey] = compression.isEmpty ? nil : compression
             return settings
+        }
+
+        /// In the advice of a session in HDR; wrong in a file in Rec.709.
+        private static var ofHDR: [CFString] {
+            [
+                kVTCompressionPropertyKey_HDRMetadataInsertionMode, kVTCompressionPropertyKey_PreserveDynamicHDRMetadata,
+                kVTCompressionPropertyKey_MasteringDisplayColorVolume, kVTCompressionPropertyKey_ContentLightLevelInfo,
+                kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_TransferFunction,
+                kVTCompressionPropertyKey_YCbCrMatrix,
+            ]
         }
     }
 

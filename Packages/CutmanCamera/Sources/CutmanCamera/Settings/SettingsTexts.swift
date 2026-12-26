@@ -12,7 +12,9 @@ extension CameraSettings {
     /// preset» is about to save. After the ISO only what is not automatic, and
     /// the antiflicker.
     public func longSummary(lutName: (String?) -> String) -> String {
-        var parts = ["\(resolution.text)", "\(wantedFPS) fps", "ISO \(Self.text(iso: iso))"]
+        var parts = ["\(resolution.text)", "\(wantedFPS) fps"]
+        if shape != .auto { parts.append(shape.text) }
+        parts.append("ISO \(Self.text(iso: iso))")
         if case .fixed(let seconds) = shutter { parts.append(String(localized: "tempo \(Self.text(shutter: seconds))")) }
         if let hertz = antiflicker.text { parts.append(hertz) }
         if focus != .auto { parts.append(String(localized: "fuoco \(Self.text(focus: focus))")) }
@@ -37,6 +39,7 @@ extension CameraSettings {
         func onOff(_ on: Bool) -> String { on ? String(localized: "acceso") : String(localized: "spento") }
         compare(.resolution, { $0.resolution.text }, resolution == preset.resolution)
         compare(.frameRate, { "\($0.wantedFPS)" }, wantedFPS == preset.wantedFPS)
+        compare(.shape, { $0.shape.text }, shape == preset.shape)
         compare(.stabilization, { $0.stabilization.text }, stabilization == preset.stabilization)
         compare(.iso, { Self.text(iso: $0.iso) }, iso == preset.iso)
         compare(.shutter, { Self.text(shutter: $0.shutter) }, shutter == preset.shutter)
@@ -48,9 +51,18 @@ extension CameraSettings {
             .lutIntensity, { ScreenLanguage.percent(Self.whole(Double($0.lutIntensity) * 100)) }, lutIntensity == preset.lutIntensity)
         compare(.lutInVideo, { onOff($0.lutInVideo) }, lutInVideo == preset.lutInVideo)
         compare(.saveFormat, { $0.saveFormat.name }, saveFormat == preset.saveFormat)
-        compare(.custom, { $0.custom.file.fullName }, custom == preset.custom)
+        compare(.custom, { $0.custom.file.fullName }, custom == preset.custom || !usesCustom(or: preset))
         return found
     }
+
+    /// The values of «Personalizzato» count only where it is in use.
+    func isSame(as other: CameraSettings) -> Bool {
+        var other = other
+        if !usesCustom(or: other) { other.custom = custom }
+        return self == other
+    }
+
+    private func usesCustom(or other: CameraSettings) -> Bool { saveFormat == .custom || other.saveFormat == .custom }
 
     // MARK: - Values
 
@@ -116,13 +128,14 @@ extension StabilizationMode {
 /// One value that is not the preset's.
 public struct SettingDifference: Sendable, Equatable, Identifiable {
     public enum Setting: String, Sendable, CaseIterable {
-        case resolution, frameRate, stabilization, iso, shutter, antiflicker, focus, whiteBalance, lut, lutIntensity
+        case resolution, frameRate, shape, stabilization, iso, shutter, antiflicker, focus, whiteBalance, lut, lutIntensity
         case lutInVideo, saveFormat, custom
 
         public var name: String {
             switch self {
             case .resolution: String(localized: "Risoluzione")
             case .frameRate: "FPS"
+            case .shape: String(localized: "Proporzioni")
             case .stabilization: String(localized: "Stabilizzazione")
             case .iso: "ISO"
             case .shutter: String(localized: "Tempo")
@@ -149,7 +162,8 @@ public struct SettingDifference: Sendable, Equatable, Identifiable {
 
 /// Why a change of the settings, or a preset, was not applied.
 public enum ChangeRefusal: Sendable, Equatable {
-    /// They change the shape of the file being written.
+    /// They change the file being written: all of «Formato», and the
+    /// stabilization.
     case whileRecording([SettingDifference.Setting])
     case cameraFailed
     /// A lens that cannot go on with the colours being recorded.
@@ -159,10 +173,10 @@ public enum ChangeRefusal: Sendable, Equatable {
         switch self {
         case .whileRecording(let settings):
             settings.isEmpty
-                ? String(localized: "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova.")
+                ? String(localized: "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova.")
                 : String(
                     localized:
-                        "Mentre registri non si cambiano risoluzione, FPS e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
+                        "Mentre registri non si cambiano formato e stabilizzazione. Ferma la ripresa e riprova (\(settings.map(\.name).joined(separator: ", ")))."
                 )
         case .lensWithout(let colour, let fps):
             colour == .hdr
