@@ -14,9 +14,7 @@ final class SettingsUITests: CutmanUITestCase {
         XCTAssertTrue(free.label.contains("3 video"), free.label)
         XCTAssertTrue(app.buttons["Apri Impostazioni"].exists)
         keepScreenshot(of: app, named: "copia-senza-permesso")
-        let place = app.buttons["file.savePlace"]
-        XCTAssertEqual(place.value as? String, "Galleria")
-        place.tap()
+        XCTAssertTrue(app.buttons["place.gallery"].isSelected)
         app.buttons["place.none"].tap()
         let yes = app.buttons["Cancella dal telefono"]
         XCTAssertTrue(yes.waitForExistence(timeout: 10), "turning the copy off asks about the three")
@@ -25,9 +23,9 @@ final class SettingsUITests: CutmanUITestCase {
         yes.tap()
         XCTAssertTrue(app.staticTexts["3 video cancellati dal telefono."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["place.none"].isSelected)
+        waitFor("exists == false", free)
         app.buttons["sheet.back"].tap()
-        waitFor("value == 'Solo regia'", place)
-        XCTAssertFalse(free.exists)
+        waitFor("value == 'Solo regia'", app.buttons["settings.file"])
         keepScreenshot(of: app, named: "copia-liberati")
     }
 
@@ -39,19 +37,19 @@ final class SettingsUITests: CutmanUITestCase {
         waitForCamera(app)
         open("settings", app)
         let tile = app.buttons["settings.format"]
-        XCTAssertEqual(tile.value as? String, "4K · 30 fps")
+        XCTAssertEqual(tile.value as? String, "4K 30 · Standard")
         keepScreenshot(of: app, named: "impostazioni")
         tile.tap()
         let hd = app.buttons["Risoluzione 1080p"]
         XCTAssertTrue(hd.waitForExistence(timeout: 10))
         let minutes = element(app, "settings.minutes")
-        XCTAssertTrue(minutes.label.contains("con 4K 30"), minutes.label)
+        XCTAssertTrue(minutes.label.contains("4K 30 · HEVC · Rec.709"), minutes.label)
         hd.tap()
         waitFor("isSelected == true", hd)
-        waitFor("label CONTAINS 'con 1080p 30'", minutes)
+        waitFor("label CONTAINS '1080p 30'", minutes)
         keepScreenshot(of: app, named: "impostazioni-formato")
         app.buttons["sheet.back"].tap()
-        waitFor("value == '1080p · 30 fps'", tile)
+        waitFor("value == '1080p 30 · Standard'", tile)
         for page in ["stabilization", "light", "lut", "preset", "file", "phone"] {
             app.buttons["settings.\(page)"].tap()
             XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
@@ -61,6 +59,90 @@ final class SettingsUITests: CutmanUITestCase {
         app.buttons["sheet.close"].tap()
         XCTAssertTrue(app.buttons["camera.record"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["camera.format"].label.contains("1080p"), app.buttons["camera.format"].label)
+    }
+
+    /// S3: the choices of «Personalizzato», what they turn off, and the
+    /// minutes that follow them.
+    func testTheCustomFormat() throws {
+        continueAfterFailure = false
+        let app = launch("cameraSSD", ["-cutmanSSD", "absent", "-cutmanPage", "format"])
+        let minutes = element(app, "settings.minutes")
+        waitFor("label CONTAINS '4K 30 · HEVC · Rec.709'", minutes, 60)
+        keepScreenshot(of: app, named: "formato")
+        let custom = app.buttons["quality.custom"], log = app.buttons["Log"], hdr = app.buttons["HDR"]
+        for _ in 0..<4 where !custom.isHittable { app.buttons["quality.standard"].swipeUp() }
+        custom.tap()
+        waitFor("isSelected == true", custom)
+        for _ in 0..<4 where !hdr.isHittable { custom.swipeUp() }
+        hdr.tap()
+        waitFor("label CONTAINS 'HEVC · HDR'", minutes)
+        keepScreenshot(of: app, named: "formato-personalizzato")
+        app.buttons["H.264"].tap()
+        waitFor("label CONTAINS 'H.264 · Rec.709'", minutes)
+        XCTAssertFalse(hdr.isEnabled)
+        XCTAssertFalse(log.isEnabled)
+        XCTAssertTrue(app.buttons["Rec.709"].isSelected)
+        let slider = element(app, "format.bitrate")
+        for _ in 0..<4 where !slider.isHittable { hdr.swipeUp() }
+        let before = minutes.label
+        XCTAssertEqual(slider.value as? String, "60 Mb/s")
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
+        waitFor("NOT value == '60 Mb/s'", slider)
+        waitFor("NOT label == '\(before)'", minutes)
+        keepScreenshot(of: app, named: "formato-h264")
+        app.buttons["ProRes"].tap()
+        waitFor("exists == false", slider)
+        XCTAssertTrue(app.buttons["Tipo di ProRes: HQ"].exists)
+        waitFor("label CONTAINS 'ProRes 422 · HDR'", minutes)
+        keepScreenshot(of: app, named: "formato-prores")
+        app.buttons["sheet.back"].tap()
+        XCTAssertEqual(app.buttons["settings.format"].value as? String, "4K 30 · ProRes 422 HDR")
+        app.buttons["settings.file"].tap()
+        let files = element(app, "file.next")
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        XCTAssertTrue(files.label.contains("File 1 · Standard") && files.label.contains("File 2 · ProRes 422 · HDR"), files.label)
+        keepScreenshot(of: app, named: "file-prores-sul-telefono")
+    }
+
+    /// The longest page: down to the slider it can be reached, with the bar
+    /// always in sight.
+    func testTheFormatPageLyingDownAndInEnglish() throws {
+        continueAfterFailure = false
+        for (landscape, language) in [(true, "it"), (false, "en"), (true, "en")] {
+            let app = launch(
+                "cameraSSD", landscape: landscape, language: language,
+                ["-cutmanSSD", "absent", "-cutmanPage", "format", "-cutmanQuality", "custom"])
+            let name = "formato-\(language)\(landscape ? "-land" : "")"
+            let minutes = element(app, "settings.minutes"), slider = element(app, "format.bitrate")
+            waitFor("label CONTAINS 'HEVC · HDR'", minutes, 60)
+            keepScreen(named: name)
+            for _ in 0..<8 where slider.frame.maxY > minutes.frame.minY { scrollThePage(app) }
+            XCTAssertLessThanOrEqual(slider.frame.maxY, minutes.frame.minY, name)
+            XCTAssertLessThanOrEqual(minutes.frame.maxY, element(app, "screen.settings").frame.maxY, name)
+            keepScreen(named: name + "-2")
+        }
+        for (landscape, language) in [(true, "it"), (false, "en")] {
+            let app = launch("cameraSSD", landscape: landscape, language: language, ["-cutmanPage", "file"])
+            XCTAssertTrue(element(app, "file.next").waitForExistence(timeout: 60))
+            keepScreen(named: "file-\(language)\(landscape ? "-land" : "")")
+        }
+    }
+
+    /// Lying down XCTest takes what is on the right for out of sight: it does
+    /// not swipe it, and `isHittable` is false. So the finger goes to a point
+    /// of the app, and the tests look at the frames.
+    private func scrollThePage(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45)))
+    }
+
+    /// The whole screen: lying down XCTest cuts the picture of the app.
+    private func keepScreen(named name: String) {
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = name
+        screen.lifetime = .keepAlways
+        add(screen)
     }
 
     /// Every sheet, and every page of the settings, has the same frame; the
@@ -79,13 +161,6 @@ final class SettingsUITests: CutmanUITestCase {
             app.buttons["settings.\(page)"].tap()
             XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
             XCTAssertEqual(sheet.frame, frame, page)
-            if page == "file" {
-                app.buttons["file.savePlace"].tap()
-                XCTAssertTrue(element(app, "settings.page.savePlace").waitForExistence(timeout: 5))
-                XCTAssertEqual(sheet.frame, frame, "savePlace")
-                app.buttons["sheet.back"].tap()
-                XCTAssertTrue(element(app, "settings.page.file").waitForExistence(timeout: 5))
-            }
             app.buttons["sheet.back"].tap()
             XCTAssertTrue(element(app, "settings.home").waitForExistence(timeout: 5))
         }
@@ -173,21 +248,20 @@ final class SettingsUITests: CutmanUITestCase {
         continueAfterFailure = false
         for landscape in [false, true] {
             let app = launch("cameraNoPhotos", landscape: landscape, ["-cutmanRegiaOff", "YES"])
-            let place = app.buttons["file.savePlace"]
-            XCTAssertTrue(place.waitForExistence(timeout: 60))
-            XCTAssertTrue(app.buttons["Apri Impostazioni"].isHittable, "the way to give the permission")
-            XCTAssertEqual(place.value as? String, "Galleria")
+            let gallery = app.buttons["place.gallery"], none = app.buttons["place.none"]
+            XCTAssertTrue(gallery.waitForExistence(timeout: 60))
+            XCTAssertTrue(gallery.isSelected)
+            XCTAssertFalse(none.isEnabled)
+            XCTAssertTrue((none.value as? String ?? "").contains("Senza la regia"))
             XCTAssertTrue(app.staticTexts["file.explained"].label.contains("La regia non è in uso"))
             let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = landscape ? "galleria-senza-regia-land" : "galleria-senza-regia"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            place.tap()
-            let none = app.buttons["place.none"]
-            XCTAssertTrue(none.waitForExistence(timeout: 10))
-            XCTAssertFalse(none.isEnabled)
-            XCTAssertTrue((none.value as? String ?? "").contains("Senza la regia"))
-            XCTAssertTrue(app.buttons["place.gallery"].isSelected)
+            let settings = app.buttons["Apri Impostazioni"]
+            let bottom = element(app, "screen.settings").frame.maxY
+            for _ in 0..<6 where settings.frame.maxY > bottom { scrollThePage(app) }
+            XCTAssertLessThanOrEqual(settings.frame.maxY, bottom, "the way to give the permission")
         }
     }
 
