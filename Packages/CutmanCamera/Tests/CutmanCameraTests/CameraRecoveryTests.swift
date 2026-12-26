@@ -387,7 +387,9 @@ struct CameraRecoveryTests {
         front.isInFront = false
         await open(camera)
         let calls = driver.calls
-        try await Task.sleep(for: .milliseconds(80))
+        // The try comes, and is put off: on a busy Mac not within a set time.
+        let journal = try #require(camera.environment.journal)
+        while await !journal.text().contains("it waits") { try await Task.sleep(for: .milliseconds(5)) }
         #expect(driver.calls == calls && camera.state == .off)
         front.isInFront = true
         await camera.cameToFront()
