@@ -2,9 +2,8 @@ import CutmanCamera
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The live picture through a LUT; without one, a few sample colours.
+/// The drawing of the app through a LUT: still, and the same everywhere.
 struct LUTPicture: View {
-    let host: CameraHost
     let controller: CameraController
     let id: String?
     var isDamaged = false
@@ -14,13 +13,13 @@ struct LUTPicture: View {
             .overlay {
                 if isDamaged {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.red)
-                } else if let image = controller.thumbnails.image(for: id) ?? host.samples.image(for: id) {
+                } else if let image = controller.pictures.image(for: id) {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
                 }
             }
             .clipped()
             .accessibilityHidden(true)
-            .task(id: id) { if !isDamaged { await host.sample(of: id) } }
+            .task(id: isDamaged) { if !isDamaged { await controller.makePicture(of: id) } }
     }
 }
 

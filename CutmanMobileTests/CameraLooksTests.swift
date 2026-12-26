@@ -231,13 +231,16 @@ struct CameraLooksTests {
         #expect(rig.model.toast.current?.kind == .refused)
     }
 
-    @Test("a sample for every LUT, where there is no live picture")
-    func samples() async throws {
+    @Test("a tile for every LUT, also with the camera closed; the picture of the camera never enters it")
+    func tiles() async throws {
         let rig = try await Self.opened()
-        await rig.host.sample(of: nil)
-        await rig.host.sample(of: BuiltInLUT.blackAndWhite.rawValue)
-        #expect(rig.host.samples.image(for: nil)?.width == LUTSamples.width)
-        #expect(rig.host.samples.image(for: BuiltInLUT.blackAndWhite.rawValue) != nil)
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(rig.controller.state != .ready)
+        for id in [nil] + rig.controller.luts.map(\.id) {
+            await rig.controller.makePicture(of: id)
+            #expect(rig.controller.pictures.image(for: id) != nil)
+        }
     }
 
     @Test("iOS gives a .cube a type, and the picker asks for that one")

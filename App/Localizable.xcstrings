@@ -1617,23 +1617,6 @@
         }
       }
     },
-    "Anteprime ferme" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Previews paused"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteprime ferme"
-          }
-        }
-      }
-    },
     "Antisfarfallio" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7373,23 +7356,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mentre registri a %@ fps il confronto è spento."
-          }
-        }
-      }
-    },
-    "Mentre registri a %@ fps le anteprime restano ferme." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While recording at %@ fps, the previews are paused."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mentre registri a %@ fps le anteprime restano ferme."
           }
         }
       }

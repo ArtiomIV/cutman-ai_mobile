@@ -498,7 +498,6 @@
             frames.async { self.router.lutInVideo = inVideo }
         }
 
-        public func smallFrame(rotation: Int) async -> SmallFrame? { await router.smallFrame(rotation: rotation) }
 
         public func setAudioMeter(_ on: Bool) { meter.set(on) }
 

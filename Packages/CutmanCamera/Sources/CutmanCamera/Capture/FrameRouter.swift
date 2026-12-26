@@ -8,7 +8,7 @@ import Foundation
 /// `route` and `lutInVideo` belong to the frames' queue; the rest is for any.
 final class FrameRouter: @unchecked Sendable {
     // @unchecked: `lutInVideo` belongs to the frames' queue; the two renderers
-    // guard what is set from outside; `small` is touched only under `lock`.
+    // guard what is set from outside.
     struct Result {
         /// To show now; `nil` = it will be delivered, or this one is skipped.
         var screen: CVPixelBuffer?
@@ -24,9 +24,6 @@ final class FrameRouter: @unchecked Sendable {
     let composer: PreviewComposer?
     /// «LUT nel video».
     var lutInVideo = true
-    private let lock = NSLock()
-    /// Who waits for the next frame, small.
-    private var small: [(rotation: Int, reply: Reply<SmallFrame?>)] = []
 
     init(render: ((_ frame: CVPixelBuffer, _ withLUT: Bool) throws -> CVPixelBuffer)? = nil) throws {
         let lut = try LUTRenderer()
@@ -36,18 +33,6 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     func setPreview(_ setup: PreviewSetup) { try? composer?.set(setup) }
-
-    /// Of the next frame; `nil` when none comes in time.
-    func smallFrame(rotation: Int, timeout: Double = 0.5) async -> SmallFrame? {
-        await withCheckedContinuation { continuation in
-            let reply = Reply<SmallFrame?>(continuation)
-            lock.withLock { small.append((rotation, reply)) }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) { [weak self] in
-                self?.lock.withLock { self?.small.removeAll { $0.reply === reply } }
-                reply.send(nil)
-            }
-        }
-    }
 
     /// - Parameters:
     ///   - light: for the left half of `.before`; `nil` = not known yet.
@@ -59,20 +44,14 @@ final class FrameRouter: @unchecked Sendable {
         deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) -> Result {
         let started = DispatchTime.now().uptimeNanoseconds
-        let asked = lock.withLock {
-            defer { small = [] }
-            return small
-        }
         // A second pass only for who needs the picture without the LUT.
-        let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.needsOriginal == true)
+        let needsPlain = lut.hasLUT && (!lutInVideo || composer?.needsOriginal == true)
         guard let (original, shown, failed) = pictures(frame, needsPlain: needsPlain) else {
             write(nil)
-            asked.forEach { $0.reply.send(nil) }
             return Result(screen: nil, renderSeconds: 0, renderFailed: true)
         }
         let spent = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
         write(lutInVideo ? shown : original)
-        for request in asked { request.reply.send(SmallFrame(original, rotation: request.rotation)) }
         let before = light.map {
             // Without the LUT on the right, neither on the left.
             PreviewComposer.Before(change: $0, source: frame, lut: failed ? nil : lut.current)

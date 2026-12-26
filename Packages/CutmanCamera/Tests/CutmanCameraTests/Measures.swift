@@ -52,8 +52,7 @@ struct Measures {
         for slider in LUTRecipe.Slider.allCases { recipe[slider] = 30 }
         let base = BuiltInLUT.cold.table
         let composer = try PreviewComposer()
-        let small = try #require(SmallFrame(frame(SIMD3(0.7, 0.4, 0.2), width: 3840, height: 2160), rotation: 90))
-        let source = try frame(SIMD3(0.7, 0.4, 0.2), width: 3840, height: 2160)
+        let drawing = LUTDrawing.pixels()
         func time(_ name: String, _ work: () throws -> Void) rethrows {
             var all: [Double] = []
             for _ in 0..<20 {
@@ -73,8 +72,8 @@ struct Measures {
             setup.split = .candidate(table, intensity: 1)
             try composer.set(setup)
         }
-        time("small frame from 4K") { _ = SmallFrame(source, rotation: 90) }
-        time("one thumbnail") { _ = small.image(with: base) }
+        time("the drawing") { _ = LUTDrawing.pixels() }
+        time("one tile") { _ = LUTDrawing.image(drawing, through: base) }
         let big = CubeLUT(size: 65) { $0 }.cubeFile(title: "x")
         try time("read a .cube of 65") { _ = try CubeLUT(cube: big) }
     }

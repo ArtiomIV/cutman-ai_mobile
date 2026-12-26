@@ -10,7 +10,7 @@ import Foundation
 /// Any thread. The operations that write are quick but touch the disk: from a
 /// screen use those of `CameraController`.
 public final class LUTLibrary: @unchecked Sendable {
-    // @unchecked: `items`, `tables` and `small` are touched only under `lock`,
+    // @unchecked: `items` and `tables` are touched only under `lock`,
     // which is never held while the disk works.
     public static let maxNameLength = 40
     /// The choice that is not a LUT; no LUT can take this name.
@@ -28,9 +28,6 @@ public final class LUTLibrary: @unchecked Sendable {
     /// `table` is asked at every change of the settings. A table of 65 points
     /// is 4 MB: only the last ones used.
     private var tables = TableCache(limit: 4)
-    /// For the thumbnails, 80 KB each: they never push out the ones above.
-    private var small = TableCache(limit: 64)
-    static let smallSize = 17
 
     public convenience init(root: URL) throws {
         try self.init(root: root, write: { try $0.write(to: $1, options: .atomic) }, read: { try Data(contentsOf: $0) })
@@ -87,16 +84,9 @@ public final class LUTLibrary: @unchecked Sendable {
         return lock.withLock { tables.table(id) }
     }
 
-    /// The same colours with fewer points, for the thumbnails.
-    func smallTable(_ id: String) -> CubeLUT? {
-        if let ready = lock.withLock({ small.table(id) }) { return ready }
-        guard let whole = readyTable(id) ?? readFromDisk(id) else { return nil }
-        let reduced = whole.size <= Self.smallSize ? whole : CubeLUT(size: Self.smallSize) { whole.color(for: $0) }
-        lock.withLock {
-            if BuiltInLUT(rawValue: id) != nil || items.contains(where: { $0.id == id }) { small.keep(reduced, for: id) }
-        }
-        return reduced
-    }
+    /// The colours for one look, as for a tile: they do not push out the ones
+    /// in use.
+    func passingTable(_ id: String) -> CubeLUT? { readyTable(id) ?? readFromDisk(id) }
 
     /// A file that cannot be read marks its LUT, one that can clears the mark.
     /// The LUT goes only with its file.
@@ -246,7 +236,6 @@ public final class LUTLibrary: @unchecked Sendable {
         lock.withLock {
             items.removeAll { $0.id == id }
             tables.forget(id)
-            small.forget(id)
         }
     }
 

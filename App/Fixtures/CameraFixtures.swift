@@ -124,10 +124,6 @@
         /// Nothing while it is closed, like the real one.
         func readout() async -> CameraReadout? { lock.withLock { isRunning ? Self.values(used) : nil } }
 
-        func smallFrame(rotation: Int) async -> SmallFrame? {
-            FixtureScene.sensorFrame(rotation: rotation, light: look.light).flatMap { SmallFrame($0, rotation: rotation) }
-        }
-
         func setAudioMeter(_ on: Bool) { lock.withLock { hears = on } }
         func audioLevels() -> [AudioLevel] { levels }
 
