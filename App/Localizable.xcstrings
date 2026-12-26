@@ -6044,19 +6044,19 @@
         }
       }
     },
-    "Italia ed Europa. Su Auto usa 1/50 e 1/100." : {
+    "Italia ed Europa." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Italy and Europe. On Auto it uses 1/50 and 1/100."
+            "value" : "Italy and Europe."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Italia ed Europa. Su Auto usa 1/50 e 1/100."
+            "value" : "Italia ed Europa."
           }
         }
       }
@@ -11583,19 +11583,53 @@
         }
       }
     },
-    "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120." : {
+    "Stati Uniti e altri Paesi a 60 Hz." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "United States and other 60 Hz countries. On Auto it uses 1/60 and 1/120."
+            "value" : "United States and other 60 Hz countries."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120."
+            "value" : "Stati Uniti e altri Paesi a 60 Hz."
+          }
+        }
+      }
+    },
+    "Su Auto usa %@ e %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On Auto it uses %@ and %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su Auto usa %@ e %@."
+          }
+        }
+      }
+    },
+    "Su Auto usa %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On Auto it uses %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su Auto usa %@."
           }
         }
       }

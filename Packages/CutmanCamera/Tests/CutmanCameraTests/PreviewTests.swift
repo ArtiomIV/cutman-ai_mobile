@@ -370,27 +370,40 @@ import Testing
     }
 
     /// From the frame of the sensor: the conversion bends what is over white.
-    @Test(arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange])
-    func theLightOfALog(format: OSType) async throws {
-        for (gain, lut) in [
-            (SIMD3(0.25, 0.3, 0.2), nil), (SIMD3(0.25, 0.3, 0.2), CubeLUT { 1 - $0 }), (SIMD3(12, 12, 12), nil),
-        ] as [(SIMD3<Double>, CubeLUT?)] {
-            let router = try FrameRouter()
-            try router.lut.setLUT(lut)
-            router.setPreview(setup { $0.split = .before })
-            // The last one is over white: only the Log still knows how much.
-            for log in [[0.488, 0.488, 0.488], [0.55, 0.5, 0.47], [0.8, 0.8, 0.8]] as [SIMD3<Float>] {
-                let source = try logFrame(log, format: format)
-                let codes = LogPathTests.inCodes(log)
-                func dimmed(_ value: Float, _ gain: Double) -> Float {
-                    Float(AppleLog.value(AppleLog.light(Double(value)) * gain))
-                }
-                let plain = AppleLog.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
-                let made = try halves(await picture(router, source, light: LightChange(times: gain)))
-                let wanted = lut.map { $0.color(for: plain) } ?? plain
-                #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(log): \(made.left), not \(wanted)")
+    @Test(
+        arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange],
+        [LogCase(gain: [0.25, 0.3, 0.2]), LogCase(gain: [0.25, 0.3, 0.2], isNegative: true), LogCase(gain: [12, 12, 12])])
+    func theLightOfALog(format: OSType, now: LogCase) async throws {
+        // The last one is over white: only the Log still knows how much.
+        try await compare([0.488, 0.488, 0.488], format, now)
+        try await compare([0.55, 0.5, 0.47], format, now)
+        try await compare([0.8, 0.8, 0.8], format, now)
+    }
+
+    struct LogCase: Sendable {
+        var gain: SIMD3<Double>
+        var isNegative = false
+
+        /// The Rec.709 of a colour in that light, worked out here.
+        func wanted(_ log: SIMD3<Float>) -> SIMD3<Float> {
+            let codes = LogPathTests.inCodes(log)
+            func dimmed(_ value: Float, _ gain: Double) -> Float {
+                Float(AppleLog.value(AppleLog.light(Double(value)) * gain))
             }
+            let plain = AppleLog.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
+            return isNegative ? 1 - plain : plain
         }
+    }
+
+    /// Apart from the test: with the loops in it the optimized build crashed
+    /// right after it, and only that one (e1861bc).
+    private func compare(_ log: SIMD3<Float>, _ format: OSType, _ now: LogCase) async throws {
+        let router = try FrameRouter()
+        try router.lut.setLUT(now.isNegative ? CubeLUT { 1 - $0 } : nil)
+        router.setPreview(setup { $0.split = .before })
+        let made = try halves(await picture(router, try logFrame(log, format: format), light: LightChange(times: now.gain)))
+        let wanted = now.wanted(log)
+        #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(log): \(made.left), not \(wanted)")
     }
 
     /// How much light a burnt lamp had is not known: not grey, white. After
@@ -579,6 +592,24 @@ struct ComparisonTests {
         #expect(camera.comparison == nil && driver.previews.last?.split == .off)
         #expect(await camera.beginAdjusting(.focus) == false)
         #expect(driver.previews.last?.split == .off)
+    }
+
+    @Test("to focus the picture is whole at once, also right after a tap on an ISO")
+    func focusAfterAnother() async throws {
+        let camera = try await opened()
+        #expect(await camera.beginAdjusting(.iso))
+        #expect(await camera.beginAdjusting(.focus) == false)
+        #expect(camera.comparison == nil && driver.previews.last?.split == .off)
+    }
+
+    @Test("a camera that starts again has no light of before")
+    func anotherFormat() async throws {
+        let camera = try await opened()
+        #expect(await camera.beginAdjusting(.iso))
+        await camera.change { $0.iso = .fixed(1600) }
+        #expect(camera.comparison != nil)
+        #expect(await camera.change { $0.wantedFPS = 60 })
+        #expect(camera.comparison == nil && driver.previews.last?.split == .off)
     }
 
     /// Let go of while the camera was still telling the value of before.

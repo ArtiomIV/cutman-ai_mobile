@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// A line that moves without end while it is on the screen. Core Animation
-/// draws it, outside the app: nothing runs here at every frame, so it may go on
-/// while the camera records. Still, it is the plain line.
+/// draws it, outside the app: nothing runs here at every frame. Still
+/// (`iconsStill`), it is the plain line.
 struct LoopingLine: View {
     enum Motion: Equatable {
         /// Rises through the line, fading at the ends.

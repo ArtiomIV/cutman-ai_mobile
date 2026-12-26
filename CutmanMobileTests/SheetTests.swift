@@ -122,6 +122,14 @@ struct SheetTests {
         #expect(rig.controller.settingsInUse?.shutter == .fixed(1 / 1000) && !rig.controller.isLimited(.shutter))
     }
 
+    @Test("a sign of the slider is over the middle of the knob, from one end to the other")
+    func sliderMarks() {
+        let size = CGSize(width: 260, height: 44)
+        let places = [0, 0.25, 0.5, 1].map { SliderTrack.middle(of: $0, in: size) }
+        #expect(places == places.sorted() && abs(places[2] - size.width / 2) < 1, "\(places)")
+        #expect(places[0] >= 0 && places[3] <= size.width && abs(places[0] + places[3] - size.width) < 1, "\(places)")
+    }
+
     @Test("the one line of the panel: short, and nothing lost of what the page says")
     func shortLines() async throws {
         let rig = try await Looks.opened()
