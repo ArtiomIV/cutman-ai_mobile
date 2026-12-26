@@ -23,7 +23,7 @@ public struct DriveVideo: Sendable, Equatable, Identifiable {
     public var driveName: String
     public var fileName: String
     public var startedAt: Date
-    public var format: SaveFormat
+    public var format: FileFormat
     /// `nil` = not known.
     public var bytes: Int64?
     /// `nil` = not read yet.

@@ -24,7 +24,7 @@
             var hour: Int
             var minute: Int
             var seconds: Double
-            var format: SaveFormat
+            var format: FileFormat
             var bytes: UInt64
             var light = FixtureLook.Light(gain: 1, kelvin: 5000)
             /// Recorded with the phone upright.

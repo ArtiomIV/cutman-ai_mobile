@@ -85,7 +85,7 @@ private final class Shelf {
     /// A video of the app, recorded so many minutes after `now`.
     @discardableResult
     func add(
-        _ name: String, _ minute: Double, _ data: Data = Data([1, 2, 3]), movie: URL? = nil, format: SaveFormat = .log,
+        _ name: String, _ minute: Double, _ data: Data = Data([1, 2, 3]), movie: URL? = nil, format: FileFormat = .log,
         take: UUID? = nil, standard: StandardWork? = nil, isFinished: Bool = true
     ) throws -> UUID {
         let start = now.addingTimeInterval(minute * 60)
