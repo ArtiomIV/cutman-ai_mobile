@@ -4,7 +4,7 @@ import Testing
 
 /// How much light there was before, over how much there is now.
 struct LightChangeTests {
-    private func light(_ iso: Double, _ shutter: Double, _ white: SIMD3<Double> = [2, 1, 1.5]) -> SensorLight {
+    private func light(_ iso: Double, _ shutter: Double, _ white: SIMD3<Float> = [2, 1, 1.5]) -> SensorLight {
         SensorLight(exposure: iso * shutter, white: white)
     }
 

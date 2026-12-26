@@ -686,7 +686,7 @@
             let gains = device.deviceWhiteBalanceGains
             self.init(
                 exposure: Double(device.iso) * device.exposureDuration.seconds,
-                white: SIMD3(Double(gains.redGain), Double(gains.greenGain), Double(gains.blueGain)))
+                white: SIMD3(gains.redGain, gains.greenGain, gains.blueGain))
         }
     }
 

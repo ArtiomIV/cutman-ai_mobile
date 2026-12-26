@@ -12,13 +12,12 @@ enum WideLight {
 
     /// One pixel, without a LUT.
     /// - Parameter brightest: the most the curve of the frame can say: white.
-    static func rec709(_ wide: SIMD3<Double>, brightest: Double) -> SIMD3<Float> {
-        let narrow = SIMD3(
-            1.6605 * wide.x - 0.5876 * wide.y - 0.0728 * wide.z,
-            -0.1246 * wide.x + 1.1329 * wide.y - 0.0083 * wide.z,
-            -0.0182 * wide.x - 0.1006 * wide.y + 1.1187 * wide.z)
+    static func rec709(_ red: Double, _ green: Double, _ blue: Double, brightest: Double) -> SIMD3<Float> {
         let top = top(brightest)
-        return SIMD3(Float(shown(narrow.x, top)), Float(shown(narrow.y, top)), Float(shown(narrow.z, top)))
+        return SIMD3(
+            Float(shown(1.6605 * red - 0.5876 * green - 0.0728 * blue, top)),
+            Float(shown(-0.1246 * red + 1.1329 * green - 0.0083 * blue, top)),
+            Float(shown(-0.0182 * red - 0.1006 * green + 1.1187 * blue, top)))
     }
 
     /// The brightest light, in the measure of `over`.

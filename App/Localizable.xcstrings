@@ -392,36 +392,36 @@
         }
       }
     },
-    "%@ sono in Log: non vanno in regia" : {
+    "%@ non sono Standard: non vanno in regia" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ are in Log: they don't go to the control room"
+            "value" : "%@ aren't Standard videos: they don't go to the control room"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ sono in Log: non vanno in regia"
+            "value" : "%@ non sono Standard: non vanno in regia"
           }
         }
       }
     },
-    "%@ sono in Log: scegli i loro video Standard" : {
+    "%@ non sono Standard: scegli i loro video Standard" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ are in Log: choose their Standard videos"
+            "value" : "%@ aren't Standard videos: choose their Standard ones"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ sono in Log: scegli i loro video Standard"
+            "value" : "%@ non sono Standard: scegli i loro video Standard"
           }
         }
       }
@@ -1298,36 +1298,36 @@
         }
       }
     },
-    "1 è in Log: non va in regia" : {
+    "1 non è uno Standard: non va in regia" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 is in Log: it doesn't go to the control room"
+            "value" : "1 isn't a Standard video: it doesn't go to the control room"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 è in Log: non va in regia"
+            "value" : "1 non è uno Standard: non va in regia"
           }
         }
       }
     },
-    "1 è in Log: scegli il suo video Standard" : {
+    "1 non è uno Standard: scegli il suo video Standard" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 is in Log: choose its Standard video"
+            "value" : "1 isn't a Standard video: choose its Standard one"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 è in Log: scegli il suo video Standard"
+            "value" : "1 non è uno Standard: scegli il suo video Standard"
           }
         }
       }

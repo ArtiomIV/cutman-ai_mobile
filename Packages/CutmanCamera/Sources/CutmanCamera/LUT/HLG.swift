@@ -23,7 +23,7 @@ enum HLG {
     /// One pixel, without a LUT.
     static func rec709(_ frame: SIMD3<Float>) -> SIMD3<Float> {
         WideLight.rec709(
-            SIMD3(light(Double(frame.x)), light(Double(frame.y)), light(Double(frame.z))), brightest: brightest)
+            light(Double(frame.x)), light(Double(frame.y)), light(Double(frame.z)), brightest: brightest)
     }
 
     /// `float3 hlgToLight(float3)`.
