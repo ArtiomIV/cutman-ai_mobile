@@ -49,7 +49,7 @@ import Testing
         for table in [nil, table] {
             try plain.setLUT(table)
             let wanted = try bytes(of: lutInVideo ? plain.render(source) : source)
-            for split in [PreviewSetup.Split.off, .lut, .candidate(BuiltInLUT.warm.table, intensity: 1), .frozen] {
+            for split in [PreviewSetup.Split.off, .lut, .candidate(BuiltInLUT.warm.table, intensity: 1), .before] {
                 let router = try FrameRouter()
                 try router.lut.setLUT(table)
                 router.lutInVideo = lutInVideo
@@ -73,6 +73,30 @@ import Testing
             }
         }
         #expect(try bytes(of: source) == untouched)
+    }
+
+    /// The same for the Log, where the screen has its own passes over the
+    /// frame that is converted for the file.
+    @Test(arguments: [true, false]) func nothingOfTheLightReachesTheFileOfALog(lutInVideo: Bool) async throws {
+        let source = try logFrame([0.6, 0.55, 0.5])
+        let plain = try LUTRenderer()
+        try plain.setLUT(table)
+        let wanted = try bytes(of: plain.render(source, withLUT: lutInVideo))
+        let router = try FrameRouter()
+        try router.lut.setLUT(table)
+        router.lutInVideo = lutInVideo
+        for (step, times) in [0.5, 2, 40].enumerated() {
+            router.setPreview(setup { $0.split = .before })
+            var written: CVPixelBuffer?
+            let screen = screen
+            _ = router.route(
+                source, isRecording: false, light: LightChange(times: SIMD3(repeating: times)),
+                write: { written = $0 }, deliver: { screen.show($0.value) })
+            try await settle(router, passes: step + 1)
+            #expect(try bytes(of: #require(written)) == wanted, "\(times)")
+            #expect(try bytes(of: #require(screen.last)) != wanted, "the drawing is on the screen")
+            router.setPreview(setup { _ in })
+        }
     }
 
     /// The pass ends only when the test says so: a frame that waited for it
@@ -115,12 +139,37 @@ import Testing
         #expect(router.composer?.passes == 0)
     }
 
+    /// The light of before costs one drawing a frame, and none until something
+    /// changed. A Log is not converted twice for it, as it is to compare LUTs.
+    @Test func theLightOfBeforeCostsOneDrawing() async throws {
+        let gpu = try LUTRenderer()
+        try gpu.setLUT(table)
+        var renders = 0
+        let router = try FrameRouter { frame, withLUT in
+            renders += 1
+            return try gpu.render(frame, withLUT: withLUT)
+        }
+        try router.lut.setLUT(table)
+        let source = try logFrame([0.5, 0.5, 0.5])
+        router.setPreview(setup { $0.split = .before })
+        for light in [nil, LightChange(times: .one)] {
+            _ = try await picture(router, source, light: light)
+            #expect(router.composer?.passes == 0 && router.composer?.holdsMemory == false)
+        }
+        #expect(renders == 2)
+        for _ in 0..<3 { _ = try await picture(router, source, light: Self.dimmer) }
+        #expect(router.composer?.passes == 3 && renders == 5)
+        router.setPreview(setup { $0.split = .lut })
+        _ = try await picture(router, source)
+        #expect(renders == 7, "with and without")
+    }
+
     /// The frames it drew on are given back, once, when nothing is drawn.
     @Test func plainGivesTheMemoryBack() async throws {
         let router = try FrameRouter()
         let composer = try #require(router.composer)
-        router.setPreview(setup { $0.split = .frozen })
-        _ = try await picture(router, frame(red))
+        router.setPreview(setup { $0.split = .before })
+        _ = try await picture(router, frame(red), light: Self.dimmer)
         #expect(composer.holdsMemory && composer.flushes == 0)
         router.setPreview(setup { _ in })
         for _ in 0..<3 { _ = try await picture(router, frame(red)) }
@@ -205,31 +254,103 @@ import Testing
     }
 
     /// The left moves with the frame, in the light of before; the right is
-    /// the frame itself.
-    @Test(arguments: [[0.5, 0.5, 0.5], [2, 2, 2], [0.7, 1, 1.4], [4, 4, 4], [0.25, 0.25, 0.25]] as [SIMD3<Double>])
+    /// the frame itself. Five stops down, three up.
+    @Test(
+        arguments: [
+            [0.5, 0.5, 0.5], [2, 2, 2], [0.7, 1, 1.4], [4, 4, 4], [0.25, 0.25, 0.25], [8, 8, 8], [0.03, 0.03, 0.03],
+        ] as [SIMD3<Double>])
     func theLeftIsLiveInTheLightOfBefore(gain: SIMD3<Double>) async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
+        router.setPreview(setup { $0.split = .before })
         for colour in [[0.2, 0.2, 0.2], [0.35, 0.3, 0.25], [0.05, 0.06, 0.07]] as [SIMD3<Float>] {
             let source = try frame(colour)
             let seen = try color(of: source, x: 10, y: 100)
             let made = try halves(await picture(router, source, light: LightChange(times: gain)))
-            #expect(router.composer?.isSimulating == true)
             let wanted = relit(seen, SIMD3<Float>(gain))
             #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
             #expect(made.right == seen)
         }
     }
 
+    /// Against the frame the sensor gave before, not against the formula: grey,
+    /// skins, gloves, under every change. Up to two stops nobody sees the
+    /// difference; at three the 8 bits of the dark tones begin to show.
+    @Test func asTheSensorSawItBefore() async throws {
+        let scene: [SIMD3<Float>] = [
+            [0.18, 0.18, 0.18], [0.42, 0.22, 0.13], [0.12, 0.06, 0.035], [0.45, 0.05, 0.04], [0.04, 0.08, 0.45],
+        ]
+        let changes: [(now: SensorLight, tolerance: Float)] = [
+            (SensorLight(exposure: 64, white: [2, 1, 1.5]), 4), (SensorLight(exposure: 16, white: [2, 1, 1.5]), 4),
+            (SensorLight(exposure: 8, white: [2, 1, 1.5]), 4), (SensorLight(exposure: 4, white: [2, 1, 1.5]), 8),
+            // Kelvin, warmer and colder, then with the ISO as well.
+            (SensorLight(exposure: 32, white: [1.3, 1, 2.4]), 4), (SensorLight(exposure: 32, white: [3, 1, 1]), 4),
+            (SensorLight(exposure: 16, white: [1.3, 1, 2]), 4),
+        ]
+        let start = SensorLight(exposure: 32, white: [2, 1, 1.5])
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .before })
+        for (now, tolerance) in changes {
+            for light in scene {
+                let more = SIMD3<Float>(now.exposure / start.exposure * (now.white / start.white))
+                // Too bright now: what is lost is another test.
+                guard (light * more).max() < 0.9 else { continue }
+                let before = relit(.one, light)
+                let made = try halves(
+                    await picture(router, frame(relit(.one, light * more)), light: LightChange(start: start, now: now)))
+                #expect(abs(made.left - before).max() * 255 < tolerance, "\(now) \(light): \(made.left), not \(before)")
+            }
+        }
+    }
+
+    /// However far the slider goes the two halves move together: the left is
+    /// never a picture of another moment.
+    @Test(arguments: [0.001, 0.03, 0.4, 3, 8, 40, 1000]) func bothHalvesFollowTheCamera(times: Double) async throws {
+        for isLog in [false, true] {
+            let router = try FrameRouter()
+            router.setPreview(setup { $0.split = .before })
+            var seen: [(left: SIMD3<Float>, right: SIMD3<Float>)] = []
+            // The scene gets brighter, then dark again.
+            for grey in [0.55, 0.75, 0.55] as [Float] {
+                let source = try isLog ? logFrame(SIMD3(repeating: grey)) : frame(SIMD3(repeating: grey))
+                let light = LightChange(times: SIMD3(repeating: times))
+                seen.append(try halves(await picture(router, source, light: light)))
+            }
+            #expect(seen[1].right.y > seen[0].right.y + 0.1)
+            // Black and white have nowhere to go.
+            if times > 0.01, times < 2 { #expect(seen[1].left.y > seen[0].left.y + 0.02, "\(times) \(isLog)") }
+            #expect(seen[1].left.y >= seen[0].left.y)
+            #expect(seen[2].left == seen[0].left && seen[2].right == seen[0].right)
+            #expect(seen.allSatisfy { times > 1 ? $0.left.y >= $0.right.y : $0.left.y <= $0.right.y })
+        }
+    }
+
+    /// Past three stops up it stays at its best: no grain, no other colours.
+    @Test func tooDarkStaysAtItsBest() async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .before })
+        let skin = try frame([0.12, 0.08, 0.06])
+        let best = try halves(await picture(router, skin, light: LightChange(times: [8, 8, 8]))).left
+        for times in [9, 30, 5000] as [Double] {
+            #expect(try halves(await picture(router, skin, light: LightChange(times: .init(repeating: times)))).left == best)
+        }
+        #expect(best.x > best.y && best.y > best.z)
+    }
+
     /// The two halves are one picture, to the byte, LUT included.
     @Test func nothingChangedNothingToSee() async throws {
         let router = try FrameRouter()
         try router.lut.setLUT(table)
-        router.setPreview(setup { $0.split = .frozen })
         let source = try chart()
-        let made = try await picture(router, source, light: LightChange(times: .one))
-        #expect(try bytes(of: made) == bytes(of: router.lut.render(source)))
-        #expect(router.composer?.isSimulating == true)
+        // With the aids it is drawn all the same.
+        for peaking in [false, true] {
+            router.setPreview(setup { ($0.split, $0.peaking) = (.before, peaking) })
+            let made = try bytes(of: await picture(router, source, light: LightChange(times: .one)))
+            let wanted = try bytes(of: router.lut.render(source))
+            for start in stride(from: 0, to: made[0].count, by: 640) {
+                #expect(made[0][start..<start + 320] == wanted[0][start..<start + 320])
+            }
+            #expect((made == wanted) == !peaking)
+        }
     }
 
     /// First the light, then the LUT, as on the right: with a negative the two
@@ -238,7 +359,7 @@ import Testing
         let router = try FrameRouter()
         let negative = CubeLUT { 1 - $0 }
         try router.lut.setLUT(negative, intensity: intensity)
-        router.setPreview(setup { $0.split = .frozen })
+        router.setPreview(setup { $0.split = .before })
         let source = try frame([0.5, 0.45, 0.4])
         let seen = try color(of: source, x: 10, y: 100)
         func graded(_ rgb: SIMD3<Float>) -> SIMD3<Float> { rgb + (negative.color(for: rgb) - rgb) * intensity }
@@ -251,11 +372,12 @@ import Testing
     /// From the frame of the sensor: the conversion bends what is over white.
     @Test(arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange])
     func theLightOfALog(format: OSType) async throws {
-        let gain = SIMD3<Double>(0.25, 0.3, 0.2)
-        for lut in [nil, CubeLUT { 1 - $0 }] {
+        for (gain, lut) in [
+            (SIMD3(0.25, 0.3, 0.2), nil), (SIMD3(0.25, 0.3, 0.2), CubeLUT { 1 - $0 }), (SIMD3(12, 12, 12), nil),
+        ] as [(SIMD3<Double>, CubeLUT?)] {
             let router = try FrameRouter()
             try router.lut.setLUT(lut)
-            router.setPreview(setup { $0.split = .frozen })
+            router.setPreview(setup { $0.split = .before })
             // The last one is over white: only the Log still knows how much.
             for log in [[0.488, 0.488, 0.488], [0.55, 0.5, 0.47], [0.8, 0.8, 0.8]] as [SIMD3<Float>] {
                 let source = try logFrame(log, format: format)
@@ -271,12 +393,16 @@ import Testing
         }
     }
 
-    /// How much light a burnt lamp had is not known: not grey, white.
+    /// How much light a burnt lamp had is not known: not grey, white. After
+    /// more than two stops most of what is burnt is no lamp: it comes down.
     @Test func whatIsBurntStaysWhite() async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
-        let made = try halves(await picture(router, frame(.one), light: LightChange(times: [0.3, 0.3, 0.3])))
-        #expect(abs(made.left - .one).max() < 2.0 / 255)
+        router.setPreview(setup { $0.split = .before })
+        for (times, light) in [(0.3, 1), (0.25, 1), (0.125, 0.5), (0.03, 0.12)] as [(Double, Float)] {
+            let change = LightChange(times: SIMD3(repeating: times))
+            let made = try halves(await picture(router, frame(.one), light: change))
+            #expect(abs(made.left - relit(.one, SIMD3(repeating: light))).max() < 2.0 / 255, "\(times): \(made.left)")
+        }
     }
 
     /// A red glove, or skin in the light, has its red at the top long before
@@ -284,7 +410,7 @@ import Testing
     @Test(arguments: [SIMD3<Float>(1, 0.15, 0.12), SIMD3(1, 0.78, 0.6), SIMD3(0.98, 0.95, 0.88)])
     func aStrongColourIsNotBurnt(rgb: SIMD3<Float>) async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
+        router.setPreview(setup { $0.split = .before })
         let made = try halves(await picture(router, frame(rgb), light: LightChange(times: [0.4, 0.4, 0.4])))
         func dimmed(_ v: Float) -> Float {
             let light = 0.4 * (v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1 / 0.45))
@@ -294,34 +420,22 @@ import Testing
         #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
     }
 
-    /// Not known yet, or too far: the still. Once it is too far it stays so,
-    /// until another comparison.
-    @Test func theStillWhereItCannotBe() async throws {
+    /// Not known yet: nothing has changed. A value that cannot be read: the
+    /// last one that could. Another finger starts again.
+    @Test func whatTheCameraDoesNotTell() async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
-        func left(_ grey: Float, _ light: LightChange?) async throws -> Float {
-            let made = try halves(await picture(router, frame(SIMD3(repeating: grey)), light: light))
-            #expect(abs(made.right.y - grey) < 0.01)
-            return (made.left.y * 10).rounded() / 10
-        }
-        #expect(try await left(0.2, nil) == 0.2)
-        #expect(try await left(0.6, nil) == 0.2)
-        #expect(router.composer?.isSimulating == false)
-        #expect(try await left(0.6, LightChange(times: .one)) == 0.6)
-        #expect(router.composer?.isSimulating == true)
-        let others: [LightChange?] = [LightChange(times: [0.1, 0.1, 0.1]), LightChange(times: .one), nil, Self.dimmer]
-        for light in others {
-            #expect(try await left(0.6, light) == 0.2)
-            #expect(router.composer?.isSimulating == false)
-        }
+        router.setPreview(setup { $0.split = .before })
+        let grey = try frame(SIMD3(repeating: 0.6))
+        let dimmed = relit(SIMD3(repeating: 0.6), [0.5, 0.5, 0.5]).y
+        func left(_ light: LightChange?) async throws -> Float { try halves(await picture(router, grey, light: light)).left.y }
+        let unreadable = LightChange(times: [.nan, 1, 1])
+        #expect(try await Swift.abs(left(nil) - 0.6) < 0.01)
+        #expect(try await Swift.abs(left(unreadable) - 0.6) < 0.01)
+        #expect(try await Swift.abs(left(Self.dimmer) - dimmed) < 0.01)
+        #expect(try await Swift.abs(left(unreadable) - dimmed) < 0.01)
         router.setPreview(setup { _ in })
-        router.setPreview(setup { $0.split = .frozen })
-        #expect(try await left(0.6, LightChange(times: .one)) == 0.6, "another finger")
-        #expect(router.composer?.isSimulating == true)
-        #expect(try await left(0.6, LightChange(times: [.nan, 1, 1])) == 0.6, "the new still")
-        #expect(router.composer?.isSimulating == false)
-        router.setPreview(setup { _ in })
-        #expect(router.composer?.isSimulating == false)
+        router.setPreview(setup { $0.split = .before })
+        #expect(try await Swift.abs(left(unreadable) - 0.6) < 0.01, "another finger")
     }
 
     /// Only the PRO comparison knows of the light.
@@ -333,46 +447,27 @@ import Testing
             router.setPreview(setup { ($0.split, $0.zebra) = (split, true) })
             let without = try bytes(of: await picture(router, source))
             #expect(try bytes(of: await picture(router, source, light: Self.dimmer)) == without)
-            #expect(router.composer?.isSimulating == false)
         }
     }
 
-    // MARK: - The still half
-
-    @Test func theLeftStaysAsItWas() async throws {
+    /// Left on the screen, whichever way the phone is held.
+    @Test func itTurnsWithThePhone() async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
-        let dark = SIMD3<Float>(repeating: 0.2)
-        let light = SIMD3<Float>(repeating: 0.8)
-        func halves(_ picture: CVPixelBuffer) throws -> [Float] {
-            [try color(of: picture, x: 10, y: 100).y, try color(of: picture, x: 600, y: 100).y].map {
-                ($0 * 10).rounded() / 10
-            }
+        let source = try frame(SIMD3(repeating: 0.6))
+        for rotation in [0, 180] {
+            router.setPreview(setup { ($0.split, $0.rotation) = (.before, rotation) })
+            let made = try halves(await picture(router, source, light: Self.dimmer))
+            #expect((made.left.y < made.right.y) == (rotation == 0))
         }
-        #expect(try halves(await picture(router, frame(dark))) == [0.2, 0.2])
-        #expect(try halves(await picture(router, frame(light))) == [0.2, 0.8])
-        #expect(try halves(await picture(router, frame(dark))) == [0.2, 0.2])
-        // Turning the phone does not take a new one.
-        router.setPreview(setup { ($0.split, $0.rotation) = (.frozen, 180) })
-        #expect(try halves(await picture(router, frame(light))) == [0.8, 0.2])
-        // Let go of: the memory too. Asked again: a new one.
-        router.setPreview(setup { _ in })
-        #expect(router.composer?.isFrozen == false)
-        #expect(try halves(await picture(router, frame(light))) == [0.8, 0.8])
-        router.setPreview(setup { $0.split = .frozen })
-        #expect(try halves(await picture(router, frame(light))) == [0.8, 0.8])
-        #expect(try halves(await picture(router, frame(dark))) == [0.8, 0.2])
     }
 
-    @Test func aRecordingNeverHasAStillHalf() async throws {
+    @Test func aRecordingShowsWhatItRecords() async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .frozen })
-        _ = try await picture(router, frame(red), light: Self.dimmer)
-        #expect(router.composer?.isFrozen == true && router.composer?.isSimulating == true)
+        router.setPreview(setup { $0.split = .before })
         let source = try frame(SIMD3(repeating: 0.8))
+        #expect(try await picture(router, source, light: Self.dimmer) !== source)
         #expect(try await picture(router, source, recording: true, light: Self.dimmer) === source)
-        #expect(router.composer?.isFrozen == false && router.composer?.isSimulating == false)
-        #expect(try await picture(router, source) === source, "nor after it")
+        #expect(try await picture(router, source, light: Self.dimmer) === source, "nor after it")
     }
 
     // MARK: - Aids
@@ -459,7 +554,6 @@ struct ComparisonTests {
         await camera.record(rotation: 90)
         #expect(camera.compareLUT(true))
         #expect(driver.previews.last?.split == .lut)
-        await camera.handle(.simulating(true))
         #expect(camera.comparison == Comparison(kind: .lut, left: "Senza LUT", right: "Con il LUT"))
         camera.setPreviewRotation(180)
         #expect(driver.previews.last?.rotation == 180 && driver.previews.last?.split == .lut)
@@ -475,15 +569,11 @@ struct ComparisonTests {
         await camera.change { $0.iso = .fixed(1600) }
         #expect(
             camera.comparison == Comparison(kind: .adjusting(.iso), left: "Prima · ISO 640", right: "Adesso · ISO 1600"))
-        await camera.handle(.simulating(true))
-        #expect(camera.comparison?.isSimulated == true && camera.comparison?.left == "Prima · ISO 640")
-        await camera.handle(.simulating(false))
-        #expect(camera.comparison?.isSimulated == false, "the still: it does not say what it is not")
         let calls = driver.previews.count
         #expect(await camera.beginAdjusting(.iso))
-        #expect(driver.previews.count == calls, "one picture of before, not one per step")
+        #expect(driver.previews.count == calls, "one light of before, not one per step")
         #expect(await camera.beginAdjusting(.shutter))
-        #expect(driver.previews.suffix(2).map(\.split) == [.off, .frozen], "another control: a new one")
+        #expect(driver.previews.suffix(2).map(\.split) == [.off, .before], "another control: a new one")
         #expect(camera.comparison?.left == "Prima · 1/50")
         camera.endAdjusting()
         #expect(camera.comparison == nil && driver.previews.last?.split == .off)
@@ -512,7 +602,7 @@ struct ComparisonTests {
         #expect(camera.state == .ready)
         latch.open()
         #expect(await asked.value == false)
-        #expect(camera.comparison == nil && !driver.previews.contains { $0.split == .frozen })
+        #expect(camera.comparison == nil && !driver.previews.contains { $0.split == .before })
         driver.reading = nil
         #expect(await camera.beginAdjusting(.iso), "the next touch works")
     }
@@ -529,7 +619,7 @@ struct ComparisonTests {
         latch.open()
         #expect(await first.value)
         #expect(await second.value)
-        #expect(driver.previews.filter { $0.split == .frozen }.count == 1)
+        #expect(driver.previews.filter { $0.split == .before }.count == 1)
     }
 
     @Test func neverWhileRecording() async throws {

@@ -2,8 +2,7 @@ import CutmanCamera
 import SwiftUI
 
 /// On the two sides of the line, in the middle of the picture (Q20-Q22). On
-/// the PRO panel the left says under it when it is a simulation: its room is
-/// always there, the notices below do not move.
+/// the PRO panel a word under the left says that it is worked out.
 struct ComparisonLabels: View {
     let comparison: Comparison
 
@@ -20,7 +19,7 @@ struct ComparisonLabels: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(comparison.left), \(comparison.right)")
-        .accessibilityValue(comparison.isSimulated ? String(localized: "Simulazione") : "")
+        .accessibilityValue(isAdjusting ? String(localized: "Simulazione") : "")
         .accessibilityIdentifier("camera.comparison")
     }
 
@@ -36,7 +35,6 @@ struct ComparisonLabels: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 1)
             .background(Palette.glass, in: Capsule())
-            .opacity(comparison.isSimulated ? 1 : 0)
     }
 
     private func label(_ text: String, _ color: Color) -> some View {

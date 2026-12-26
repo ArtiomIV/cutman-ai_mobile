@@ -29,22 +29,24 @@ struct LightChangeTests {
         #expect(LightChange(start: start, now: light(410, 1 / 50)).gain(isLog: true) != .one)
     }
 
-    @Test func tooFarIsNoPicture() {
-        let start = light(400, 1 / 50)
-        let limits: [(iso: Double, standard: Bool, log: Bool)] = [
-            (1599, true, true), (1700, false, true), (3300, false, false),
-            (101, true, true), (90, false, true), (45, false, false),
+    /// Brighter only up to a point, one stop more in Log; darker always.
+    @Test func howFarItGoes() {
+        let start = light(3200, 1 / 50)
+        let limits: [(iso: Double, standard: Float, log: Float)] = [
+            (800, 4, 4), (400, 8, 8), (200, 8, 16), (50, 8, 16), (102_400, 1 / 32, 1 / 32),
         ]
         for (iso, standard, log) in limits {
             let change = LightChange(start: start, now: light(iso, 1 / 50))
-            #expect((change.gain(isLog: false) != nil) == standard, "ISO \(iso)")
-            #expect((change.gain(isLog: true) != nil) == log, "ISO \(iso), Log")
+            #expect(change.gain(isLog: false) == SIMD3(repeating: standard), "ISO \(iso)")
+            #expect(change.gain(isLog: true) == SIMD3(repeating: log), "ISO \(iso), Log")
         }
-        // One channel is enough.
-        #expect(LightChange(start: start, now: light(400, 1 / 50, [2, 1, 0.3])).gain(isLog: false) == nil)
+        // The three channels stop together: the colours do not turn.
+        let warm = LightChange(start: start, now: light(200, 1 / 50, [1, 1, 3]))
+        #expect(warm.gain(isLog: false) == [8, 4, 2])
+        #expect(warm.gain(isLog: true) == [16, 8, 4])
     }
 
-    @Test func whatIsNotKnownIsNoPicture() {
+    @Test func whatIsNotKnown() {
         let start = light(400, 1 / 50)
         let unknown = [
             light(0, 1 / 50), light(400, .nan), light(400, .infinity), light(400, 1 / 50, [0, 1, 1]),

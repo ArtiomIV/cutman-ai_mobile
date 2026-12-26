@@ -55,7 +55,6 @@
         private var hasFrame = false
         /// While it compares: whose light, and the one it started from.
         private var comparedLight: (device: AVCaptureDevice, start: SensorLight)?
-        private var saidSimulating = false
 
         public override init() {
             fatalError("use make()")
@@ -507,7 +506,7 @@
 
         public func setPreview(_ setup: PreviewSetup) {
             router.setPreview(setup)
-            let isOn = setup.split == .frozen
+            let isOn = setup.split == .before
             // The new values are set on the same queue, after this: what is
             // read is still the light of before.
             control.async { self.compareLight(isOn) }
@@ -702,10 +701,6 @@
             } deliver: { [weak self] picture in
                 guard let self else { return }
                 self.frames.async { self.picture.show(picture.value, at: time) }
-            }
-            if routed.isSimulated != saidSimulating {
-                saidSimulating = routed.isSimulated
-                send.yield(.simulating(saidSimulating))
             }
             if routed.renderFailed { stats.renderErrors += 1 }
             stats.frames += 1

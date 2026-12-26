@@ -9,16 +9,14 @@ public struct Comparison: Sendable, Equatable {
         case lut
         /// «Importa LUT», «Crea il tuo LUT».
         case candidate
-        /// The PRO panel: on the left the light of before the change.
+        /// The PRO panel: on the left the light of before the change, worked
+        /// out on the picture of now.
         case adjusting(ManualControl)
     }
 
     public var kind: Kind
     public var left: String
     public var right: String
-    /// The left half is worked out from the picture of now; otherwise, for
-    /// `adjusting`, it is a still of before.
-    public var isSimulated = false
 }
 
 /// Only on the screen: none of this ever reaches the file.
@@ -31,7 +29,7 @@ extension CameraController {
             let now = name + text(adjusting.control)
             return Comparison(
                 kind: .adjusting(adjusting.control), left: String(localized: "Prima · \(name + adjusting.before)"),
-                right: String(localized: "Adesso · \(now)"), isSimulated: isBeforeSimulated)
+                right: String(localized: "Adesso · \(now)"))
         }
         if candidate != nil { return Comparison(kind: .candidate, left: String(localized: "Prima"), right: String(localized: "Dopo")) }
         if isComparingLUT { return Comparison(kind: .lut, left: String(localized: "Senza LUT"), right: String(localized: "Con il LUT")) }
@@ -77,8 +75,8 @@ extension CameraController {
         showPreview()
     }
 
-    /// The finger touched ISO, shutter or white: the light of now stays on
-    /// the left. Before the first change; more calls do nothing.
+    /// The finger touched ISO, shutter or white: from here on the left half
+    /// keeps the light of now. Before the first change; more calls do nothing.
     /// - Returns: false for the focus and while recording: the picture stays
     ///   whole, the control works the same. No sum gives back what is out of
     ///   focus, and to focus the whole picture is needed.
@@ -95,7 +93,7 @@ extension CameraController {
         // Meanwhile the finger may have gone, or a recording begun.
         guard mine == adjustRequest, state == .ready else { return false }
         if adjusting?.control == control { return true }
-        // Another control: a new picture of before.
+        // Another control: another light of before.
         if adjusting != nil {
             adjusting = nil
             showPreview()
@@ -124,7 +122,7 @@ extension CameraController {
     /// The recording does not know.
     public func showOnlyPicture(_ on: Bool) {
         guard on != isOnlyPicture else { return }
-        // The still half would be of another moment.
+        // The finger that was on the slider is not there any more.
         if on { endAdjusting() }
         isOnlyPicture = on
         showPreview()
@@ -154,7 +152,7 @@ extension CameraController {
         if isSplitOffForRate || isOnlyPicture {
             setup.split = .off
         } else if adjusting != nil {
-            setup.split = .frozen
+            setup.split = .before
         } else if let candidate {
             setup.split = .candidate(candidate, intensity: 1)
         } else if isComparingLUT {

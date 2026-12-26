@@ -15,8 +15,6 @@ final class FrameRouter: @unchecked Sendable {
         var renderSeconds: Double
         /// The LUT failed: the frame went on without it.
         var renderFailed: Bool
-        /// The left half is live: see `PreviewSetup.Split.frozen`.
-        var isSimulated = false
     }
 
     let lut: LUTRenderer
@@ -52,7 +50,7 @@ final class FrameRouter: @unchecked Sendable {
     }
 
     /// - Parameters:
-    ///   - light: for the left half of `.frozen`; `nil` = not known yet.
+    ///   - light: for the left half of `.before`; `nil` = not known yet.
     ///   - write: the Rec.709 frame for the file, at once; `nil` = a Log that
     ///     could not be converted.
     ///   - deliver: a picture for the screen, later and on another queue.
@@ -66,7 +64,7 @@ final class FrameRouter: @unchecked Sendable {
             return small
         }
         // A second pass only for who needs the picture without the LUT.
-        let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.isPlain == false)
+        let needsPlain = lut.hasLUT && (!lutInVideo || !asked.isEmpty || composer?.needsOriginal == true)
         guard let (original, shown, failed) = pictures(frame, needsPlain: needsPlain) else {
             write(nil)
             asked.forEach { $0.reply.send(nil) }
@@ -83,8 +81,7 @@ final class FrameRouter: @unchecked Sendable {
             composer?.submit(
                 original: original, shown: shown, isRecording: isRecording, before: before, deliver: deliver) ?? .plain
         return Result(
-            screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed,
-            isSimulated: composer?.isSimulating ?? false)
+            screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed)
     }
 
     /// The frame in Rec.709 without and with the LUT: the other one is better

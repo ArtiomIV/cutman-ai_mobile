@@ -178,11 +178,8 @@
         }
 
         func setPreview(_ setup: PreviewSetup) {
-            // As the real one says once its left half is live.
-            let isSimulated = setup.split == .frozen
-            if isSimulated != (look.setup.split == .frozen) { send.yield(.simulating(isSimulated && !Fixture.keepsStill)) }
             lock.withLock {
-                if setup.split == .frozen, shown.setup.split != .frozen { shown.before = shown.light }
+                if setup.split == .before, shown.setup.split != .before { shown.before = shown.light }
                 shown.setup = setup
                 changes += 1
             }
@@ -258,9 +255,6 @@
         /// The picture goes through `CameraPreview`, as on a phone
         /// (`-cutmanLayer YES`): whole, without looks nor comparisons.
         static let wantsLayer = UserDefaults.standard.bool(forKey: "cutmanLayer")
-
-        /// The light of before cannot be worked out (`-cutmanStill YES`).
-        static let keepsStill = UserDefaults.standard.bool(forKey: "cutmanStill")
 
         /// `-cutmanCover YES`: the card leaves the screen and comes back.
         static let coversOnce = UserDefaults.standard.bool(forKey: "cutmanCover")
