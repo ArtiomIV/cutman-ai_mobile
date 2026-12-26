@@ -405,6 +405,7 @@ private final class Shelf {
     /// look on.
     @Test func aTakeOnARealExFAT() async throws {
         let image = try DiskImage(.exFAT, megabytes: 60)
+        defer { image.eject() }
         let stage = try Stage()
         defer { stage.remove() }
         try stage.drives.plug(folder: image.folder)

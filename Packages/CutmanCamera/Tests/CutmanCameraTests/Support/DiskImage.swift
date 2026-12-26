@@ -22,7 +22,9 @@ final class DiskImage {
             ["attach", image, "-nobrowse", "-mountpoint", folder.path] + (isReadOnly ? ["-readonly"] : []))
     }
 
-    deinit {
+    /// At the end of the test. Not in `deinit`: optimized, it comes after the
+    /// last use of the image, in the middle of the test.
+    func eject() {
         try? Self.hdiutil(["detach", folder.path, "-force"])
         // Never what is mounted, should it still be.
         if rmdir(folder.path) == 0 { try? FileManager.default.removeItem(at: place) }
