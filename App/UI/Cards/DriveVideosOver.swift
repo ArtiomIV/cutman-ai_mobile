@@ -136,7 +136,7 @@ private struct DriveWatchView: View {
                 Text(DriveVideoWords.when(watch.video.startedAt))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
-                Text("\(DriveVideoWords.weight(watch.video)) · \(watch.video.driveName)")
+                Text("\(DriveVideoWords.weight(watch.video, isFull: true)) · \(watch.video.driveName)")
                     .font(.caption)
                     .foregroundStyle(Palette.text)
             }

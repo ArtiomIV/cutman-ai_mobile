@@ -79,7 +79,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             // The gallery all the same, when the regia is not enough.
             return controller.storage.target == .noCopy && controller.copiesToGallery
                 ? String(localized: "In galleria") : CameraWords.place(controller)
-        case .driveVideos: return host.driveVideos?.shelf.videos.map { String($0.count) } ?? ""
+        case .driveVideos: return host.driveVideos?.shelf.onDrive.map { String($0) } ?? ""
         case .buttons, .phone: return ""
         }
     }

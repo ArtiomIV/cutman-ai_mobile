@@ -158,6 +158,54 @@ private final class Shelf {
         #expect(rig.isBalanced)
     }
 
+    /// Those of today, and the three words an older version wrote.
+    @Test func everyFormatAlsoFromAnOlderNote() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        var ids: [UUID: FileFormat] = [:]
+        for (index, format) in FileFormat.every.enumerated() {
+            ids[try rig.add("IMG_01\(10 + index).MOV", Double(index), format: format)] = format
+        }
+        for (index, word) in ["standard", "log", "logProRes"].enumerated() {
+            let id = try rig.add("IMG_02\(10 + index).MOV", 100 + Double(index), format: .hdr)
+            let file = rig.root.appendingPathComponent("\(id.uuidString).json")
+            var item = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            var kind = try #require(item["kind"] as? [String: Any])
+            #expect(kind["format"] as? String == "hevc-hdr")
+            kind["format"] = word
+            item["kind"] = kind
+            try JSONSerialization.data(withJSONObject: item).write(to: file)
+            ids[id] = [.standard, .log, .logProRes][index]
+        }
+        // As after an update of the app: only what is written is known.
+        let store = try RecordingStore(root: rig.root)
+        let files = DriveVideoFiles(store: store, notes: rig.notes, drives: rig.drives)
+        let videos = try #require(files.list()).videos
+        #expect(videos.count == ids.count && videos.allSatisfy { $0.format == ids[$0.id] && $0.isDeletable })
+    }
+
+    /// The row of «File»: no picture is read, and nothing while it records.
+    @Test func howManyWithoutThePage() async throws {
+        let rig = try await Shelf()
+        defer { rig.remove() }
+        let first = try rig.add("IMG_0001.MOV", 0)
+        #expect(rig.shelf.onDrive == nil)
+        rig.recording.value = true
+        await rig.shelf.count()
+        #expect(rig.shelf.onDrive == nil && rig.counts.now.opened == 0)
+        rig.recording.value = false
+        await rig.shelf.count()
+        #expect(rig.shelf.onDrive == 1 && rig.counts.now.opened == 1 && rig.isBalanced)
+        try rig.add("IMG_0002.MOV", 1)
+        try FileManager.default.removeItem(at: rig.url("IMG_0001.MOV"))
+        await rig.shelf.count()
+        #expect(rig.shelf.onDrive == 1 && rig.state(first) == .gone, "only what is there")
+        rig.drives.pull()
+        try await until { rig.storage.drives.isEmpty }
+        await rig.shelf.count()
+        #expect(rig.shelf.onDrive == nil)
+    }
+
     enum Swap: CaseIterable, Sendable {
         /// Another camera gave the name again, or a computer.
         case another
@@ -302,9 +350,9 @@ private final class Shelf {
     @Test func notWhatTheAppIsStillUsing() async throws {
         let rig = try await Shelf()
         defer { rig.remove() }
-        let writing = try rig.add("IMG_0001.MOV", 0, isFinished: false)
+        let writing = try rig.add("IMG_0001.MOV", 0, format: .hdr, isFinished: false)
         let owing = try rig.add(
-            "IMG_0002.MOV", 1, standard: StandardWork(settings: CameraSettings(), bytesPerMinute: 1))
+            "IMG_0002.MOV", 1, format: FileFormat(.proRes(.lt), .log), standard: StandardWork(settings: CameraSettings(), bytesPerMinute: 1))
         await rig.shelf.open()
         #expect(rig.state(writing) == .inUse(.writing) && rig.state(owing) == .inUse(.makingStandard))
         let result = await rig.shelf.delete([writing, owing])

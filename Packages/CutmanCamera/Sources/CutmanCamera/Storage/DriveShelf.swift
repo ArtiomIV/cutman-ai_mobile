@@ -48,6 +48,9 @@ public final class DriveShelf {
         storage.driveFileClosed = { [weak self] in self?.rememberNew() }
     }
 
+    /// How many are on the drive now; `nil` = not known.
+    public var onDrive: Int? { videos?.count { !$0.isOnlyNote } }
+
     /// The videos on the drive now.
     public var bytes: Int64 { (videos ?? []).filter { !$0.isOnlyNote }.reduce(0) { $0 + ($1.bytes ?? 0) } }
 
@@ -73,22 +76,33 @@ public final class DriveShelf {
         pictures = [:]
     }
 
+    /// Only how many there are, for the row that opens the page: no picture.
+    public func count() async {
+        guard !isShown else { return }
+        await look()
+    }
+
     /// Looks again: a drive came or went, a recording began or ended.
     public func refresh() async {
+        guard isShown else { return }
+        await look()
+    }
+
+    private func look() async {
         // It looks again when it is done.
         guard deleting == nil else { return }
         question += 1
         again?.cancel()
         looking?.cancel()
-        guard isShown, !isRecording() else { return }
+        guard !isRecording() else { return }
         guard !storage.drives.isEmpty else { return empty() }
-        let (now, files) = (question, files)
+        let (now, wasShown, files) = (question, isShown, files)
         let listing = await Blocking.run { files.list() }
-        guard now == question, isShown, deleting == nil else { return }
+        guard now == question, isShown == wasShown, deleting == nil else { return }
         guard let listing else { return empty() }
         take(listing)
         // One still being closed, or looked at after a crash: soon it is free.
-        if listing.videos.contains(where: { if case .inUse = $0.state { true } else { false } }) {
+        if isShown, listing.videos.contains(where: { if case .inUse = $0.state { true } else { false } }) {
             again = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(2))
                 if !Task.isCancelled { await self?.refresh() }

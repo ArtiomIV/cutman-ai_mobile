@@ -43,8 +43,10 @@ enum DriveVideoWords {
         }
     }
 
-    static func weight(_ video: DriveVideo) -> String {
-        [video.format.name, video.bytes.map { ScreenFormat.bytes($0) }].compactMap(\.self).joined(separator: " · ")
+    /// «HEVC HDR · 2 GB»; for the player «HEVC HDR 60 Mb/s · 2 GB».
+    static func weight(_ video: DriveVideo, isFull: Bool = false) -> String {
+        let name = isFull ? video.format.fullName : video.format.name
+        return [name, video.bytes.map { ScreenFormat.bytes($0) }].compactMap(\.self).joined(separator: " · ")
     }
 
     /// Why one was not opened, or not deleted.

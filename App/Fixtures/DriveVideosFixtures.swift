@@ -6,8 +6,8 @@
     /// «Video sul supporto» (`-cutmanFixture cameraSSD -cutmanDriveVideos list`):
     /// real files, as heavy as they say and with nothing in them.
     enum DriveVideosFixture: String {
-        /// The eight of S15; three chosen (S17); the question; the first one
-        /// playing (S16).
+        /// The eight of S15; three chosen (S17); the question; the one with the
+        /// longest name playing (S16).
         case list, select, ask, watch
         /// The drive goes while it plays.
         case unplugged
@@ -16,6 +16,8 @@
         /// Three to delete, and one is not there any more.
         case partial
         case empty
+        /// «File», with its row (S4).
+        case file
 
         static let requested =
             UserDefaults.standard.string(forKey: "cutmanDriveVideos").flatMap(DriveVideosFixture.init(rawValue:))
@@ -31,14 +33,16 @@
             var isUpright = false
         }
 
+        private static let hdr = FileFormat(.hevc, .hdr, megabits: 60)
+
         static let evening: [Video] = [
             Video(hour: 21, minute: 14, seconds: 192, format: .logProRes, bytes: 17_000_000_000, isUpright: true),
             Video(hour: 21, minute: 2, seconds: 168, format: .logProRes, bytes: 14_800_000_000, light: .init(gain: 0.7, kelvin: 5000)),
-            Video(hour: 20, minute: 51, seconds: 245, format: .standard, bytes: 2_300_000_000, light: .init(gain: 1.1, kelvin: 6500)),
+            Video(hour: 20, minute: 51, seconds: 245, format: hdr, bytes: 2_300_000_000, light: .init(gain: 1.1, kelvin: 6500)),
             Video(hour: 20, minute: 33, seconds: 80, format: .log, bytes: 700_000_000, light: .init(gain: 0.8, kelvin: 4000)),
-            Video(hour: 20, minute: 18, seconds: 220, format: .logProRes, bytes: 19_400_000_000, light: .init(gain: 0.9, kelvin: 7000)),
-            Video(hour: 20, minute: 5, seconds: 46, format: .log, bytes: 400_000_000, light: .init(gain: 0.6, kelvin: 4500)),
-            Video(hour: 19, minute: 52, seconds: 130, format: .standard, bytes: 1_200_000_000),
+            Video(hour: 20, minute: 18, seconds: 220, format: FileFormat(.proRes(.proxy), .log), bytes: 19_400_000_000, light: .init(gain: 0.9, kelvin: 7000)),
+            Video(hour: 20, minute: 5, seconds: 46, format: FileFormat(.h264, .rec709, megabits: 30), bytes: 400_000_000, light: .init(gain: 0.6, kelvin: 4500)),
+            Video(hour: 19, minute: 52, seconds: 130, format: hdr, bytes: 1_200_000_000),
             Video(hour: 19, minute: 40, seconds: 65, format: .standard, bytes: 500_000_000, light: .init(gain: 1.2, kelvin: 5500)),
         ]
 
@@ -128,12 +132,12 @@
                 try? Data([1]).write(to: store.movieURL(standard.id))
                 try? store.finish(standard.id)
             }
-            host.settingsPage = .driveVideos
+            host.settingsPage = self == .file ? .file : .driveVideos
             host.model.sheet = .settings
             for _ in 0..<100 where desk.shelf.videos == nil { try? await Task.sleep(for: .milliseconds(100)) }
             guard let videos = desk.shelf.videos else { return }
             switch self {
-            case .list, .old, .empty: break
+            case .list, .old, .empty, .file: break
             case .select, .ask, .partial:
                 desk.select(true)
                 for index in [0, 1, 4] { desk.tap(videos[index]) }
@@ -143,7 +147,7 @@
                     desk.confirm()
                 }
             case .watch, .unplugged:
-                desk.tap(videos[0])
+                desk.tap(videos[2])
                 for _ in 0..<100 where desk.watching?.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
                 desk.watching?.seek(to: 96)
                 if self == .unplugged {

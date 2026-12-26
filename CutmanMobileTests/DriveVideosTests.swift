@@ -88,6 +88,33 @@ struct DriveVideosTests {
         #expect(DriveVideoWords.askTitle(count: 2) == "Eliminare 2 video?")
     }
 
+    @Test("every format has its name: short in the list, with its rate over the video")
+    func formats() async throws {
+        var video = try await opened(1).videos[0]
+        let all: [(FileFormat, String, String)] = [
+            (.standard, "Standard", "Standard"), (.log, "Log", "Log"), (.logProRes, "Log ProRes", "Log ProRes"),
+            (FileFormat(.hevc, .hdr, megabits: 60), "HEVC HDR", "HEVC HDR 60 Mb/s"),
+            (FileFormat(.h264, .rec709, megabits: 30), "H.264", "H.264 30 Mb/s"),
+            (FileFormat(.proRes(.lt), .log), "ProRes LT Log", "ProRes LT Log"),
+            (FileFormat(.proRes(.proxy), .hdr), "ProRes Proxy HDR", "ProRes Proxy HDR"),
+        ]
+        for (format, short, full) in all {
+            video.format = format
+            #expect(DriveVideoWords.line(video) == short + " · 17 GB")
+            #expect(DriveVideoWords.weight(video, isFull: true) == full + " · 17 GB")
+        }
+    }
+
+    @Test("«File» knows how many there are before the page is opened")
+    func row() async throws {
+        let rig = try await opened()
+        rig.desk.closed()
+        try FileManager.default.removeItem(at: rig.url(0))
+        await rig.desk.shelf.count()
+        #expect(SettingsPage.driveVideos.value(rig.host) == "2", "one was deleted from a computer")
+        #expect(rig.desk.shelf.pictures.isEmpty)
+    }
+
     @Test("every reason has its own words, and none says SSD")
     func reasons() {
         let all: [DriveRefusal] = [
