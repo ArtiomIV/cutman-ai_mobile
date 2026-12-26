@@ -12,9 +12,9 @@ struct RestoreTests {
     private static let start = "4K 30 · Nessun LUT · Standard · ISO auto · 50 Hz"
     private static let inUse = "Sono già i valori in uso."
 
-    @Test("the arrow is on every page of the camera")
+    @Test("the arrow is on the pages whose values are in the presets")
     func pages() {
-        #expect(Set(SettingsPage.allCases.filter { !$0.hasRestore }) == [.phone, .driveVideos, .buttons])
+        #expect(Set(SettingsPage.allCases.filter { !$0.hasRestore }) == [.file, .driveVideos, .buttons, .phone])
     }
 
     @Test("without a preset only the values of the app; off when they are those in use")

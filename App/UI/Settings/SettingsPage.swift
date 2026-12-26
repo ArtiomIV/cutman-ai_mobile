@@ -18,9 +18,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// The page its way back leads to; `nil` = the tiles.
     var parent: SettingsPage? { self == .driveVideos ? .file : nil }
 
-    /// «Ripristina» in its header. Not where nothing is of the camera, and not
-    /// where the switches are of the app.
-    var hasRestore: Bool { ![.phone, .driveVideos, .buttons].contains(self) }
+    /// «Ripristina» in its header. Not where nothing of the page is in the
+    /// presets: the place of the files, the buttons, the app.
+    var hasRestore: Bool { ![.file, .driveVideos, .buttons, .phone].contains(self) }
 
     var title: String {
         switch self {
