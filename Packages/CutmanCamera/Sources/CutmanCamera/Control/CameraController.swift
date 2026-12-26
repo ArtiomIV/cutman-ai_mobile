@@ -177,6 +177,8 @@ public final class CameraController {
     var candidate: CubeLUT?
     /// The control being moved, and what it was before.
     var adjusting: (control: ManualControl, before: String)?
+    /// Its left half is live, as the camera says.
+    var isBeforeSimulated = false
     /// The control `beginAdjusting` is asking the camera about; the number
     /// changes when the answer is not wanted any more.
     @ObservationIgnored var adjustAsked: ManualControl?
@@ -801,6 +803,8 @@ public final class CameraController {
             if state.isRunning { await perform(.interrupted(.failure)) }
         case .sessionFailed(let causes, let isMicrophone):
             await died(state == .off && isScreenOpen ? .start : .runtime, causes, isMicrophone: isMicrophone)
+        case .simulating(let isLive):
+            isBeforeSimulated = isLive
         }
     }
 

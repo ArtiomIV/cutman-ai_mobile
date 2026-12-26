@@ -56,13 +56,16 @@ public enum AppleLog {
         return min(1, knee + (1 - knee) * over * (1 + over / (top * top)) / (1 + over))
     }
 
-    /// The same for the GPU: `float3 appleLogToRec709(float3)`, before a kernel.
+    /// The same for the GPU: `float3 appleLogToRec709(float3)`, before a kernel;
+    /// its two halves apart for who changes the light in between.
     /// Not a table: near the edge of Rec.709, in coloured lights, the 65 points
     /// a table may have are wrong by up to 32 levels of 255.
     static let shader = """
-        static float3 appleLogToRec709(float3 v) {
+        static float3 appleLogToLight(float3 v) {
             float3 dark = select(float3(\(r0)), sqrt(max(v, 0.0) / \(c)) + \(r0), v >= 0.0);
-            float3 wide = select(dark, exp2((v - \(delta)) / \(gamma)) - \(beta), v >= \(c * (rt - r0) * (rt - r0)));
+            return select(dark, exp2((v - \(delta)) / \(gamma)) - \(beta), v >= \(c * (rt - r0) * (rt - r0)));
+        }
+        static float3 wideLightToRec709(float3 wide) {
             float3 light = max(float3(
                 dot(wide, float3(1.6605, -0.5876, -0.0728)), dot(wide, float3(-0.1246, 1.1329, -0.0083)),
                 dot(wide, float3(-0.0182, -0.1006, 1.1187))), 0.0);
@@ -71,5 +74,6 @@ public enum AppleLog {
             float3 bent = \(knee) + \(1 - knee) * over * (1.0 + over / \(top * top)) / (1.0 + over);
             return min(select(value, bent, value > \(knee)), 1.0);
         }
+        static float3 appleLogToRec709(float3 v) { return wideLightToRec709(appleLogToLight(v)); }
         """
 }

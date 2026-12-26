@@ -405,6 +405,7 @@ struct CameraLooksTests {
         #expect(rig.controller.comparison?.left == "Prima · ISO 640", "\(String(describing: rig.controller.comparison))")
         #expect(rig.controller.comparison?.right == "Adesso · ISO 1600")
         #expect(rig.camera.look.before.gain == 1 && rig.camera.look.light.gain > 1.5, "kept before the first change")
+        await Self.until("the word under «Prima»") { rig.controller.comparison?.isSimulated == true }
         rig.host.slide("iso") { $0.iso = .fixed(800) }
         rig.host.letGo()
         await rig.host.touching?.value

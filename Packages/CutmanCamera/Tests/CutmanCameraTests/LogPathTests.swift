@@ -11,7 +11,7 @@ struct LogPathTests {
 
     /// The colour once it is in the 10-bit codes of a frame: next to the edge
     /// of Rec.709 that rounding alone is worth 11 levels of 255.
-    private func inCodes(_ log: SIMD3<Float>) -> SIMD3<Float> {
+    static func inCodes(_ log: SIMD3<Float>) -> SIMD3<Float> {
         let light = log.x * 0.2627 + log.y * 0.678 + log.z * 0.0593
         let y = (light * 876).rounded() / 876
         let cb = ((log.z - light) / 1.8814 * 896).rounded() / 896
@@ -35,7 +35,7 @@ struct LogPathTests {
                 if #available(macOS 14.2, iOS 17.2, *) {
                     #expect(CVBufferCopyAttachment(shown, kCVImageBufferLogTransferFunctionKey, nil) == nil)
                 }
-                let plain = AppleLog.rec709(inCodes(log))
+                let plain = AppleLog.rec709(Self.inCodes(log))
                 let wanted = lut.map { plain + ($0.color(for: plain) - plain) * 0.7 } ?? plain
                 let difference = abs(try color(of: shown, x: 100, y: 101) - wanted).max() * 255
                 #expect(difference <= 4, "\(log): \(difference)")
