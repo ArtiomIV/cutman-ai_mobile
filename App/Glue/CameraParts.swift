@@ -126,6 +126,7 @@ struct CameraParts {
     var undoSeconds = 8.0
     /// How long the picture stays split after a value taken with one tap.
     var compareSeconds = 2.0
+    var phoneButtons = PhoneButtons.live
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live

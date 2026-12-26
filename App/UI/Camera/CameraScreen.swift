@@ -39,6 +39,7 @@ struct CameraScreen: View {
         .ignoresSafeArea()
         .fileImporter(isPresented: $host.isPickingLUT, allowedContentTypes: UTType.cubeFiles) { host.picked($0) }
         .background(ScreenReader { host.screen($0) })
+        .background(ButtonsListener(host: host))
         .persistentSystemOverlays(host.isRecording || host.isClean ? .hidden : .automatic)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.camera")

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The pages of «Impostazioni» (Q10-Q19), in their order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case format, stabilization, light, lut, preset, file, phone
+    case format, stabilization, light, lut, preset, file, buttons, phone
     /// Opened from «File».
     case saveFormat, savePlace, driveVideos
 
@@ -13,15 +13,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static let tiles: [SettingsPage] = [.format, .stabilization, .light, .lut, .preset, .file]
 
     /// The list of a phone lying down.
-    static let list = tiles + [.phone]
+    static let list = tiles + [.buttons, .phone]
 
     /// The page its way back leads to; `nil` = the tiles.
     var parent: SettingsPage? {
         [.saveFormat, .savePlace, .driveVideos].contains(self) ? .file : nil
     }
 
-    /// «Ripristina» in its header. Not where nothing is of the camera.
-    var hasRestore: Bool { self != .phone && self != .driveVideos }
+    /// «Ripristina» in its header. Not where nothing is of the camera, and not
+    /// where the switches are of the app.
+    var hasRestore: Bool { ![.phone, .driveVideos, .buttons].contains(self) }
 
     var title: String {
         switch self {
@@ -31,6 +32,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .lut: "LUT"
         case .preset: "Preset"
         case .file: String(localized: "File")
+        case .buttons: String(localized: "Pulsanti")
         case .phone: String(localized: "App e telefono")
         case .saveFormat: String(localized: "Salva")
         case .savePlace: String(localized: "Dove salvare")
@@ -52,6 +54,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .lut: LUTIcon(colors: .of(lutID: settings?.lutID))
         case .preset: PresetIcon(selection: host.controller?.book.activeID)
         case .file, .saveFormat, .savePlace, .driveVideos: PlainIcon(.file)
+        case .buttons: PlainIcon(.buttons)
         case .phone: PlainIcon(.info)
         }
     }
@@ -59,6 +62,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// What is in use, under the title of the tile.
     @MainActor
     func value(_ host: CameraHost) -> String {
+        // It does not wait for the camera.
+        if self == .buttons { return CameraWords.buttons(host.buttons, on: host.parts.phoneButtons) }
         guard let controller = host.controller else { return "–" }
         let settings = controller.book.current
         switch self {
@@ -80,7 +85,20 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .saveFormat: return settings.saveFormat.name
         case .savePlace: return CameraWords.place(controller)
         case .driveVideos: return host.driveVideos?.shelf.videos.map { String($0.count) } ?? ""
-        case .phone: return ""
+        case .buttons, .phone: return ""
+        }
+    }
+}
+
+extension CameraWords {
+    /// «Pulsanti», in the home of the settings.
+    static func buttons(_ buttons: RecordButtons, on phone: PhoneButtons) -> String {
+        guard phone.canListen else { return String(localized: "Serve iOS 17.2") }
+        return switch (buttons.uses(.volumeUp), buttons.uses(.others)) {
+        case (true, true): String(localized: "Registra")
+        case (true, false): String(localized: "Solo volume su")
+        case (false, true): String(localized: "Senza volume su")
+        case (false, false): String(localized: "Spenti")
         }
     }
 }

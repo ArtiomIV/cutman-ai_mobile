@@ -112,6 +112,7 @@ private struct SettingsPageContent: View {
                 case .savePlace: SavePlacePage(host: host, controller: controller)
                 case .driveVideos:
                     if let desk = host.driveVideos { DriveVideosPage(host: host, desk: desk) }
+                case .buttons: ButtonsPage(host: host)
                 case .phone: EmptyView()
                 }
             }

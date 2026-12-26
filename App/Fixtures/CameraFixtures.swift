@@ -252,6 +252,12 @@
         /// (`-cutmanLayer YES`): whole, without looks nor comparisons.
         static let wantsLayer = UserDefaults.standard.bool(forKey: "cutmanLayer")
 
+        /// `-cutmanButtons volume`: a phone without Camera Control; `none`: iOS 17.1.
+        static var phoneButtons: PhoneButtons {
+            let asked = UserDefaults.standard.string(forKey: "cutmanButtons")
+            return PhoneButtons(canListen: asked != "none", hasCameraControl: asked == nil)
+        }
+
         /// `-cutmanCover YES`: the card leaves the screen and comes back.
         static let coversOnce = UserDefaults.standard.bool(forKey: "cutmanCover")
 
@@ -282,7 +288,7 @@
                     memory: InMemoryKeyValueStore(), freeSpace: { free },
                     battery: { BatteryReading(percent: 78, isCharging: false) }, now: { dial.now },
                     messageSeconds: ssd.messageSeconds,
-                    undoSeconds: 60, compareSeconds: self == .cameraKelvin ? 60 : 2),
+                    undoSeconds: 60, compareSeconds: self == .cameraKelvin ? 60 : 2, phoneButtons: Self.phoneButtons),
                 label: self == .cameraNoRegia ? "CAM2" : nil)
             let fixture = self
             Task { @MainActor in

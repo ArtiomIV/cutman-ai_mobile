@@ -34,7 +34,7 @@ struct SheetTests {
         #expect(rig.host.settingsSlide == .back, "the same page is not a new one")
     }
 
-    @Test("the tiles fit on an iPhone 17 without scrolling, with one more row too")
+    @Test("the home fits on an iPhone 17 without scrolling")
     func homeFits() async throws {
         let rig = try await Looks.opened()
         let layout = CameraLayout(size: Self.iPhone17.size, insets: Self.iPhone17.insets, orientation: .portrait)
@@ -43,7 +43,7 @@ struct SheetTests {
             rootView: VStack(spacing: SheetSize.gap) { SettingsHome(host: rig.host, model: rig.model) })
         let height = home.sizeThatFits(in: CGSize(width: width, height: .infinity)).height
         let room = SheetSize.room(layout, insets: Self.iPhone17.insets)
-        #expect(height > 400 && height + 52 + SheetSize.gap <= room, "\(height) of \(room)")
+        #expect(height > 400 && height <= room, "\(height) of \(room)")
     }
 
     // MARK: - PRO

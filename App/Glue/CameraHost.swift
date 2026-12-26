@@ -111,6 +111,9 @@ final class CameraHost {
     @ObservationIgnored var holding: Task<Void, Never>?
     /// See `CameraHost+LUT.swift`.
     var card: Card?
+    /// The buttons of the phone that record (`CameraHost+Buttons`).
+    var buttons: RecordButtons { didSet { buttons.keep(in: parts.memory) } }
+    @ObservationIgnored var presses = ButtonPresses()
     /// The page of «Impostazioni» that is open.
     var settingsPage: SettingsPage? {
         didSet { if settingsPage != oldValue { settingsSlide = .between(oldValue, settingsPage) } }
@@ -138,11 +141,11 @@ final class CameraHost {
     @ObservationIgnored private let space: FreeSpace
     @ObservationIgnored private(set) var driver: (any CaptureDriving)?
     @ObservationIgnored private var sceneIsOn = false
-    @ObservationIgnored private var sceneIsActive = false
-    @ObservationIgnored private var scannerIsShown = false
-    @ObservationIgnored private var movieIsShown = false
-    @ObservationIgnored private var wanted = false
-    @ObservationIgnored private(set) var isOpen = false
+    private var sceneIsActive = false
+    private var scannerIsShown = false
+    private var movieIsShown = false
+    private var wanted = false
+    private(set) var isOpen = false
     /// Opening and closing, one at a time, in the order they were asked.
     @ObservationIgnored private var life: Task<Void, Never>?
     @ObservationIgnored private var remaking: Task<Void, Never>?
@@ -180,6 +183,7 @@ final class CameraHost {
         self.parts = parts
         self.label = label
         space = FreeSpace(read: parts.freeSpace)
+        buttons = RecordButtons(keptIn: parts.memory)
         access = Self.access(parts.permissions)
         readPermissions()
         track()
@@ -532,8 +536,12 @@ final class CameraHost {
         if isLaterAnAnswer { show(notice) } else { tell(notice) }
     }
 
-    var isInSight: Bool {
-        !isClean && cut == nil && model.sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
+    var isInSight: Bool { !isClean && isInFront }
+
+    /// The camera works, with no sheet, question or other screen over it.
+    var isInFront: Bool {
+        cut == nil && model.sheet == nil && sceneIsActive && isOpen && wanted && !scannerIsShown && !model.isScannerOpen
+            && !model.isEveningMode
     }
 
     // MARK: - Gallery copy

@@ -14,7 +14,7 @@ struct RestoreTests {
 
     @Test("the arrow is on every page of the camera")
     func pages() {
-        #expect(Set(SettingsPage.allCases.filter { !$0.hasRestore }) == [.phone, .driveVideos])
+        #expect(Set(SettingsPage.allCases.filter { !$0.hasRestore }) == [.phone, .driveVideos, .buttons])
     }
 
     @Test("without a preset only the values of the app; off when they are those in use")

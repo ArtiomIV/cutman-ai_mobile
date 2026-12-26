@@ -46,6 +46,7 @@ struct PlainIcon: View {
         case monitor, qr, wifi, usb, moon, file, gallery, film
         case compare, zebra, audio, antiflicker
         case play, pause, trash
+        case buttons, volumeUp, volumeDown
 
         /// Drawn full, not as lines.
         fileprivate var isFull: Bool { self == .more || self == .play || self == .pause }
@@ -71,6 +72,7 @@ struct PlainIcon: View {
 extension PlainIcon.Name {
     /// The frame of a picture, common to four of them.
     private static let picture = Path.box(3.5, 5, 17, 14, corner: 2.2)
+    private static let speaker = Path(svg: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z")
 
     var path: Path {
         switch self {
@@ -103,6 +105,9 @@ extension PlainIcon.Name {
         case .play: Path(svg: "M8 5.2L19 12L8 18.8Z")
         case .pause: .box(7, 5, 3.4, 14, corner: 1.2) + .box(13.6, 5, 3.4, 14, corner: 1.2)
         case .trash: Path(svg: "M5 7h14M9.5 7V4.6h5V7M6.8 7l.9 12.4h8.6L17.2 7M10.4 10.5v5.4M13.6 10.5v5.4")
+        case .buttons: .box(7, 3, 10, 18, corner: 2.4) + Path(svg: "M4.3 7v3.5M4.3 13v3.5M19.7 12v5")
+        case .volumeUp: Self.speaker + Path(svg: "M15.5 12h5M18 9.5v5")
+        case .volumeDown: Self.speaker + Path(svg: "M15.5 12h5")
         }
     }
 }
