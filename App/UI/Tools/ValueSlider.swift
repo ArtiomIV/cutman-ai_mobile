@@ -49,12 +49,11 @@ private struct SliderMarks: View {
 
     var body: some View {
         GeometryReader { area in
-            let room = area.size.width - SliderTrack.knob
             ForEach(places, id: \.self) { place in
                 Capsule().fill(Palette.green)
                     .frame(width: 3, height: 8)
                     // Above the knob: it never hides one.
-                    .position(x: SliderTrack.knob / 2 + room * place, y: area.size.height / 2 - 16)
+                    .position(x: SliderTrack.middle(of: place, in: area.size), y: area.size.height / 2 - 16)
             }
         }
         .allowsHitTesting(false)

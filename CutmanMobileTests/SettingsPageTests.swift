@@ -55,11 +55,13 @@ struct SettingsPageTests {
         #expect(fast.used == .off && fast.reason?.contains("120 fps") == true)
     }
 
-    @Test("the line under «Antisfarfallio», one for each choice")
+    @Test("the line under «Antisfarfallio», for each choice only the shutters «Auto» has now")
     func lights() {
-        #expect(LightPage.detail(.off) == "Le luci del palazzetto possono lampeggiare nel video.")
-        #expect(LightPage.detail(.hz50) == "Italia ed Europa. Su Auto usa 1/50 e 1/100.")
-        #expect(LightPage.detail(.hz60) == "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120.")
+        #expect(LightPage.detail(.off, now: .off) == "Le luci del palazzetto possono lampeggiare nel video.")
+        #expect(LightPage.detail(.hz50, now: .automatic([1 / 50, 1 / 100])) == "Italia ed Europa. Su Auto usa 1/50 e 1/100.")
+        #expect(LightPage.detail(.hz50, now: .automatic([1 / 100])) == "Italia ed Europa. Su Auto usa 1/100.", "at 60 fps")
+        #expect(LightPage.detail(.hz50, now: .tooFast(fps: 120)) == "Italia ed Europa.")
+        #expect(LightPage.detail(.hz60, now: .automatic([1 / 60, 1 / 120])) == "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120.")
     }
 
     @Test("a preset in one line: only what is fixed, after the ISO, and the antiflicker")

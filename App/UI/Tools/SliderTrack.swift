@@ -22,6 +22,19 @@ enum SliderTrack {
     static let height = 6.0
     static let knob = 24.0
 
+    /// Where UIKit puts the middle of the knob, for a value from 0 to 1.
+    @MainActor
+    static func middle(of place: Double, in size: CGSize) -> Double {
+        let bounds = CGRect(origin: .zero, size: size)
+        return model.thumbRect(forBounds: bounds, trackRect: model.trackRect(forBounds: bounds), value: Float(place)).midX
+    }
+
+    @MainActor private static let model: UISlider = {
+        let slider = UISlider()
+        SliderTrack.level.dress(slider)
+        return slider
+    }()
+
     @MainActor
     private static func bar(_ color: UIColor) -> UIImage {
         let size = CGSize(width: height + 1, height: height)

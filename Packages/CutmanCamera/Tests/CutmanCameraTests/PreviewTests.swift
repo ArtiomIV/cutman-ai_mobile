@@ -581,6 +581,24 @@ struct ComparisonTests {
         #expect(driver.previews.last?.split == .off)
     }
 
+    @Test("to focus the picture is whole at once, also right after a tap on an ISO")
+    func focusAfterAnother() async throws {
+        let camera = try await opened()
+        #expect(await camera.beginAdjusting(.iso))
+        #expect(await camera.beginAdjusting(.focus) == false)
+        #expect(camera.comparison == nil && driver.previews.last?.split == .off)
+    }
+
+    @Test("a camera that starts again has no light of before")
+    func anotherFormat() async throws {
+        let camera = try await opened()
+        #expect(await camera.beginAdjusting(.iso))
+        await camera.change { $0.iso = .fixed(1600) }
+        #expect(camera.comparison != nil)
+        await camera.change { $0.resolution = $0.resolution == .uhd4K ? .hd1080 : .uhd4K }
+        #expect(camera.comparison == nil && driver.previews.last?.split == .off)
+    }
+
     /// Let go of while the camera was still telling the value of before.
     @Test(arguments: ["finger", "all", "record", "close"]) func lettingGoEarly(how: String) async throws {
         let camera = try await opened()

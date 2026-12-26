@@ -82,7 +82,12 @@ extension CameraController {
     ///   focus, and to focus the whole picture is needed.
     @discardableResult
     public func beginAdjusting(_ control: ManualControl) async -> Bool {
-        guard control != .focus, state == .ready else { return false }
+        if control == .focus {
+            // A value of another control may still be on show.
+            endAdjusting()
+            return false
+        }
+        guard state == .ready else { return false }
         if adjustAsked != control { forgetAdjusting() }
         adjustAsked = control
         if adjusting?.control == control { return true }

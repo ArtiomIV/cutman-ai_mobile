@@ -42,7 +42,7 @@ struct LightPage: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings.antiflicker")
-            Text(Self.detail(chosen))
+            Text(Self.detail(chosen, now: host.limits?.antiflicker))
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -58,11 +58,17 @@ struct LightPage: View {
         }
     }
 
-    static func detail(_ lights: Antiflicker) -> String {
-        switch lights {
-        case .off: String(localized: "Le luci del palazzetto possono lampeggiare nel video.")
-        case .hz50: String(localized: "Italia ed Europa. Su Auto usa 1/50 e 1/100.")
-        case .hz60: String(localized: "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120.")
-        }
+    /// Where these lights are, and what «Auto» uses at the rate of now.
+    static func detail(_ lights: Antiflicker, now: AntiflickerState?) -> String {
+        let place =
+            switch lights {
+            case .off: String(localized: "Le luci del palazzetto possono lampeggiare nel video.")
+            case .hz50: String(localized: "Italia ed Europa.")
+            case .hz60: String(localized: "Stati Uniti e altri Paesi a 60 Hz.")
+            }
+        guard case .automatic(let shutters)? = now, let longest = shutters.first, let shortest = shutters.last else { return place }
+        let (long, short) = (CameraSettings.text(shutter: longest), CameraSettings.text(shutter: shortest))
+        let used = long == short ? String(localized: "Su Auto usa \(long).") : String(localized: "Su Auto usa \(long) e \(short).")
+        return "\(place) \(used)"
     }
 }

@@ -92,6 +92,8 @@ struct ShellControls: View {
             model.sheet = .connections
         } icon: {
             RegiaIcon(link: RegiaLink(model.connection, sending: model.regiaSending)).frame(width: 30, height: 30)
+                // The phone is for the video.
+                .iconsStill(model.isCameraRecording)
         }
         .accessibilityValue(model.connection.headline)
         .accessibilityIdentifier("camera.connections")
