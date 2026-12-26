@@ -5,6 +5,8 @@ import SwiftUI
 enum RegiaLink: Hashable {
     case off
     case searching
+    /// The regia answers but takes no video yet: nothing to check on the phone.
+    case waiting
     case connected
     /// How much of the video the regia has, 0...1.
     case sending(Double)
@@ -15,34 +17,47 @@ enum RegiaLink: Hashable {
         switch connection {
         case .connected: self = sending.map { .sending($0.progress) } ?? .connected
         case .off, .notPaired, .pairingLost: self = .off
-        case .checking, .notInEvening, .noEvening, .unreachable, .regiaProblem, .identityChanged: self = .searching
+        case .noEvening, .notInEvening, .regiaProblem: self = .waiting
+        case .checking, .unreachable, .identityChanged: self = .searching
         }
     }
 
-    /// Of the ring, green.
+    /// Of the ring, in its colour.
     fileprivate var share: Double {
         switch self {
         case .off, .searching: 0
-        case .connected: 1
+        case .waiting, .connected: 1
         case .sending(let progress): min(max(progress, 0), 1)
+        }
+    }
+
+    /// The ring under it.
+    fileprivate static let track = Color(hex: 0x3A3B45)
+
+    /// Of the ring: also with nothing to draw, for the change from one to the other.
+    fileprivate var ink: Color {
+        switch self {
+        case .off: Self.track
+        case .searching, .waiting: Palette.yellow
+        case .connected, .sending: Palette.green
         }
     }
 }
 
 /// The button of the connections: the monitor of the regia in a ring. Grey =
-/// off, a yellow arc that turns = searching, green = connected, a green arc =
-/// how much of the video is sent.
+/// off, a yellow arc that turns = searching, whole and yellow = waiting, green =
+/// connected, a green arc = how much of the video is sent.
 struct RegiaIcon: View {
     let link: RegiaLink
 
     var body: some View {
         IconStack {
-            IconLine(path: Self.ring, width: Self.width, ink: Color(hex: 0x3A3B45))
+            IconLine(path: Self.ring, width: Self.width, ink: RegiaLink.track)
             if link == .searching {
                 LoopingLine(line: IconLine(path: Self.quarter, width: Self.width, ink: Palette.yellow), motion: .turn)
             }
             RingArc(share: link.share, width: Self.width)
-                .fill(Palette.green)
+                .fill(link.ink)
                 .iconAnimation(.easeOut(duration: 0.6), value: link)
             IconLine(path: Self.monitor)
         }
