@@ -232,6 +232,11 @@ public final class CameraController {
     /// What the session was last configured for: only a change of these needs
     /// `configure` again.
     @ObservationIgnored private var configured: Configured?
+    /// What was chosen when the camera was last set; `nil` = it does not film
+    /// what is chosen now.
+    @ObservationIgnored private var given: (settings: CameraSettings, lensID: String)?
+    /// The colours of its frames.
+    @ObservationIgnored private var filmed = VideoColour.rec709
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// The files of the take that runs.
     @ObservationIgnored private var running: Take?
@@ -354,7 +359,7 @@ public final class CameraController {
 
     private func turnOn(fromScratch: Bool) async {
         isSessionInterrupted = false
-        guard await bringUp(fromScratch: fromScratch), await seesFrames() else { return lose() }
+        guard await bringUp(fromScratch: fromScratch), await seesFrames(), await tookEveryChange() else { return lose() }
         failure = nil
         noted = nil
         retry.works(since: environment.now())
@@ -374,6 +379,14 @@ public final class CameraController {
         configured = nil
         guard await reconfigure() else { return false }
         return await startSession()
+    }
+
+    /// While it starts, `use` only writes a change down.
+    private func tookEveryChange() async -> Bool {
+        while !isSessionDown, isScreenOpen, given?.settings != book.current || given?.lensID != lensID {
+            guard !isLent, await reconfigure() else { return false }
+        }
+        return !isSessionDown && isScreenOpen
     }
 
     private func seesFrames() async -> Bool {
@@ -544,10 +557,10 @@ public final class CameraController {
 
     /// Why a lens that has this rate cannot be used now; `nil` = it can.
     public func refusal(forLens id: String) -> ChangeRefusal? {
-        guard state.isRunning, let active, let colour = running?.plan.second?.format.colour, colour != .rec709,
-            capabilities.lens(id)?.has(colour, fps: active.fps, at: active.resolution) != true
+        guard state.isRunning, let active, filmed != .rec709,
+            capabilities.lens(id)?.has(filmed, fps: active.fps, at: active.resolution) != true
         else { return nil }
-        return .lensWithout(colour, fps: active.fps)
+        return .lensWithout(filmed, fps: active.fps)
     }
 
     /// - Returns: whether the lens is in use now.
@@ -707,6 +720,14 @@ public final class CameraController {
         if isWriting { recordingSince = environment.now() }
         apply(isWriting ? .started : .startFailed)
         if !isWriting, isSessionDown { lose() }
+        await takeWaitingColours()
+    }
+
+    /// A take is over: the camera takes the colours kept away from it
+    /// (`reconfigureNow`).
+    private func takeWaitingColours() async {
+        guard given == nil, !state.isWriting, state != .off, !state.isUnavailable, !isSessionDown else { return }
+        await goBack()
     }
 
     private var canRecord: Bool { (state == .ready || state.isInterrupted) && !isSessionInterrupted }
@@ -872,6 +893,7 @@ public final class CameraController {
         checkSpace()
         remember()
         handOver(saved)
+        await takeWaitingColours()
     }
 
     /// Writes down how the files ended, as far as they have.
@@ -985,7 +1007,9 @@ public final class CameraController {
     public var conditions: SaveConditions {
         let lens = capabilities.lens(lensID)
         let colours = VideoColour.allCases.filter { colour in
-            active.map { lens?.has(colour, fps: $0.fps, at: $0.resolution) == true } ?? (colour == .rec709)
+            // The files that are being opened get the frames of now.
+            if state == .opening, colour != .rec709, colour != filmed { return false }
+            return active.map { lens?.has(colour, fps: $0.fps, at: $0.resolution) == true } ?? (colour == .rec709)
         }
         return SaveConditions(
             regia: environment.regia(), colours: Set(colours),
@@ -1057,7 +1081,9 @@ public final class CameraController {
             var used = settings
             let hasColour =
                 capabilities.lens(lensID)?.has(settings.fileFormat.colour, fps: fps, at: settings.resolution) ?? false
-            if !hasColour { used.saveFormat = .standard }
+            // Nor does a take change colours half way: they come after it.
+            let waits = recording != nil && hasColour && settings.fileFormat.colour != filmed
+            if !hasColour || waits { used.saveFormat = .standard }
             let file = used.fileFormat
             try driver.setLUT(table, intensity: settings.lutIntensity, inVideo: settings.lutInVideo)
             let wanted = Configured(
@@ -1068,7 +1094,7 @@ public final class CameraController {
             if !isDone {
                 let isSameLens = configured?.lensID == wanted.lensID
                 let began = ContinuousClock.now
-                configured = nil
+                (configured, given) = (nil, nil)
                 // The light of before was that of the camera of before.
                 endAdjusting()
                 active = try await driver.configure(
@@ -1082,11 +1108,13 @@ public final class CameraController {
                 }
                 configured = wanted
                 configured?.microphone = hasMicrophone
+                filmed = wanted.colour
                 // The camera starts again from its own zoom and from
                 // automatic: the screen must not say otherwise.
                 isFocusLocked = false
                 zoom = isSameLens && zoom != 1 ? await driver.setZoom(zoom) : 1
             }
+            given = waits ? nil : (settings: settings, lensID: wanted.lensID)
         } catch {
             note(.configure, ErrorCause.chain(error))
             return false
