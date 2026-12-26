@@ -92,6 +92,7 @@ private struct SettingsPageContent: View {
                 case .file: FilePage(host: host, controller: controller)
                 case .saveFormat: SaveFormatPage(host: host, controller: controller)
                 case .savePlace: SavePlacePage(host: host, controller: controller)
+                case .buttons: ButtonsPage(host: host)
                 case .phone: EmptyView()
                 }
             }

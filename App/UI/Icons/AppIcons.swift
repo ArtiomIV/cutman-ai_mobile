@@ -45,6 +45,7 @@ struct PlainIcon: View {
         case back, forward, close, plus, check, more, info, edit
         case monitor, qr, wifi, usb, moon, file, gallery, film
         case compare, zebra, audio, antiflicker
+        case buttons, volumeUp, volumeDown
     }
 
     let name: Name
@@ -67,6 +68,7 @@ struct PlainIcon: View {
 extension PlainIcon.Name {
     /// The frame of a picture, common to four of them.
     private static let picture = Path.box(3.5, 5, 17, 14, corner: 2.2)
+    private static let speaker = Path(svg: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z")
 
     var path: Path {
         switch self {
@@ -95,6 +97,9 @@ extension PlainIcon.Name {
         case .zebra: Self.picture + Path(svg: "M7 19l7-14M12 19l7-13M4 15l5-10")
         case .audio: Path(svg: "M5 10v4M9 6.5v11M13 9v6M17 4.5v15M21 10.5v3")
         case .antiflicker: Path(svg: "M3 12c1.5-6 3-6 4.5 0s3 6 4.5 0 3-6 4.5 0 3 6 4.5 0")
+        case .buttons: .box(7, 3, 10, 18, corner: 2.4) + Path(svg: "M4.3 7v3.5M4.3 13v3.5M19.7 12v5")
+        case .volumeUp: Self.speaker + Path(svg: "M15.5 12h5M18 9.5v5")
+        case .volumeDown: Self.speaker + Path(svg: "M15.5 12h5")
         }
     }
 }

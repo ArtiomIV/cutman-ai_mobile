@@ -1277,6 +1277,176 @@
         }
       }
     },
+    "A destra il **Controllo fotocamera**." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the right, **Camera Control**."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A destra il **Controllo fotocamera**."
+          }
+        }
+      }
+    },
+    "A sinistra il **volume**, su e giù." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the left, **volume** up and down."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A sinistra il **volume**, su e giù."
+          }
+        }
+      }
+    },
+    "Con «Registra con i pulsanti» spento tornano a fare quello che fanno in iOS." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With “Record with the buttons” off they do what they do in iOS."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con «Registra con i pulsanti» spento tornano a fare quello che fanno in iOS."
+          }
+        }
+      }
+    },
+    "Funzionano solo con la camera davanti: con una finestra aperta non fanno partire niente." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They work only with the camera in front: with a window open they start nothing."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funzionano solo con la camera davanti: con una finestra aperta non fanno partire niente."
+          }
+        }
+      }
+    },
+    "iOS non li distingue. Spento: non fanno niente" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS can't tell them apart. Off: they do nothing"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS non li distingue. Spento: non fanno niente"
+          }
+        }
+      }
+    },
+    "Per registrare con i pulsanti serve iOS 17.2 o successivo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording with the buttons needs iOS 17.2 or later."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per registrare con i pulsanti serve iOS 17.2 o successivo."
+          }
+        }
+      }
+    },
+    "Pulsanti" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buttons"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsanti"
+          }
+        }
+      }
+    },
+    "Registra con i pulsanti" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record with the buttons"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra con i pulsanti"
+          }
+        }
+      }
+    },
+    "Senza volume su" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without volume up"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senza volume su"
+          }
+        }
+      }
+    },
+    "Serve iOS 17.2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs iOS 17.2"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve iOS 17.2"
+          }
+        }
+      }
+    },
     "Si usa %@: può lampeggiare con le luci a %@ Hz" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10325,6 +10495,40 @@
         }
       }
     },
+    "Solo volume su" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume up only"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo volume su"
+          }
+        }
+      }
+    },
+    "Spento: non fa niente" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: does nothing"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spento: non fa niente"
+          }
+        }
+      }
+    },
     "SSD collegato" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12450,6 +12654,23 @@
         }
       }
     },
+    "Un tocco parte, un altro ferma" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One press starts, another stops"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un tocco parte, un altro ferma"
+          }
+        }
+      }
+    },
     "Usa la regia" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12752,6 +12973,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video senza audio"
+          }
+        }
+      }
+    },
+    "Volume giù" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume down"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume giù"
+          }
+        }
+      }
+    },
+    "Volume giù e Controllo fotocamera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume down and Camera Control"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume giù e Controllo fotocamera"
+          }
+        }
+      }
+    },
+    "Volume su" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume up"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume su"
           }
         }
       }

@@ -19,13 +19,19 @@ struct SettingsHome: View {
         }
         .disabled(model.isCameraRecording)
         .accessibilityIdentifier("settings.evening")
+        row(.buttons)
+        row(.phone)
+    }
+
+    private func row(_ page: SettingsPage) -> some View {
         Button {
-            host.settingsPage = .phone
+            host.settingsPage = page
         } label: {
             HStack(spacing: 12) {
-                PlainIcon(.info).frame(width: 24, height: 24)
-                Text(SettingsPage.phone.title).font(.callout.weight(.semibold))
+                page.icon(host).frame(width: 24, height: 24)
+                Text(page.title).font(.callout.weight(.semibold))
                 Spacer(minLength: 8)
+                Text(page.value(host)).condensed(.callout).foregroundStyle(Palette.yellow).lineLimit(1).minimumScaleFactor(0.7)
                 PlainIcon(.forward).frame(width: 18, height: 18)
             }
             .foregroundStyle(Palette.text)
@@ -35,7 +41,11 @@ struct SettingsHome: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("settings.phone")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(page.title)
+        .accessibilityValue(page.value(host))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("settings.\(page.rawValue)")
     }
 
     private func tile(_ page: SettingsPage) -> some View {
@@ -74,6 +84,7 @@ struct SettingsList: View {
 
     var body: some View {
         ScrollView {
+            // Nine rows in the height of an iPhone lying down (S14).
             VStack(spacing: 2) {
                 ForEach(SettingsPage.list) { row($0) }
                 Toggle(isOn: EveningSwitch.isOn(model)) {
@@ -85,7 +96,7 @@ struct SettingsList: View {
                 }
                 .tint(Palette.switchOn)
                 .padding(.horizontal, 12)
-                .frame(minHeight: 44)
+                .frame(minHeight: 40)
                 .disabled(model.isCameraRecording)
                 .opacity(model.isCameraRecording ? 0.45 : 1)
                 .accessibilityLabel("Modalità serata")
@@ -116,7 +127,7 @@ struct SettingsList: View {
             }
             .foregroundStyle(isOpen ? Palette.yellow : Palette.text)
             .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            .frame(minHeight: 40)
             .background(isOpen ? Palette.border : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
         }

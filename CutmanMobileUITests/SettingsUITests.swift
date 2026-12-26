@@ -52,7 +52,7 @@ final class SettingsUITests: CutmanUITestCase {
         keepScreenshot(of: app, named: "impostazioni-formato")
         app.buttons["sheet.back"].tap()
         waitFor("value == '1080p · 30 fps'", tile)
-        for page in ["stabilization", "light", "lut", "preset", "file", "phone"] {
+        for page in ["stabilization", "light", "lut", "preset", "file", "buttons", "phone"] {
             app.buttons["settings.\(page)"].tap()
             XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
             keepScreenshot(of: app, named: "impostazioni-\(page)")
@@ -64,7 +64,7 @@ final class SettingsUITests: CutmanUITestCase {
     }
 
     /// Every sheet, and every page of the settings, has the same frame; the
-    /// tiles are all in sight with room for one more row.
+    /// home is all in sight.
     func testTheSheetKeepsItsSize() throws {
         continueAfterFailure = false
         let app = launch("cameraReady")
@@ -74,8 +74,8 @@ final class SettingsUITests: CutmanUITestCase {
         let frame = sheet.frame
         XCTAssertEqual(frame.height / app.frame.height, 0.75, accuracy: 0.03)
         let last = app.buttons["settings.phone"].frame
-        XCTAssertLessThanOrEqual(last.maxY + 12 + 52, frame.maxY - 26 + 0.5, "one more row would scroll")
-        for page in ["format", "stabilization", "light", "lut", "preset", "file", "phone"] {
+        XCTAssertLessThanOrEqual(last.maxY, frame.maxY - 26 + 0.5, "the home scrolls")
+        for page in ["format", "stabilization", "light", "lut", "preset", "file", "buttons", "phone"] {
             app.buttons["settings.\(page)"].tap()
             XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
             XCTAssertEqual(sheet.frame, frame, page)
@@ -105,7 +105,7 @@ final class SettingsUITests: CutmanUITestCase {
         open("settings", app)
         XCTAssertTrue(element(app, "settings.page.format").exists)
         XCTAssertFalse(app.buttons["sheet.back"].exists)
-        for page in ["stabilization", "light", "lut", "preset", "file", "phone", "format"] {
+        for page in ["stabilization", "light", "lut", "preset", "file", "buttons", "phone", "format"] {
             let row = app.buttons["settings.\(page)"]
             XCTAssertTrue(row.isHittable, page)
             row.tap()
@@ -114,6 +114,64 @@ final class SettingsUITests: CutmanUITestCase {
             keepScreenshot(of: app, named: "impostazioni-\(page)-land")
         }
         XCTAssertTrue(app.switches["settings.evening"].exists)
+    }
+
+    /// «Pulsanti»: the main switch, one for each button iOS tells apart, and
+    /// none left turns all of it off.
+    func testTheButtons() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraReady", landscape: landscape)
+            waitForCamera(app)
+            open("settings", app)
+            let way = app.buttons["settings.buttons"]
+            XCTAssertEqual(way.value as? String, "Registra")
+            way.tap()
+            let all = app.switches["buttons.on"], up = app.switches["buttons.volumeUp"], others = app.switches["buttons.others"]
+            XCTAssertTrue(all.waitForExistence(timeout: 5))
+            XCTAssertTrue(others.label.contains("Volume giù e Controllo fotocamera"), others.label)
+            XCTAssertEqual([all, up, others].map { $0.value as? String }, ["1", "1", "1"])
+            keepScreenshot(of: app, named: landscape ? "pulsanti-land" : "pulsanti")
+            flip(up, in: app)
+            waitFor("value == '0'", up)
+            XCTAssertEqual(all.value as? String, "1")
+            keepScreenshot(of: app, named: landscape ? "pulsanti-senza-su-land" : "pulsanti-senza-su")
+            flip(others, in: app)
+            waitFor("value == '0'", all)
+            waitFor("isEnabled == false", up)
+            keepScreenshot(of: app, named: landscape ? "pulsanti-spenti-land" : "pulsanti-spenti")
+            if !landscape {
+                app.buttons["sheet.back"].tap()
+                waitFor("value == 'Spenti'", way)
+                way.tap()
+            }
+            flip(all, in: app)
+            waitFor("value == '1'", up)
+            XCTAssertEqual(others.value as? String, "1")
+        }
+    }
+
+    /// The page on the phones that have less, and in English.
+    func testTheButtonsOfOtherPhones() throws {
+        continueAfterFailure = false
+        for (phone, language) in [("volume", "it"), ("none", "it"), (nil, "en")] {
+            let app = launch("cameraSettings", language: language, ["-cutmanPage", "buttons"] + (phone.map { ["-cutmanButtons", $0] } ?? []))
+            XCTAssertTrue(app.switches["buttons.on"].waitForExistence(timeout: 60))
+            XCTAssertEqual(app.switches["buttons.on"].isEnabled, phone != "none")
+            XCTAssertEqual(app.switches["buttons.others"].exists, phone != "none")
+            if phone == "volume" {
+                XCTAssertFalse(app.switches["buttons.others"].label.contains("Controllo fotocamera"))
+            }
+            keepScreenshot(of: app, named: "pulsanti-\(phone ?? language)")
+        }
+    }
+
+    /// The knob: a tap in the middle of a wide switch does not turn it.
+    private func flip(_ card: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 where !card.isHittable {
+            if card.frame.midY > app.frame.midY { app.swipeUp() } else { app.swipeDown() }
+        }
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
 
     /// The most stabilized one is chosen from its drawing.
