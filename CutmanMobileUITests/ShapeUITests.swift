@@ -133,10 +133,16 @@ final class ShapeUITests: CutmanUITestCase {
     /// Lying down `isHittable` is not to be trusted: the frames are.
     private func scroll(_ app: XCUIApplication, to tile: XCUIElement) {
         let bar = element(app, "settings.minutes")
-        for _ in 0..<6 where tile.frame.maxY > bar.frame.minY {
-            scrollThePage(app)
+        let finger = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.72))
+        // Only as far as it takes, and held at the end: a page let go runs on.
+        for _ in 0..<4 where tile.frame.maxY > bar.frame.minY - 16 {
+            let way = min(tile.frame.maxY - bar.frame.minY + 40, 180)
+            finger.press(
+                forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -way)), withVelocity: .slow,
+                thenHoldForDuration: 0.3)
         }
         XCTAssertLessThanOrEqual(tile.frame.maxY, bar.frame.minY)
+        XCTAssertGreaterThan(tile.frame.minY, 66, "under the title")
     }
 
     private func touch(_ tile: XCUIElement) {
