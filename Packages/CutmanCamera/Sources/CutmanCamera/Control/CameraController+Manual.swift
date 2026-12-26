@@ -21,7 +21,7 @@ extension CameraController {
     }
 
     /// Whether a fixed value is not the one in use: a limit of the lens or of
-    /// the rate, or the antiflicker.
+    /// the rate.
     public func isLimited(_ control: ManualControl) -> Bool {
         guard let used = settingsInUse else { return false }
         switch control {

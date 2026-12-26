@@ -8,11 +8,13 @@ extension CameraSettings {
         "\(resolution.text)/\(wantedFPS) · ISO \(Self.text(iso: iso)) · \(lutID == nil ? String(localized: "Nessun LUT") : lutName(lutID))"
     }
 
-    /// «4K · 30 fps · ISO 1600 · tempo 1/100 · LUT Contrasto»: what «Nuovo
-    /// preset» is about to save. Only what is not automatic, after the ISO.
+    /// «4K · 30 fps · ISO 1600 · tempo 1/100 · 50 Hz · LUT Contrasto»: what «Nuovo
+    /// preset» is about to save. After the ISO only what is not automatic, and
+    /// the antiflicker.
     public func longSummary(lutName: (String?) -> String) -> String {
         var parts = ["\(resolution.text)", "\(wantedFPS) fps", "ISO \(Self.text(iso: iso))"]
         if case .fixed(let seconds) = shutter { parts.append(String(localized: "tempo \(Self.text(shutter: seconds))")) }
+        if let hertz = antiflicker.text { parts.append(hertz) }
         if focus != .auto { parts.append(String(localized: "fuoco \(Self.text(focus: focus))")) }
         if whiteBalance != .auto { parts.append(Self.text(white: whiteBalance)) }
         if let lutID {
@@ -38,7 +40,7 @@ extension CameraSettings {
         compare(.stabilization, { $0.stabilization.text }, stabilization == preset.stabilization)
         compare(.iso, { Self.text(iso: $0.iso) }, iso == preset.iso)
         compare(.shutter, { Self.text(shutter: $0.shutter) }, shutter == preset.shutter)
-        compare(.antiflicker, { onOff($0.antiflicker) }, antiflicker == preset.antiflicker)
+        compare(.antiflicker, { $0.antiflicker.text ?? onOff(false) }, antiflicker == preset.antiflicker)
         compare(.focus, { Self.text(focus: $0.focus) }, focus == preset.focus)
         compare(.whiteBalance, { Self.text(white: $0.whiteBalance) }, whiteBalance == preset.whiteBalance)
         compare(.lut, { lutName($0.lutID) }, lutID == preset.lutID)

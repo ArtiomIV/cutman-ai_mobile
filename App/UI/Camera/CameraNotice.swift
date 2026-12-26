@@ -305,8 +305,8 @@ enum CameraWords {
             : String(localized: "La regia li ha già ricevuti, ma in galleria non ci sono: restano solo in regia.")
     }
 
-    /// «4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K»: what a preset
-    /// is, with only what is fixed after the ISO.
+    /// «4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 50 Hz · 4500K»: what a
+    /// preset is; after the ISO only what is fixed, and the antiflicker.
     static func values(_ settings: CameraSettings, lutName: (String?) -> String) -> String {
         var parts = [
             "\(resolution(settings.resolution)) \(settings.wantedFPS)",
@@ -315,6 +315,7 @@ enum CameraWords {
             settings.iso.value == nil ? String(localized: "ISO auto") : "ISO \(CameraSettings.text(iso: settings.iso))",
         ]
         if settings.shutter.value != nil { parts.append(CameraSettings.text(shutter: settings.shutter)) }
+        if let hertz = settings.antiflicker.text { parts.append(hertz) }
         if settings.focus.value != nil { parts.append(String(localized: "Fuoco \(CameraSettings.text(focus: settings.focus))")) }
         if settings.whiteBalance.value != nil { parts.append(tight(CameraSettings.text(white: settings.whiteBalance))) }
         if settings.saveFormat.isLog { parts.append(settings.saveFormat.name) }

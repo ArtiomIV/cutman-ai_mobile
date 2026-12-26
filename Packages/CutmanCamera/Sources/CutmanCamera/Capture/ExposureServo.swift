@@ -1,7 +1,7 @@
 import Foundation
 
 /// iOS locks ISO and shutter together or drives both. When the operator fixes
-/// one, or wants no 50 Hz bands, the app drives the other: this is the rule,
+/// one, or wants no bands, the app drives the other: this is the rule,
 /// one step at a time, from how far the picture is from the metered target.
 public struct ExposureServo: Sendable, Equatable {
     /// Nearer than this (EV) nothing moves: no pumping.
@@ -27,8 +27,7 @@ public struct ExposureServo: Sendable, Equatable {
         shutterRange = format.exposure.lowerBound...longest
         let range = shutterRange
         steps =
-            settings.antiflicker && fitted.shutter == .auto
-            ? Antiflicker50Hz.shutters(fps: fps).filter { range.contains($0) } : []
+            fitted.shutter == .auto ? settings.antiflicker.automaticShutters(fps: fps, in: range) : []
         if iso == .auto, shutter == .auto, steps.isEmpty { return nil }
     }
 

@@ -123,7 +123,12 @@ extension CameraHost {
     func line(for control: ManualControl) -> (text: String, isWarning: Bool) {
         guard let controller else { return ("", false) }
         let chosen = controller.book.current
+        let lights = limits?.antiflicker
         if controller.isLimited(control) {
+            if control == .shutter, case .mayFlicker(_, let mains)? = lights {
+                let wanted = CameraSettings.text(shutter: chosen.shutter)
+                return (String(localized: "Hai scelto \(wanted), qui si usa \(controller.text(control)): può lampeggiare con le luci a \(String(mains)) Hz."), true)
+            }
             let wanted =
                 switch control {
                 case .iso: "ISO \(CameraSettings.text(iso: chosen.iso))"
@@ -133,9 +138,9 @@ extension CameraHost {
                 }
             return (String(localized: "Hai scelto \(wanted), qui si usa \(controller.text(control)): di più non si può con questo formato."), true)
         }
-        if let state = limits?.antiflicker, let text = state.text {
+        if let state = lights, let text = state.text {
             switch (control, state) {
-            case (.shutter, .limits): return (text, false)
+            case (.shutter, .automatic): return (text, false)
             case (.shutter, _), (.iso, .notWithFixedISO): return (text, true)
             default: break
             }

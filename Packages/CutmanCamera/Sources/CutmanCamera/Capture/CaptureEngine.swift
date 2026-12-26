@@ -427,9 +427,11 @@
             guard let target = next ?? (device.exposureMode == .custom ? nil : (iso: device.iso, shutter: now)),
                 target.iso.isFinite, target.shutter.isFinite, (try? device.lockForConfiguration()) != nil
             else { return }
-            // The format's own limits: a hair outside is an exception.
+            // The format's own limits: a hair outside is an exception. A hair
+            // longer than the frame (1/60 at 60 fps) would slow the video.
             let format = device.activeFormat
-            let duration = CMTime(seconds: target.shutter, preferredTimescale: 1_000_000_000)
+            let duration = min(
+                CMTime(seconds: target.shutter, preferredTimescale: 1_000_000_000), device.activeVideoMaxFrameDuration)
             device.setExposureModeCustom(
                 duration: min(max(duration, format.minExposureDuration), format.maxExposureDuration),
                 iso: target.iso.clamped(to: format.minISO...format.maxISO), completionHandler: nil)

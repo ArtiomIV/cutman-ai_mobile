@@ -61,7 +61,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .light:
             let iso = settings.iso.value == nil
                 ? String(localized: "ISO auto") : "ISO \(CameraSettings.text(iso: settings.iso))"
-            return iso + (settings.antiflicker ? " · 50 Hz" : "")
+            return iso + (settings.antiflicker.text.map { " · \($0)" } ?? "")
         case .lut: return controller.lutName(settings.lutID)
         case .preset:
             return controller.book.active.map { $0.name + (controller.book.isModified

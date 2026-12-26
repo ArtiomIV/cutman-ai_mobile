@@ -21,13 +21,15 @@ struct SettingsPageTests {
         #expect(await rig.host.createPreset(named: "Interno") == nil)
         await rig.host.change {
             $0.iso = .fixed(640)
-            $0.antiflicker = false
+            $0.antiflicker = .off
             $0.resolution = .hd1080
             $0.wantedFPS = 120
         }
         #expect(value(.format) == "1080p · 120 fps")
         #expect(value(.stabilization) == "Spenta", "above 60 there is none, whatever was chosen")
         #expect(value(.light) == "ISO 640" && value(.lut) == "Contrasto")
+        await rig.host.change { $0.antiflicker = .hz60 }
+        #expect(value(.light) == "ISO 640 · 60 Hz")
         #expect(value(.preset) == "Interno · modificato")
         rig.host.save(to: .noCopy)
         #expect(value(.file) == "Solo regia")
@@ -53,15 +55,24 @@ struct SettingsPageTests {
         #expect(fast.used == .off && fast.reason?.contains("120 fps") == true)
     }
 
-    @Test("a preset in one line: only what is fixed, after the ISO")
+    @Test("the line under «Antisfarfallio», one for each choice")
+    func lights() {
+        #expect(LightPage.detail(.off) == "Le luci del palazzetto possono lampeggiare nel video.")
+        #expect(LightPage.detail(.hz50) == "Italia ed Europa. Su Auto usa 1/50 e 1/100.")
+        #expect(LightPage.detail(.hz60) == "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120.")
+    }
+
+    @Test("a preset in one line: only what is fixed, after the ISO, and the antiflicker")
     func values() {
         var settings = CameraSettings()
         let name: (String?) -> String = { _ in "Contrasto" }
-        #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Nessun LUT · Standard · ISO auto")
+        #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Nessun LUT · Standard · ISO auto · 50 Hz")
         settings.lutID = "x"
         settings.iso = .fixed(640)
         settings.shutter = .fixed(1 / 100)
         settings.whiteBalance = .fixed(WhiteBalance(kelvin: 4500))
+        #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 50 Hz · 4500K")
+        settings.antiflicker = .off
         #expect(CameraWords.values(settings, lutName: name) == "4K 30 · Contrasto · Standard · ISO 640 · 1/100 · 4500K")
         settings.saveFormat = .log
         #expect(CameraWords.values(settings, lutName: name).hasSuffix("4500K · Log"), "«Salva» is part of a preset")

@@ -136,12 +136,3 @@ public struct CameraCapabilities: Codable, Sendable, Equatable {
         lens(id)?.formats.first { $0.resolution == resolution && $0.supports(fps: fps) }
     }
 }
-
-/// 50 Hz mains light pulses 100 times a second: a shutter of a whole number of
-/// pulses shows no bands.
-public enum Antiflicker50Hz {
-    /// Seconds, longest first; empty when the frame is too short (120 fps).
-    public static func shutters(fps: Int) -> [Double] {
-        [1.0 / 50, 1.0 / 100].filter { $0 <= 1.0 / Double(fps) + 1e-9 }
-    }
-}

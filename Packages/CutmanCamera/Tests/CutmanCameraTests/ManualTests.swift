@@ -28,9 +28,9 @@ struct ManualLimitsTests {
         }
     }
 
-    @Test(arguments: [(25, 25), (30, 30), (50, 50), (60, 60), (120, 125)])
+    @Test(arguments: [(25, 25), (30, 30), (50, 50), (60, 60), (120, 120)])
     func neverLongerThanTheFrame(fps: Int, longest: Int) {
-        let scale = limits(fps: fps) { $0.antiflicker = false }.shutter
+        let scale = limits(fps: fps).shutter
         #expect(scale.stops.first == 1 / Double(longest))
         #expect(scale.stops.last == 1.0 / 8000)
         #expect(scale.position(of: scale.stops[0]) == 0 && scale.position(of: 1.0 / 8000) == 1)
@@ -44,16 +44,63 @@ struct ManualLimitsTests {
     }
 
     @Test func antiflicker() {
-        #expect(limits(fps: 30).shutter.stops == [0.02, 0.01])
-        #expect(limits(fps: 30).antiflicker == .limits([0.02, 0.01]))
-        #expect(limits(fps: 60).shutter.stops == [0.01])
-        #expect(limits(fps: 60).shutter.value(at: 0.9) == 0.01)
-        #expect(limits(fps: 60).antiflicker.text == "Antisfarfallio: con questi FPS solo tempo 1/100.")
+        #expect(limits(fps: 30).antiflicker == .automatic([0.02, 0.01]))
+        #expect(limits(fps: 30).antiflicker.text == "Antisfarfallio: su Auto usa 1/50 e 1/100.")
+        #expect(limits(fps: 60).antiflicker.text == "Antisfarfallio: con questi FPS su Auto usa solo 1/100.")
+        #expect(limits(fps: 60) { $0.antiflicker = .hz60 }.antiflicker.text == "Antisfarfallio: su Auto usa 1/60 e 1/120.")
         #expect(limits(fps: 120).antiflicker == .tooFast(fps: 120))
-        #expect(limits(fps: 120).shutter.stops.count > 1, "free again")
-        #expect(limits(fps: 30) { $0.iso = .fixed(400) }.antiflicker == .notWithFixedISO)
-        #expect(limits(fps: 30) { $0.iso = .fixed(400); $0.shutter = .fixed(0.01) }.antiflicker == .limits([0.02, 0.01]))
-        #expect(limits(fps: 30) { $0.antiflicker = false }.antiflicker.text == nil)
+        #expect(limits(fps: 120) { $0.antiflicker = .hz60 }.antiflicker == .automatic([1.0 / 120]))
+        #expect(limits(fps: 30) { $0.iso = .fixed(400) }.antiflicker == .notWithFixedISO([0.02, 0.01]))
+        #expect(limits(fps: 30) { $0.iso = .fixed(400) }.antiflicker.text?.hasSuffix("fissa il tempo a 1/50 o 1/100.") == true)
+        #expect(limits(fps: 60) { $0.iso = .fixed(400) }.antiflicker.text?.hasSuffix("fissa il tempo a 1/100.") == true)
+        #expect(limits(fps: 30) { $0.iso = .fixed(400); $0.shutter = .fixed(0.01) }.antiflicker == .safe)
+        #expect(limits(fps: 30) { $0.antiflicker = .off }.antiflicker.text == nil)
+    }
+
+    /// The antiflicker never takes a shutter away.
+    @Test(arguments: [25, 30, 50, 60, 120]) func theSameShuttersWithAnyLights(fps: Int) {
+        let free = limits(fps: fps) { $0.antiflicker = .off }.shutter
+        #expect(free.stops.count > 15)
+        for lights in Antiflicker.allCases { #expect(limits(fps: fps) { $0.antiflicker = lights }.shutter == free) }
+    }
+
+    @Test func aShutterByHandIsOnlyWarnedOf() {
+        func state(_ lights: Antiflicker, _ by: Double, fps: Int = 30) -> AntiflickerState {
+            limits(fps: fps) { $0.antiflicker = lights; $0.shutter = .fixed(1 / by) }.antiflicker
+        }
+        #expect(state(.hz50, 250).text == "1/250 può lampeggiare con le luci a 50 Hz")
+        #expect(state(.hz60, 100).text == "1/100 può lampeggiare con le luci a 60 Hz")
+        #expect(state(.hz50, 100) == .safe && state(.hz60, 120) == .safe && state(.hz60, 30) == .safe)
+        #expect(AntiflickerState.safe.text == nil)
+        #expect(state(.off, 250) == .off)
+        #expect(state(.hz50, 500, fps: 120) == .mayFlicker(shutter: 1.0 / 500, mains: 50))
+        // Said of the one in use: 1/50 does not fit in a frame at 60.
+        #expect(state(.hz50, 50, fps: 60) == .mayFlicker(shutter: 1.0 / 60, mains: 50))
+    }
+
+    @Test func quickShutters() {
+        func quick(_ lights: Antiflicker, fps: Int) -> [String] {
+            limits(fps: fps) { $0.antiflicker = lights }.quickShutters.map { $0.text + ($0.isSafe ? "*" : "") }
+        }
+        #expect(quick(.hz50, fps: 30) == ["1/50*", "1/100*", "1/250", "1/500", "1/1000"])
+        #expect(quick(.off, fps: 30) == ["1/50", "1/100", "1/250", "1/500", "1/1000"])
+        #expect(quick(.hz60, fps: 30) == ["1/60*", "1/120*", "1/250", "1/500", "1/1000"])
+        #expect(quick(.hz50, fps: 60) == ["1/100*", "1/250", "1/500", "1/1000"])
+        #expect(quick(.hz60, fps: 60) == ["1/60*", "1/120*", "1/250", "1/500", "1/1000"])
+        #expect(quick(.hz50, fps: 120) == ["1/250", "1/500", "1/1000"])
+        #expect(quick(.hz60, fps: 120) == ["1/120*", "1/250", "1/500", "1/1000"])
+    }
+
+    @Test func marksOnTheSlider() {
+        func marked(_ lights: Antiflicker, fps: Int) -> [Int] {
+            let all = limits(fps: fps) { $0.antiflicker = lights }
+            let last = Double(all.shutter.stops.count - 1)
+            return all.safeShutterMarks.map { Int((1 / all.shutter.stops[Int(($0 * last).rounded())]).rounded()) }
+        }
+        #expect(marked(.hz50, fps: 30) == [50, 100] && marked(.hz50, fps: 25) == [25, 50, 100])
+        #expect(marked(.hz60, fps: 30) == [30, 40, 60, 120] && marked(.hz60, fps: 120) == [120])
+        #expect(marked(.hz50, fps: 120).isEmpty && marked(.off, fps: 30).isEmpty)
+        #expect(limits(fps: 120) { $0.antiflicker = .hz60 }.safeShutterMarks == [0], "the longest, on the left")
     }
 
     @Test func fittedIsAlwaysANumber() {
@@ -71,17 +118,14 @@ struct ManualLimitsTests {
         #expect(Double.nan.clamped(to: 1...2) == 1)
     }
 
-    @Test func aFixedShutterObeysTheAntiflicker() {
+    @Test(arguments: Antiflicker.allCases, [25, 30, 50, 60, 120])
+    func aFixedShutterIsLimitedOnlyByTheFrame(lights: Antiflicker, fps: Int) {
         var settings = CameraSettings()
-        settings.shutter = .fixed(1.0 / 250)
-        #expect(settings.fitted(to: format, fps: 30).shutter == .fixed(0.01))
-        settings.shutter = .fixed(1.0 / 25)
-        #expect(settings.fitted(to: format, fps: 30).shutter == .fixed(0.02))
-        #expect(settings.fitted(to: format, fps: 60).shutter == .fixed(0.01))
-        #expect(settings.fitted(to: format, fps: 120).shutter == .fixed(1.0 / 120), "none without bands: the frame")
-        settings.antiflicker = false
-        settings.shutter = .fixed(1.0 / 250)
-        #expect(settings.fitted(to: format, fps: 30).shutter == .fixed(1.0 / 250))
+        settings.antiflicker = lights
+        for stop in ShutterScale(range: format.exposure, fps: 25).stops {
+            settings.shutter = .fixed(stop)
+            #expect(settings.fitted(to: format, fps: fps).shutter == .fixed(min(stop, 1 / Double(fps))))
+        }
     }
 }
 
@@ -104,7 +148,7 @@ struct TapPlanTests {
         let format = CameraCapabilities.twoLenses.lenses[0].formats[0]
         for (iso, shutter) in [(true, false), (false, true), (true, true)] {
             var settings = CameraSettings()
-            settings.antiflicker = false
+            settings.antiflicker = .off
             if iso { settings.iso = .fixed(400) }
             if shutter { settings.shutter = .fixed(0.01) }
             #expect(ExposureServo(settings: settings, format: format, fps: 30) != nil)
@@ -202,10 +246,28 @@ struct ManualControllerTests {
         #expect(camera.settingsInUse?.iso == .fixed(3200) && camera.isLimited(.iso) && camera.text(.iso) == "3200")
         #expect(!camera.isLimited(.shutter))
         await camera.change { $0.wantedFPS = 60 }
-        #expect(camera.isLimited(.shutter) && camera.text(.shutter) == "1/100")
-        #expect(camera.manualLimits?.shutter.stops == [0.01])
+        #expect(camera.isLimited(.shutter) && camera.text(.shutter) == "1/60", "the whole frame")
+        #expect(camera.manualLimits?.antiflicker == .mayFlicker(shutter: 1.0 / 60, mains: 50))
         await camera.change { $0.wantedFPS = 30 }
         #expect(!camera.isLimited(.shutter) && camera.text(.shutter) == "1/50")
+        // One that fits is the same at every rate.
+        await camera.change { $0.shutter = .fixed(1.0 / 250) }
+        for fps in [25, 60, 120, 30] {
+            await camera.change { $0.wantedFPS = fps }
+            #expect(!camera.isLimited(.shutter) && camera.text(.shutter) == "1/250")
+        }
+    }
+
+    /// The hand and the lights do not touch each other.
+    @Test func otherLightsLeaveTheShutter() async throws {
+        let camera = try await opened()
+        await camera.change { $0.shutter = .fixed(1.0 / 250) }
+        for lights in [Antiflicker.hz60, .off, .hz50] {
+            #expect(await camera.change { $0.antiflicker = lights })
+            #expect(camera.settingsInUse?.shutter == .fixed(1.0 / 250))
+        }
+        await camera.release(.shutter)
+        #expect(camera.manualLimits?.antiflicker == .automatic([0.02, 0.01]))
     }
 
     /// The panel is still open when the app comes back.

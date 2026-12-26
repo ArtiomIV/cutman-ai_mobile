@@ -324,6 +324,23 @@
         }
       }
     },
+    "%@ può lampeggiare con le luci a %@ Hz" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ may flicker with %@ Hz lights"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ può lampeggiare con le luci a %@ Hz"
+          }
+        }
+      }
+    },
     "%@ sono in Log: non vanno in regia" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1651,53 +1668,53 @@
         }
       }
     },
-    "Antisfarfallio 50 Hz" : {
+    "Antisfarfallio: %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "50 Hz anti-flicker"
+            "value" : "Anti-flicker: %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antisfarfallio 50 Hz"
+            "value" : "Antisfarfallio: %@"
           }
         }
       }
     },
-    "Antisfarfallio: con questi FPS solo tempo %@." : {
+    "Antisfarfallio: con questi FPS su Auto usa solo %@." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anti-flicker: at this FPS only shutter %@."
+            "value" : "Anti-flicker: at this FPS Auto uses only %@."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antisfarfallio: con questi FPS solo tempo %@."
+            "value" : "Antisfarfallio: con questi FPS su Auto usa solo %@."
           }
         }
       }
     },
-    "Antisfarfallio: solo tempi 1/50 e 1/100." : {
+    "Antisfarfallio: su Auto usa %@ e %@." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anti-flicker: only shutter 1/50 and 1/100."
+            "value" : "Anti-flicker: on Auto it uses %@ and %@."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antisfarfallio: solo tempi 1/50 e 1/100."
+            "value" : "Antisfarfallio: su Auto usa %@ e %@."
           }
         }
       }
@@ -2542,19 +2559,36 @@
         }
       }
     },
-    "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a 1/50 o 1/100." : {
+    "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a %@ o %@." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With fixed ISO and Auto shutter, lights may flicker: fix the shutter at 1/50 or 1/100."
+            "value" : "With fixed ISO and Auto shutter, lights may flicker: fix the shutter at %@ or %@."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a 1/50 o 1/100."
+            "value" : "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a %@ o %@."
+          }
+        }
+      }
+    },
+    "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With fixed ISO and Auto shutter, lights may flicker: fix the shutter at %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con ISO fisso e tempo Auto le luci possono lampeggiare: fissa il tempo a %@."
           }
         }
       }
@@ -4000,6 +4034,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hai scelto %@, qui si usa %@: di più non si può con questo formato."
+          }
+        }
+      }
+    },
+    "Hai scelto %@, qui si usa %@: può lampeggiare con le luci a %@ Hz." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You chose %@, here it uses %@: it may flicker with %@ Hz lights."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai scelto %@, qui si usa %@: può lampeggiare con le luci a %@ Hz."
           }
         }
       }
@@ -5908,6 +5959,23 @@
         }
       }
     },
+    "Italia ed Europa. Su Auto usa 1/50 e 1/100." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Italy and Europe. On Auto it uses 1/50 and 1/100."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Italia ed Europa. Su Auto usa 1/50 e 1/100."
+          }
+        }
+      }
+    },
     "L'SSD lo puoi staccare." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7026,6 +7094,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le immagini Log non si convertono. Il file %@ continua."
+          }
+        }
+      }
+    },
+    "Le luci del palazzetto possono lampeggiare nel video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arena lights may flicker in the video."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le luci del palazzetto possono lampeggiare nel video."
           }
         }
       }
@@ -8716,23 +8801,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Per la copia di sicurezza in galleria."
-          }
-        }
-      }
-    },
-    "Per le luci del palazzetto: solo 1/50 e 1/100" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For arena lights: only 1/50 and 1/100"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per le luci del palazzetto: solo 1/50 e 1/100"
           }
         }
       }
@@ -11392,6 +11460,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stai registrando a %@ fps e questo obiettivo non ci arriva."
+          }
+        }
+      }
+    },
+    "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "United States and other 60 Hz countries. On Auto it uses 1/60 and 1/120."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120."
           }
         }
       }

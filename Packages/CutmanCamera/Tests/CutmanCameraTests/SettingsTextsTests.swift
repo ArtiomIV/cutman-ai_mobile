@@ -30,14 +30,20 @@ struct SettingsTextsTests {
             $0.lutID = "gone"
         }
         #expect(talk.summary(lutName: name) == "1080p/25 · ISO Auto · LUT eliminato")
-        #expect(talk.longSummary(lutName: name) == "1080p · 25 fps · ISO Auto · LUT eliminato")
+        #expect(talk.longSummary(lutName: name) == "1080p · 25 fps · ISO Auto · 50 Hz · LUT eliminato")
         #expect(CameraSettings().summary(lutName: name) == "4K/30 · ISO Auto · Nessun LUT")
         let new = settings {
             $0.iso = .fixed(1600)
             $0.shutter = .fixed(0.01)
             $0.lutID = BuiltInLUT.contrast.rawValue
         }
-        #expect(new.longSummary(lutName: name) == "4K · 30 fps · ISO 1600 · tempo 1/100 · LUT Contrasto")
+        #expect(new.longSummary(lutName: name) == "4K · 30 fps · ISO 1600 · tempo 1/100 · 50 Hz · LUT Contrasto")
+        let abroad = settings { $0.antiflicker = .hz60 }
+        #expect(abroad.longSummary(lutName: name) == "4K · 30 fps · ISO Auto · 60 Hz · Nessun LUT")
+        #expect(!settings { $0.antiflicker = .off }.longSummary(lutName: name).contains("Hz"))
+        #expect(
+            abroad.differences(from: CameraSettings(), lutName: name).map(\.text)
+                == ["Antisfarfallio: 50 Hz nel preset, 60 Hz adesso"])
     }
 
     @Test func theDifferenceOfTheSketch() throws {
@@ -64,7 +70,7 @@ struct SettingsTextsTests {
             $0.resolution = .hd1080
             $0.wantedFPS = 60
             $0.stabilization = .cinematicExtended
-            $0.antiflicker = false
+            $0.antiflicker = .off
             $0.iso = .fixed(400)
             $0.shutter = .fixed(1.0 / 250)
             $0.focus = .fixed(0.45)
@@ -80,6 +86,7 @@ struct SettingsTextsTests {
         let raw = try JSONSerialization.jsonObject(with: JSONEncoder().encode(other)) as? [String: Any]
         #expect(raw?.count == found.count, "a setting without its line")
         #expect(found.last { $0.setting == .shutter }?.text == "Tempo: Auto nel preset, 1/250 adesso")
+        #expect(found.last { $0.setting == .antiflicker }?.text == "Antisfarfallio: 50 Hz nel preset, spento adesso")
         #expect(found.last { $0.setting == .whiteBalance }?.text == "Kelvin: Auto nel preset, 5600 K, tinta -10 adesso")
         #expect(found.last { $0.setting == .lutIntensity }?.text == "Intensità del LUT: 100 % nel preset, 80 % adesso")
     }

@@ -537,13 +537,23 @@ struct CameraLooksTests {
     func lines() async throws {
         let rig = try await Self.opened()
         #expect(rig.host.line(for: .iso).text == "Più alto = più luce ma più grana.")
-        #expect(rig.host.line(for: .shutter).text == "Antisfarfallio: solo tempi 1/50 e 1/100.")
+        #expect(rig.host.line(for: .shutter).text == "Antisfarfallio: su Auto usa 1/50 e 1/100.")
         await rig.host.change { $0.iso = .fixed(1600) }
         #expect(rig.host.line(for: .iso).isWarning && rig.host.line(for: .iso).text.contains("lampeggiare"))
         await rig.host.change { $0.shutter = .fixed(1 / 500) }
-        let shutter = rig.host.line(for: .shutter)
-        #expect(shutter.isWarning && shutter.text.contains("Hai scelto 1/500, qui si usa 1/100"), "\(shutter.text)")
-        await rig.host.change { $0.antiflicker = false }
+        var shutter = rig.host.line(for: .shutter)
+        #expect(shutter.isWarning && shutter.text == "1/500 può lampeggiare con le luci a 50 Hz", "\(shutter.text)")
+        #expect(!rig.controller.isLimited(.shutter) && rig.controller.text(.shutter) == "1/500")
+        await rig.host.change { $0.shutter = .fixed(1 / 50) }
+        #expect(!rig.host.line(for: .shutter).isWarning)
+        await rig.host.change { $0.wantedFPS = 60 }
+        shutter = rig.host.line(for: .shutter)
+        #expect(
+            shutter.isWarning && shutter.text == "Hai scelto 1/50, qui si usa 1/60: può lampeggiare con le luci a 50 Hz.",
+            "\(shutter.text)")
+        await rig.host.change { $0.antiflicker = .hz60 }
+        #expect(rig.host.line(for: .shutter).text.hasPrefix("Hai scelto 1/50, qui si usa 1/60: di più"))
+        await rig.host.change { $0.antiflicker = .off; $0.shutter = .fixed(1 / 500) }
         #expect(rig.host.line(for: .shutter).text.hasPrefix("Più breve"))
     }
 

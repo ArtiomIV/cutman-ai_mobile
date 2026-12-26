@@ -34,7 +34,7 @@ struct CameraMemoryTests {
         ring.resolution = .hd1080
         ring.wantedFPS = 60
         ring.stabilization = .cinematic
-        ring.antiflicker = false
+        ring.antiflicker = .off
         ring.iso = .fixed(400)
         ring.shutter = .fixed(0.01)
         ring.focus = .fixed(0.5)
@@ -43,6 +43,7 @@ struct CameraMemoryTests {
         ring.lutIntensity = 0.5
         ring.lutInVideo = false
         #expect(memory.book.presets.first?.settings == ring)
+        #expect(memory.book.current.antiflicker == .hz50 && memory.book.presets[1].settings.antiflicker == .hz50)
         // And what is written now is read back the same.
         #expect(CameraMemory.read(try JSONEncoder().encode(memory)).memory == memory)
     }
@@ -67,6 +68,7 @@ struct CameraMemoryTests {
             let ring = try #require(memory.book.presets.first?.settings)
             #expect(key == "wantedFPS" ? ring.wantedFPS == 30 : ring.wantedFPS == 60)
             #expect(key == "iso" ? ring.iso == .auto : ring.iso == .fixed(400))
+            #expect(ring.antiflicker == (key == "antiflicker" ? .hz50 : .off))
         }
     }
 

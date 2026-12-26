@@ -49,13 +49,6 @@ struct CapabilitiesTests {
         #expect(!phone.canSwitch(to: "old", whileRecordingAt: 30, resolution: .uhd4K))
     }
 
-    @Test func antiflickerShutters() {
-        #expect(Antiflicker50Hz.shutters(fps: 25) == [0.02, 0.01])
-        #expect(Antiflicker50Hz.shutters(fps: 50) == [0.02, 0.01])
-        #expect(Antiflicker50Hz.shutters(fps: 60) == [0.01])
-        #expect(Antiflicker50Hz.shutters(fps: 120).isEmpty)
-    }
-
     @Test func noStabilizationAbove60() {
         let format = FormatCapability(
             resolution: .hd1080, frameRates: [1...120], iso: 50...3200, exposure: 0.0001...1,

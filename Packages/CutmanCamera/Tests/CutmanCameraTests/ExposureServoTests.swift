@@ -29,9 +29,10 @@ struct ExposureServoTests {
     }
 
     @Test func iOSDoesItAloneWhenNothingIsAsked() {
-        #expect(ExposureServo(settings: settings { $0.antiflicker = false }, format: format, fps: 30) == nil)
+        #expect(ExposureServo(settings: settings { $0.antiflicker = .off }, format: format, fps: 30) == nil)
         // No shutter without bands exists at 120.
         #expect(ExposureServo(settings: CameraSettings(), format: format, fps: 120) == nil)
+        #expect(ExposureServo(settings: settings { $0.antiflicker = .hz60 }, format: format, fps: 120)?.steps == [1.0 / 120])
     }
 
     @Test(arguments: [0.5, 2.0, 8.0, 40.0]) func withoutBands(light: Double) throws {
@@ -40,6 +41,26 @@ struct ExposureServoTests {
         #expect(end.moves == 0, "it must stop, not pump")
         #expect(abs(log2(Double(end.iso) * end.shutter / light)) < 0.1)
         #expect(light < 0.5 || [0.02, 0.01].contains(end.shutter))
+    }
+
+    @Test(arguments: [30, 60, 120], [0.5, 2.0, 8.0, 40.0]) func withoutBandsAt60Hz(fps: Int, light: Double) throws {
+        let servo = try #require(ExposureServo(settings: settings { $0.antiflicker = .hz60 }, format: format, fps: fps))
+        let end = settle(servo, light: light)
+        #expect(end.moves == 0, "it must stop, not pump")
+        #expect([1.0 / 60, 1.0 / 120].contains(end.shutter) && end.shutter <= 1 / Double(fps))
+        // The ISO makes up for the shutter, as far as it goes.
+        #expect(abs(log2(Double(end.iso) / (light / end.shutter).clamped(to: 50...3200))) < 0.1)
+    }
+
+    /// A shutter by hand stays where it is, bands or not; the ISO follows.
+    @Test(arguments: Antiflicker.allCases, [25, 60, 250, 1000]) func byHandNothingSnaps(lights: Antiflicker, by: Int) throws {
+        let wanted = 1 / Double(by)
+        let servo = try #require(
+            ExposureServo(
+                settings: settings { $0.antiflicker = lights; $0.shutter = .fixed(wanted) }, format: format, fps: 25))
+        let end = settle(servo, light: 2)
+        #expect(end.shutter == wanted && end.moves == 0)
+        #expect(abs(log2(Double(end.iso) * wanted / 2)) < 0.1)
     }
 
     @Test func fixedISOFreeShutterAndTheReverse() throws {

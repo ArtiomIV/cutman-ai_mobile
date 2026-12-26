@@ -1,7 +1,7 @@
 import CutmanCamera
 import SwiftUI
 
-/// Q13: the ISO of the PRO panel, and the lights of the hall.
+/// Q13, S7: the ISO of the PRO panel, and the lights of the hall.
 struct LightPage: View {
     let host: CameraHost
     let controller: CameraController
@@ -20,13 +20,49 @@ struct LightPage: View {
             if line.isWarning { SettingsNote(text: line.text) }
             Text("È lo stesso ISO del pannello PRO.").font(.footnote).foregroundStyle(Palette.muted)
         }
-        SwitchCard(
-            title: String(localized: "Antisfarfallio 50 Hz"), detail: String(localized: "Per le luci del palazzetto: solo 1/50 e 1/100"),
-            isOn: Binding(
-                get: { controller.book.current.antiflicker },
-                set: { on in Task { await host.change { $0.antiflicker = on } } })
-        ) { PlainIcon(.antiflicker) }
-        .accessibilityIdentifier("settings.antiflicker")
-        if case .tooFast? = host.limits?.antiflicker, let text = host.limits?.antiflicker.text { SettingsNote(text: text) }
+        antiflicker
+    }
+
+    private var antiflicker: some View {
+        let chosen = controller.book.current.antiflicker
+        return Card {
+            HStack(spacing: 12) {
+                PlainIcon(.antiflicker).frame(width: 24, height: 24)
+                Text("Antisfarfallio").font(.callout.weight(.semibold))
+            }
+            .foregroundStyle(Palette.text)
+            Segments(
+                choices: Antiflicker.allCases.map { lights in
+                    let name = lights.text ?? String(localized: "Spento")
+                    return .init(value: lights, title: name, spoken: String(localized: "Antisfarfallio: \(name)"))
+                },
+                selected: chosen
+            ) { lights in
+                Task { await host.change { $0.antiflicker = lights } }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.antiflicker")
+            Text(Self.detail(chosen))
+                .font(.footnote)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let warning { SettingsNote(text: warning) }
+        }
+    }
+
+    /// The other one, of the fixed ISO, is said under the ISO.
+    private var warning: String? {
+        switch host.limits?.antiflicker {
+        case .tooFast?, .mayFlicker?: host.limits?.antiflicker.text
+        default: nil
+        }
+    }
+
+    static func detail(_ lights: Antiflicker) -> String {
+        switch lights {
+        case .off: String(localized: "Le luci del palazzetto possono lampeggiare nel video.")
+        case .hz50: String(localized: "Italia ed Europa. Su Auto usa 1/50 e 1/100.")
+        case .hz60: String(localized: "Stati Uniti e altri Paesi a 60 Hz. Su Auto usa 1/60 e 1/120.")
+        }
     }
 }

@@ -40,7 +40,7 @@ public struct CameraSettings: Codable, Sendable, Equatable {
     /// What the operator chose; what is used depends on the lens.
     public var wantedFPS = 30
     public var stabilization: StabilizationMode = .standard
-    public var antiflicker = true
+    public var antiflicker = Antiflicker.hz50
     public var iso: ManualValue<Float> = .auto
     /// Seconds.
     public var shutter: ManualValue<Double> = .auto
@@ -82,10 +82,8 @@ public struct CameraSettings: Codable, Sendable, Equatable {
         if case .fixed(let iso) = iso { fitted.iso = .fixed(iso.clamped(to: format.iso)) }
         if case .fixed(let shutter) = shutter {
             let longest = max(format.exposure.lowerBound, min(format.exposure.upperBound, 1 / Double(fps)))
-            let bands = antiflicker ? Antiflicker50Hz.shutters(fps: fps, in: format.exposure) : []
-            fitted.shutter = .fixed(
-                ShutterScale.nearest(to: shutter, among: bands)
-                    ?? shutter.clamped(to: format.exposure.lowerBound...longest))
+            // By hand the antiflicker only warns (`AntiflickerState`).
+            fitted.shutter = .fixed(shutter.clamped(to: format.exposure.lowerBound...longest))
         }
         if case .fixed(let focus) = focus { fitted.focus = .fixed(focus.clamped(to: 0...1)) }
         if case .fixed(let white) = whiteBalance {
