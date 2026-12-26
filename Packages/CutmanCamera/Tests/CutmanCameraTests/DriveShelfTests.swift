@@ -63,8 +63,16 @@ private final class Shelf {
     func remove() { try? FileManager.default.removeItem(at: root) }
 
     func url(_ name: String) -> URL { drives.folder("T7").appendingPathComponent(name) }
+    /// Everything: Foundation keeps the «._» files to itself.
     var onDrive: [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: drives.folder("T7").path)) ?? []).sorted()
+        guard let folder = opendir(drives.folder("T7").path) else { return [] }
+        defer { closedir(folder) }
+        var names: [String] = []
+        while let entry = readdir(folder) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            names.append(name)
+        }
+        return names.filter { $0 != "." && $0 != ".." }.sorted()
     }
 
     func write(_ name: String, _ data: Data = Data([1, 2, 3]), created: Date? = nil) throws {
@@ -443,11 +451,13 @@ private final class Shelf {
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         let picture = try frame([0.5, 0.4, 0.3])
-        for time in [0, seconds] {
+        for time in [0, seconds - 0.1] {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
             #expect(adaptor.append(picture, withPresentationTime: CMTime(seconds: time, preferredTimescale: 600)))
         }
         input.markAsFinished()
+        // Or the last picture lasts as long as the one before it.
+        writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
         await writer.finishWriting()
         #expect(writer.status == .completed)
     }

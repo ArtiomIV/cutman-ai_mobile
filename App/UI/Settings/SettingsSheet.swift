@@ -31,7 +31,7 @@ struct SettingsSheet: View {
                 }
             }
             .undoBar(host, isShown: page != nil)
-            .driveVideosBar(host, isShown: page == .driveVideos)
+            .driveVideosBar(host, layout, isShown: page == .driveVideos)
         }
         .onAppear { host.watchValues(true, for: "settings") }
         .onDisappear {

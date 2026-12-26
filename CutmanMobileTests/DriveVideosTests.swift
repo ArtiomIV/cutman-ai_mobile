@@ -72,6 +72,7 @@ struct DriveVideosTests {
         #expect(DriveVideoWords.deleteButton(count: 3, bytes: 51_200_000_000) == "Elimina 3 video · 51 GB")
         #expect(DriveVideoWords.working(nil) == "Elimino…" && DriveVideoWords.working((0, 1)) == "Elimino…")
         #expect(DriveVideoWords.working((1, 3)) == "Elimino 2 di 3…" && DriveVideoWords.working((3, 3)) == "Elimino 3 di 3…")
+        #expect([46, 192, 3725].map(DriveVideoWords.length) == ["0:46", "3:12", "1:02:05"])
         #expect(DriveVideoWords.deleted(count: 1) == "1 video eliminato dal supporto")
         #expect(DriveVideoWords.deleted(count: 2) == "2 video eliminati dal supporto")
     }
@@ -276,7 +277,7 @@ struct DriveVideosTests {
         #expect(await rig.desk.shelf.delete(rig.ids).deleted.isEmpty && rig.isThere(rig.url(0)))
         await rig.host.toggleRecording()
         await rig.desk.shelf.refresh()
-        await CameraLooksTests.until("the new one is ready") { rig.videos.first { $0.fileName == "IMG_0001.MOV" }?.state == .ready }
+        await CameraLooksTests.until("the new one is ready") { rig.videos.first { $0.id != rig.ids[0] }?.state == .ready }
         #expect(rig.videos.count == 2 && rig.videos.contains { $0.format == .log })
     }
 }

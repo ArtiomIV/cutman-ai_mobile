@@ -22,6 +22,14 @@ enum DriveVideoWords {
         return "\(date.formatted(style.day().month(.abbreviated))), \(time)"
     }
 
+    /// «3:12», «1:02:05»
+    static func length(_ seconds: Double) -> String {
+        let whole = Int(max(0, seconds).rounded())
+        func two(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
+        let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, two(whole % 60))
+        return hours == 0 ? "\(minutes):\(rest)" : "\(hours):\(two(minutes)):\(rest)"
+    }
+
     /// Under the picture: what it is and its weight, or why it is not to be
     /// touched.
     static func line(_ video: DriveVideo) -> String {

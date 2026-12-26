@@ -137,6 +137,7 @@ private struct DriveVideosHeader: View {
 private struct DriveVideoTile: View {
     let desk: DriveVideosDesk
     let video: DriveVideo
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var isPicked: Bool { desk.isPicked(video) }
     private var isOff: Bool { video.isOnlyNote || desk.isSelecting && !video.isDeletable }
@@ -159,6 +160,10 @@ private struct DriveVideoTile: View {
                         .foregroundStyle(video.state == .ready ? Palette.muted : Palette.yellow)
                 }
                 .multilineTextAlignment(.leading)
+                // Three in a row are narrow: a line each, or the tiles have
+                // different heights.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(10)
             }
@@ -173,7 +178,7 @@ private struct DriveVideoTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             [
-                DriveVideoWords.when(video.startedAt), DriveVideoWords.line(video), video.seconds.map(CameraWords.length),
+                DriveVideoWords.when(video.startedAt), DriveVideoWords.line(video), video.seconds.map(DriveVideoWords.length),
             ].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("drive.video.\(video.fileName)")
@@ -191,7 +196,7 @@ private struct DriveVideoTile: View {
     @ViewBuilder
     private var length: some View {
         if let seconds = video.seconds {
-            Text(CameraWords.length(seconds))
+            Text(DriveVideoWords.length(seconds))
                 .condensed(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(Palette.text)
@@ -216,12 +221,14 @@ private struct DriveVideoTile: View {
 extension View {
     /// At the bottom of the page: what is about to be deleted, and then what
     /// was. Nothing on it moves.
-    func driveVideosBar(_ host: CameraHost, isShown: Bool) -> some View {
+    func driveVideosBar(_ host: CameraHost, _ layout: CameraLayout, isShown: Bool) -> some View {
         overlay(alignment: .bottom) {
             if isShown, let desk = host.driveVideos {
                 DriveVideosBar(desk: desk)
                     .padding(.horizontal, SheetSize.side)
-                    .padding(.bottom, max(12, host.place.insets.bottom - 8))
+                    // As the page above it (`SheetBody`).
+                    .padding(layout.isMirrored ? .leading : .trailing, layout.isLandscape ? 8 : 0)
+                    .padding(.bottom, SheetSize.bottom(layout, insets: host.place.insets))
             }
         }
     }

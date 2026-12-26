@@ -198,12 +198,12 @@ private struct DriveWatchControls: View {
             ValueSlider(
                 name: String(localized: "Posizione"), value: watch.position, range: 0...max(0.1, watch.length),
                 step: max(1, watch.length / 20),
-                text: String(localized: "\(CameraWords.length(watch.position)) di \(CameraWords.length(watch.length))"),
+                text: String(localized: "\(DriveVideoWords.length(watch.position)) di \(DriveVideoWords.length(watch.length))"),
                 touched: watch.touched, moved: watch.seek, left: watch.left
             )
             .disabled(watch.state != .ready)
             .accessibilityIdentifier("watch.position")
-            Text(CameraWords.length(watch.length))
+            Text(DriveVideoWords.length(watch.length))
                 .condensed(.callout)
                 .monospacedDigit()
                 .foregroundStyle(Palette.text)

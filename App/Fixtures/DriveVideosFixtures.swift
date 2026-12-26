@@ -81,11 +81,13 @@
             guard writer.startWriting(), let frame = FixtureScene.sensorFrame(rotation: video.isUpright ? 90 : 0, light: video.light)
             else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
             writer.startSession(atSourceTime: .zero)
-            for time in [0, video.seconds] {
+            for time in [0, video.seconds - 0.1] {
                 while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
                 adaptor.append(frame, withPresentationTime: CMTime(seconds: time, preferredTimescale: 600))
             }
             input.markAsFinished()
+            // Or the last picture lasts as long as the one before it.
+            writer.endSession(atSourceTime: CMTime(seconds: video.seconds, preferredTimescale: 600))
             await writer.finishWriting()
             let file = try FileHandle(forWritingTo: url)
             defer { try? file.close() }
@@ -113,8 +115,10 @@
                 remove(2)
                 let name = "IMG_0201.MOV", url = drive.folder.appendingPathComponent(name)
                 try? Data([1]).write(to: url)
+                let start = Calendar.current.date(bySettingHour: 21, minute: 20, second: 0, of: Date()) ?? Date()
+                try? FileManager.default.setAttributes([.creationDate: start], ofItemAtPath: url.path)
                 let kind = RecordingKind(isForRegia: false, drive: DriveFile(driveName: FixtureDrive.ssd.name, fileName: name))
-                if let item = try? store.begin(at: Date(), galleryCopy: false, kind: kind) {
+                if let item = try? store.begin(at: start, galleryCopy: false, kind: kind) {
                     store.pretend(item.id, isAt: ScopedFile(own: url))
                 }
             }

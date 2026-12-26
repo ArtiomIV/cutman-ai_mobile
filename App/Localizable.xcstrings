@@ -1508,7 +1508,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It goes from the storage at once and can't be recovered."
+            "value" : "It leaves the storage right away and can't be recovered."
           }
         },
         "it" : {
@@ -1525,7 +1525,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "They go from the storage at once and can't be recovered."
+            "value" : "They leave the storage right away and can't be recovered."
           }
         },
         "it" : {
