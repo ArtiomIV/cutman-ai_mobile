@@ -10,7 +10,7 @@
 #                                       # against the REAL regia (see below)
 #
 # --interop: on the Mac, ~/dev/cutman-ai (a test copy of the server, nobody
-# edits it) is reset to origin/$CUTMAN_SERVER_BRANCH (default dev-mobile) and
+# edits it) is reset to origin/$CUTMAN_SERVER_BRANCH (default dev) and
 # its scripts/mobile_dev_server.py is started (the real app, a throwaway
 # evening, an in-memory keyring, loopback only). Its JSON line goes to the
 # tests as CUTMAN_INTEROP_HARNESS (to the simulator as
@@ -46,7 +46,7 @@ local_env="$(git rev-parse --show-toplevel 2>/dev/null)/local.env"
 [ -f "$local_env" ] && . "$local_env"
 mac_host="${CUTMAN_MAC_HOST:-}"
 mac_remote="${CUTMAN_MAC_REMOTE:-mac}"
-server_branch="${CUTMAN_SERVER_BRANCH:-dev-mobile}"
+server_branch="${CUTMAN_SERVER_BRANCH:-dev}"
 [[ "$server_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "mac-test: bad CUTMAN_SERVER_BRANCH" >&2; exit 2; }
 # The runtime is "iOS 26.3 (26.3.1)": xcodebuild matches OS= against the full
 # version, so OS=26.3 finds no device.
