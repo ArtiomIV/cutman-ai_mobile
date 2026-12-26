@@ -32,6 +32,14 @@ public enum ScreenFormat {
         return "\(tenths / 10)\(sign)\(tenths % 10)"
     }
 
+    /// `0,45`: always two after the comma.
+    public static func decimal(
+        hundredths: Int, in language: ScreenLanguage = .current, locale: Locale = .current
+    ) -> String {
+        let sign = language == .italian ? "," : locale.decimalSeparator ?? "."
+        return "\(hundredths / 100)\(sign)\(hundredths % 100 / 10)\(hundredths % 10)"
+    }
+
     /// Rounded down, so a video shows `100 %` only when every byte is
     /// confirmed.
     public static func percent(_ fraction: Double) -> String {
