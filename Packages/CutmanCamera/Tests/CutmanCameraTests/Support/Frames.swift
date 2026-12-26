@@ -32,11 +32,24 @@ func frame(_ rgb: SIMD3<Float>, width: Int = 640, height: Int = 360) throws -> C
     return buffer
 }
 
+/// What a test wanted to read is not there.
+private struct NoPlane: Error, CustomStringConvertible {
+    let description: String
+}
+
+/// Not `#require`: in an optimized build it crashes when it fails here, and
+/// says nothing.
+private func plane(_ index: Int, of buffer: CVPixelBuffer) throws -> UnsafeMutablePointer<UInt8> {
+    if let base = CVPixelBufferGetBaseAddressOfPlane(buffer, index) { return base.assumingMemoryBound(to: UInt8.self) }
+    throw NoPlane(
+        description: "no plane \(index) of \(CVPixelBufferGetPlaneCount(buffer)): format "
+            + "\(CVPixelBufferGetPixelFormatType(buffer)), \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))")
+}
+
 func color(of buffer: CVPixelBuffer, x: Int, y: Int) throws -> SIMD3<Float> {
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-    let luma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
-    let chroma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(to: UInt8.self)
+    let (luma, chroma) = (try plane(0, of: buffer), try plane(1, of: buffer))
     let l = (Float(luma[y * CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) + x]) - 16) / 219
     let at = (y / 2) * CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) + (x / 2) * 2
     let cb = (Float(chroma[at]) - 128) / 224
