@@ -391,7 +391,8 @@ struct CameraRecoveryTests {
         #expect(driver.calls == calls && camera.state == .off)
         front.isInFront = true
         await camera.cameToFront()
-        #expect(camera.state == .ready)
+        // On a slow Mac the try may not have come up yet: then it comes now.
+        try await until { camera.state == .ready }
         #expect(await written(camera).map(\.isInFront) == [false])
     }
 

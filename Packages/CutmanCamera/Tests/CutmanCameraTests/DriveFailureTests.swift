@@ -63,6 +63,7 @@ struct DriveVolumeTests {
 
     @Test func aRealFAT32() throws {
         let image = try DiskImage(.fat32, megabytes: 80)
+        defer { image.eject() }
         let volume = try #require(DriveVolume(of: image.folder.appendingPathComponent("DCIM/100/IMG_0001.MOV")))
         #expect(volume.isReadOnly == false && volume.format?.contains("FAT32") == true, "\(volume)")
         #expect(volume.fileLimit > 3_900_000_000 && volume.fileLimit < 4_294_967_295, "\(volume)")
@@ -240,6 +241,7 @@ struct WriteCheckTests {
     @Test func aRealReadOnlyExFAT() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let image = try DiskImage(.exFAT, megabytes: 20, isReadOnly: true)
+        defer { image.eject() }
         try drives.plug(folder: image.folder)
         let storage = try await storage()
         await storage.checkIfNeeded()
@@ -270,6 +272,7 @@ struct WriteCheckTests {
     /// What a take meets on a drive nobody has checked.
     @Test func aRealReadOnlyExFAT() async throws {
         let image = try DiskImage(.exFAT, megabytes: 20, isReadOnly: true)
+        defer { image.eject() }
         let stage = try Stage()
         defer { stage.remove() }
         try stage.drives.plug(folder: image.folder)
@@ -284,6 +287,7 @@ struct WriteCheckTests {
     /// Really full, not only said to be.
     @Test func aRealFullExFAT() async throws {
         let image = try DiskImage(.exFAT, megabytes: 12)
+        defer { image.eject() }
         let stage = try Stage(noise: true)
         defer { stage.remove() }
         try stage.drives.plug(folder: image.folder)
