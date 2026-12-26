@@ -1243,6 +1243,23 @@
         }
       }
     },
+    "A %@ fps le luci possono lampeggiare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At %@ fps the lights may flicker"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A %@ fps le luci possono lampeggiare"
+          }
+        }
+      }
+    },
     "A %@ fps scalda troppo: passa a 60 fps, o aspetta che si raffreddi." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3987,6 +4004,23 @@
         }
       }
     },
+    "Hai scelto %@, qui si usa %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You chose %@, here it uses %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai scelto %@, qui si usa %@"
+          }
+        }
+      }
+    },
     "Hai scelto %@, qui si usa %@: di più non si può con questo formato." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4323,6 +4357,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ISO auto"
+          }
+        }
+      }
+    },
+    "ISO fisso e tempo Auto: le luci possono lampeggiare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed ISO, shutter on Auto: the lights may flicker"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ISO fisso e tempo Auto: le luci possono lampeggiare"
           }
         }
       }
@@ -7224,6 +7275,23 @@
         }
       }
     },
+    "Lontano" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Far"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lontano"
+          }
+        }
+      }
+    },
     "Luce" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7356,6 +7424,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mandato nella serata aperta: %@"
+          }
+        }
+      }
+    },
+    "Medio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Middle"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medio"
           }
         }
       }
@@ -12327,6 +12412,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versione"
+          }
+        }
+      }
+    },
+    "Vicino" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Near"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vicino"
           }
         }
       }

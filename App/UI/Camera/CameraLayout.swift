@@ -10,6 +10,8 @@ struct CameraLayout: Equatable {
     static let band = 94.0
     private static let bar = 44.0
     static let toolsHeight = 58.0
+    /// Of the screen, upright: 636 of the 844 points of the sketch S1.
+    private static let sheetShare = 636.0 / 844
 
     let size: CGSize
     let isLandscape: Bool
@@ -81,13 +83,13 @@ struct CameraLayout: Equatable {
             : CGRect(x: 0, y: topBar.minY, width: size.width, height: controls.minY - topBar.minY)
     }
 
-    /// The room of a sheet: at the bottom of a phone held upright, on the side
-    /// of the thumb of one lying down. Upright it is as tall as what it shows,
-    /// and never covers the time of the recording.
+    /// A sheet: at the bottom of a phone held upright, on the side of the thumb
+    /// of one lying down. Its size depends on the screen alone, never on what it
+    /// shows, and upright it never covers the time of the recording.
     func sheet(wide: Bool = false) -> CGRect {
         guard isLandscape else {
-            let top = topBar.maxY + 8
-            return CGRect(x: 0, y: top, width: size.width, height: size.height - top)
+            let height = max(0, min((size.height * Self.sheetShare).rounded(), size.height - topBar.maxY - 8))
+            return CGRect(x: 0, y: size.height - height, width: size.width, height: height)
         }
         let width = min(wide ? 640 : 400, size.width - 24)
         return CGRect(x: isMirrored ? 0 : size.width - width, y: 0, width: width, height: size.height)

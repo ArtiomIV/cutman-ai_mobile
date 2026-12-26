@@ -80,7 +80,7 @@ extension CameraHost {
         }
     }
 
-    // MARK: - Kelvin with one tap
+    // MARK: - A value with one tap
 
     /// The usual lamps and the day, those this lens can do.
     var quickKelvins: [Double] {
@@ -88,16 +88,18 @@ extension CameraHost {
         return [3200, 4000, 4500, 5600, 6500].filter(range.contains)
     }
 
-    /// Fixed at once, with the tint it has. There is no finger to leave: the
-    /// picture stays split for a moment, then it is whole. A tap on another
-    /// value meanwhile starts the moment again and keeps the first «Prima».
+    /// Fixed at once, with the tint it has.
     func use(kelvin: Double) {
-        guard let controller, let limits else { return }
-        let tint = limits.tint.rounded(controller.live.readout?.white.tint ?? 0)
-        touch(.whiteBalance)
-        slide("white") {
-            $0.whiteBalance = .fixed(WhiteBalance(kelvin: kelvin, tint: $0.whiteBalance.value?.tint ?? tint))
-        }
+        guard let value = quickValues(.whiteBalance).first(where: { $0.text == String(Int(kelvin)) }) else { return }
+        use(value, of: .whiteBalance)
+    }
+
+    /// There is no finger to leave: the picture stays split for a moment, then
+    /// it is whole. A tap on another value meanwhile starts the moment again
+    /// and keeps the first «Prima».
+    func use(_ value: QuickValue, of control: ManualControl) {
+        touch(control)
+        slide(control.rawValue, value.change)
         holding = Task { [weak self, seconds = parts.compareSeconds] in
             try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { self?.letGo() }
@@ -122,16 +124,8 @@ extension CameraHost {
     /// then what the control is for.
     func line(for control: ManualControl) -> (text: String, isWarning: Bool) {
         guard let controller else { return ("", false) }
-        let chosen = controller.book.current
         if controller.isLimited(control) {
-            let wanted =
-                switch control {
-                case .iso: "ISO \(CameraSettings.text(iso: chosen.iso))"
-                case .shutter: CameraSettings.text(shutter: chosen.shutter)
-                case .focus: CameraSettings.text(focus: chosen.focus)
-                case .whiteBalance: CameraSettings.text(white: chosen.whiteBalance)
-                }
-            return (String(localized: "Hai scelto \(wanted), qui si usa \(controller.text(control)): di più non si può con questo formato."), true)
+            return (String(localized: "Hai scelto \(chosenText(control)), qui si usa \(controller.text(control)): di più non si può con questo formato."), true)
         }
         if let state = limits?.antiflicker, let text = state.text {
             switch (control, state) {
@@ -146,6 +140,17 @@ extension CameraHost {
         case .focus:
             return (String(localized: "\(ScreenFormat.percent(whole: 0)) vicino, \(ScreenFormat.percent(whole: 100)) lontano."), false)
         case .whiteBalance: return (String(localized: "Fisso non cambia durante la ripresa."), false)
+        }
+    }
+
+    /// What the operator asked for, whatever the camera uses.
+    func chosenText(_ control: ManualControl) -> String {
+        let chosen = controller?.book.current ?? CameraSettings()
+        return switch control {
+        case .iso: "ISO \(CameraSettings.text(iso: chosen.iso))"
+        case .shutter: CameraSettings.text(shutter: chosen.shutter)
+        case .focus: CameraSettings.text(focus: chosen.focus)
+        case .whiteBalance: CameraSettings.text(white: chosen.whiteBalance)
         }
     }
 

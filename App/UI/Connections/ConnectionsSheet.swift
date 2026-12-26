@@ -8,6 +8,13 @@ struct ConnectionsSheet: View {
     let model: AppModel
     let isLandscape: Bool
 
+    /// What makes a row come or go, or its words change.
+    static func rows(_ model: AppModel) -> AnyHashable {
+        [
+            model.pairing.phase, model.connection, model.regiaHotspot, model.usesRegia, model.autoSendDetail, model.libraryNotice,
+        ] as [AnyHashable]
+    }
+
     var body: some View {
         if model.pairing.phase != .idle {
             PairingPanel(model: model)

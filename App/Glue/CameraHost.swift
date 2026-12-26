@@ -112,7 +112,11 @@ final class CameraHost {
     /// See `CameraHost+LUT.swift`.
     var card: Card?
     /// The page of «Impostazioni» that is open.
-    var settingsPage: SettingsPage?
+    var settingsPage: SettingsPage? {
+        didSet { if settingsPage != oldValue { settingsSlide = .between(oldValue, settingsPage) } }
+    }
+    /// The way it came.
+    private(set) var settingsSlide = PageSlide.forward
     /// The name of a LUT to ask about at once (fixtures).
     @ObservationIgnored var firstDelete: String?
     /// The file picker of iOS, over the camera.

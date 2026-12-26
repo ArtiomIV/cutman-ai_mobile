@@ -875,6 +875,7 @@ struct CameraWordsTests {
         #expect(portrait.isBandOverPicture == (insets.top <= 20), "only a small phone has no room under the picture")
         #expect(portrait.overlay.maxY <= portrait.controls.minY + 0.01, "nothing of the picture lies under the buttons")
         #expect(portrait.sheet().minY > portrait.topBar.maxY && portrait.sheet().maxY == size.height)
+        #expect(abs(portrait.sheet().height / size.height - 0.75) < 0.01 && portrait.sheet() == portrait.sheet(wide: true))
 
         let side = insets.top > 20 ? insets.top : 0
         let wide = CGSize(width: size.height, height: size.width)

@@ -1,8 +1,9 @@
 import CutmanCamera
 import SwiftUI
 
-/// ISO, shutter, focus, Kelvin (Q2, Q7, Q20). While a finger moves one, the
-/// left of the picture stays as it was.
+/// ISO, shutter, focus, Kelvin (Q2, Q7, S9): the four, the values with one tap,
+/// the slider, one line of words. As tall for each of them, whatever the line
+/// says. While a finger moves one, the left of the picture stays as it was.
 struct ProPanel: View {
     let host: CameraHost
     let controller: CameraController
@@ -12,32 +13,42 @@ struct ProPanel: View {
 
     var body: some View {
         ToolPanel {
-            let line = host.line(for: control)
-            if line.isWarning { PanelWarning(text: line.text, identifier: "camera.pro.line") }
             HStack(spacing: 4) {
                 ForEach(ManualControl.allCases, id: \.self) { control in
                     ProTab(host: host, controller: controller, control: control)
                 }
             }
-            if control == .whiteBalance {
-                KelvinValues(host: host, controller: controller)
-                HStack(spacing: 10) {
-                    slider(part)
-                    tint
-                }
-            } else {
-                HStack(spacing: 10) {
-                    AutoPill(host: host, controller: controller, control: control).frame(width: 66)
-                    slider(.kelvin)
-                }
+            QuickValues(host: host, controller: controller, control: control)
+            HStack(spacing: 10) {
+                // Its number stays also when the tab says it: without it the
+                // slider would grow under the finger.
+                ManualSlider(
+                    host: host, controller: controller, control: control, part: control == .whiteBalance ? part : .kelvin)
+                if control == .whiteBalance { tint }
             }
+            .frame(minHeight: 44)
+            line
         }
     }
 
-    /// Its number stays also when the tab says it: without it the slider would
-    /// grow under the finger.
-    private func slider(_ part: ManualSlider.Part) -> some View {
-        ManualSlider(host: host, controller: controller, control: control, part: part)
+    /// Always one line, also when there is less room: smaller, never higher.
+    private var line: some View {
+        let line = host.shortLine(for: control)
+        return Text(verbatim: "0")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                Text(line.text)
+                    .foregroundStyle(line.isWarning ? Palette.yellow : Palette.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .font(.footnote)
+            .accessibilityElement(children: .ignore)
+            // The whole sentence.
+            .accessibilityLabel(host.line(for: control).text)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("camera.pro.line")
     }
 
     private var tint: some View {
@@ -75,7 +86,7 @@ private struct ProTab: View {
             .foregroundStyle(controller.isFixed(control) ? Palette.yellow : Palette.text)
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(isOpen ? Palette.sheet : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(isOpen ? Palette.border : .clear, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -134,38 +145,39 @@ struct AutoPill: View {
     }
 }
 
-/// The usual lamps with one tap, each with the colour of its light.
-struct KelvinValues: View {
+/// «Auto» and the usual values, each with one tap.
+struct QuickValues: View {
     let host: CameraHost
     let controller: CameraController
+    let control: ManualControl
 
     var body: some View {
-        let used = controller.settingsInUse?.whiteBalance.value?.kelvin
-        HStack(spacing: 5) {
-            AutoPill(host: host, controller: controller, control: .whiteBalance)
-            ForEach(host.quickKelvins, id: \.self) { kelvin in
-                let isOn = used == kelvin
+        HStack(spacing: 4) {
+            AutoPill(host: host, controller: controller, control: control)
+            ForEach(host.quickValues(control)) { value in
                 Button {
-                    host.use(kelvin: kelvin)
+                    host.use(value, of: control)
                 } label: {
-                    // On a small phone lying down the light is over its number.
+                    // On a small phone lying down the dot is over its number.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) { lamp(kelvin, isOn: isOn) }
-                        VStack(spacing: 2) { lamp(kelvin, isOn: isOn) }
+                        HStack(spacing: 4) { words(value) }
+                        VStack(spacing: 2) { words(value) }
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PanelPillStyle(isOn: isOn, padding: 4))
-                .accessibilityLabel("\(String(Int(kelvin))) kelvin")
-                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .buttonStyle(PanelPillStyle(isOn: value.isOn, padding: 4))
+                .accessibilityLabel(value.spoken)
+                .accessibilityAddTraits(value.isOn ? .isSelected : [])
             }
         }
     }
 
     @ViewBuilder
-    private func lamp(_ kelvin: Double, isOn: Bool) -> some View {
-        Circle().fill(Color.light(kelvin: kelvin)).frame(width: 9, height: 9)
-            .overlay(Circle().strokeBorder(isOn ? Palette.background.opacity(0.4) : .clear))
-        Text(verbatim: "\(Int(kelvin))").monospacedDigit()
+    private func words(_ value: QuickValue) -> some View {
+        if let dot = value.dot {
+            Circle().fill(dot).frame(width: 9, height: 9)
+                .overlay(Circle().strokeBorder(value.isOn ? Palette.background.opacity(0.4) : .clear))
+        }
+        Text(value.text).monospacedDigit()
     }
 }

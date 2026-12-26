@@ -78,14 +78,14 @@ struct ManualSlider: View {
             switch part {
             case .kelvin:
                 one(limits.kelvin.position(of: white.kelvin), step: 0.02) { x in
-                    host.slide("white") {
+                    host.slide(control.rawValue) {
                         let tint = $0.whiteBalance.value?.tint ?? limits.tint.rounded(white.tint)
                         $0.whiteBalance = .fixed(WhiteBalance(kelvin: limits.kelvin.value(at: x), tint: tint))
                     }
                 }
             case .tint:
                 one(limits.tint.position(of: white.tint)) { x in
-                    host.slide("white") {
+                    host.slide(control.rawValue) {
                         let kelvin = $0.whiteBalance.value?.kelvin ?? limits.kelvin.rounded(white.kelvin)
                         $0.whiteBalance = .fixed(WhiteBalance(kelvin: kelvin, tint: limits.tint.value(at: x)))
                     }

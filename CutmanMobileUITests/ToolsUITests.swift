@@ -113,6 +113,29 @@ final class ToolsUITests: CutmanUITestCase {
         }
     }
 
+    /// The panel stays where it is from one control to the other, and a value
+    /// is fixed with one tap.
+    func testTheProPanelKeepsItsHeight() throws {
+        continueAfterFailure = false
+        for landscape in [false, true] {
+            let app = launch("cameraPRO", landscape: landscape)
+            let kelvin = app.buttons["camera.pro.whiteBalance"]
+            XCTAssertTrue(kelvin.waitForExistence(timeout: 60))
+            let place = kelvin.frame
+            for (control, value) in [("iso", "ISO 800"), ("focus", "Fuoco Medio"), ("shutter", "Tempo 1/50")] {
+                app.buttons["camera.pro.\(control)"].tap()
+                // By its label: «PRO» has the same words as its value.
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", value)).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 5), value)
+                XCTAssertTrue(button.isHittable, value)
+                button.tap()
+                waitFor("isSelected == true", button)
+                XCTAssertEqual(kelvin.frame.minY, place.minY, accuracy: 0.5, control)
+                keepScreenshot(of: app, named: "pro-\(control)\(landscape ? "-land" : "")")
+            }
+        }
+    }
+
     /// Everything away but the picture and «REC», and back with a tap: the
     /// comparison too. The recording goes on.
     func testOnlyThePicture() throws {
