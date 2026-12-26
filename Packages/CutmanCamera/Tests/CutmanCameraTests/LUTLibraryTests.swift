@@ -190,25 +190,12 @@ struct LUTLibraryTests {
         for id in ids { #expect(library.table(id) != nil) }
         #expect(library.tablesInMemory == 4 && reads.all == ids)
         #expect(library.table(ids[6]) != nil && library.table(ids[3]) != nil && reads.all.count == 7, "at hand")
-        // The strip asks for all of them: the one in use stays at hand.
-        for id in ids { #expect(library.smallTable(id)?.size == 17) }
+        // The tiles ask for all of them: the one in use stays at hand.
+        for id in ids { #expect(library.passingTable(id)?.size == 33) }
         #expect(library.tablesInMemory == 4 && reads.all.count == 10, "three of them had to be read")
         #expect(library.table(ids[3]) != nil && reads.all.count == 10)
-        for id in ids { _ = library.smallTable(id) }
-        #expect(reads.all.count == 10, "once each")
         try library.delete(ids[6])
-        #expect(library.table(ids[6]) == nil && library.smallTable(ids[6]) == nil)
-    }
-
-    @Test func aSmallTableLooksTheSame() throws {
-        let library = try LUTLibrary(root: root)
-        for lut in BuiltInLUT.allCases {
-            let small = try #require(library.smallTable(lut.rawValue))
-            for step in 0...50 {
-                let color = SIMD3(Float(step) / 50, 0.4, 1 - Float(step) / 50)
-                #expect(abs(small.color(for: color) - lut.table.color(for: color)).max() < 0.01)
-            }
-        }
+        #expect(library.table(ids[6]) == nil && library.passingTable(ids[6]) == nil)
     }
 
     /// A slow disk stops nobody else.

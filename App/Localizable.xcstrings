@@ -1634,23 +1634,6 @@
         }
       }
     },
-    "Anteprime ferme" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Previews paused"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteprime ferme"
-          }
-        }
-      }
-    },
     "Antisfarfallio" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7462,23 +7445,6 @@
         }
       }
     },
-    "Mentre registri a %@ fps le anteprime restano ferme." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While recording at %@ fps, the previews are paused."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mentre registri a %@ fps le anteprime restano ferme."
-          }
-        }
-      }
-    },
     "Mentre registri non si aggiungono LUT. Ferma la ripresa e riprova." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11188,6 +11154,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Si è spento da solo: sono passate 18 ore da quando l'hai acceso. Se ti serve, riaccendilo."
+          }
+        }
+      }
+    },
+    "Simulazione" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulazione"
           }
         }
       }

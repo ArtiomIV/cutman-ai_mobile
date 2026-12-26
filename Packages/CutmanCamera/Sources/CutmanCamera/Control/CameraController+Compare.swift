@@ -9,7 +9,8 @@ public struct Comparison: Sendable, Equatable {
         case lut
         /// «Importa LUT», «Crea il tuo LUT».
         case candidate
-        /// The PRO panel: the left half is still.
+        /// The PRO panel: on the left the light of before the change, worked
+        /// out on the picture of now.
         case adjusting(ManualControl)
     }
 
@@ -74,10 +75,11 @@ extension CameraController {
         showPreview()
     }
 
-    /// The finger touched ISO, shutter or white: the picture of now stays on
-    /// the left. Before the first change; more calls do nothing.
+    /// The finger touched ISO, shutter or white: from here on the left half
+    /// keeps the light of now. Before the first change; more calls do nothing.
     /// - Returns: false for the focus and while recording: the picture stays
-    ///   whole, the control works the same.
+    ///   whole, the control works the same. No sum gives back what is out of
+    ///   focus, and to focus the whole picture is needed.
     @discardableResult
     public func beginAdjusting(_ control: ManualControl) async -> Bool {
         guard control != .focus, state == .ready else { return false }
@@ -91,7 +93,7 @@ extension CameraController {
         // Meanwhile the finger may have gone, or a recording begun.
         guard mine == adjustRequest, state == .ready else { return false }
         if adjusting?.control == control { return true }
-        // Another control: a new picture of before.
+        // Another control: another light of before.
         if adjusting != nil {
             adjusting = nil
             showPreview()
@@ -120,7 +122,7 @@ extension CameraController {
     /// The recording does not know.
     public func showOnlyPicture(_ on: Bool) {
         guard on != isOnlyPicture else { return }
-        // The still half would be of another moment.
+        // The finger that was on the slider is not there any more.
         if on { endAdjusting() }
         isOnlyPicture = on
         showPreview()
@@ -150,7 +152,7 @@ extension CameraController {
         if isSplitOffForRate || isOnlyPicture {
             setup.split = .off
         } else if adjusting != nil {
-            setup.split = .frozen
+            setup.split = .before
         } else if let candidate {
             setup.split = .candidate(candidate, intensity: 1)
         } else if isComparingLUT {

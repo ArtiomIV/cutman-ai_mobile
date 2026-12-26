@@ -2,7 +2,7 @@ import CutmanCamera
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Q14: the LUTs by their thumbnails; made and brought in from here.
+/// Q14: the LUTs by their tiles; made and brought in from here.
 struct LUTPage: View {
     let host: CameraHost
     let controller: CameraController
@@ -42,13 +42,11 @@ struct LUTPage: View {
         .sheet(item: $shared) { ShareSheet(file: $0.url) }
         .pageCard($card, host: host)
         .onAppear {
-            host.showThumbnails(true, for: "page")
             if let name = host.firstDelete, let item = controller.luts.first(where: { $0.name == name }) {
                 host.firstDelete = nil
                 ask(toDelete: item)
             }
         }
-        .onDisappear { host.showThumbnails(false, for: "page") }
     }
 
     /// `nil` = «Nessuno».
@@ -60,7 +58,7 @@ struct LUTPage: View {
             Task { await host.choose(lut: item?.id) }
         } label: {
             VStack(spacing: 0) {
-                LUTPicture(host: host, controller: controller, id: item?.id, isDamaged: isDamaged)
+                LUTPicture(controller: controller, id: item?.id, isDamaged: isDamaged)
                     .frame(maxWidth: .infinity, minHeight: 62, maxHeight: 62)
                     .clipped()
                 Text(name)

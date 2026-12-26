@@ -57,8 +57,8 @@ public struct CameraEnvironment: Sendable {
         return await Task.detached(priority: .userInitiated) { library.table(id) }.value
     }
 
-    /// Good enough for a thumbnail.
-    func smallTable(_ id: String) -> CubeLUT? { library.map { $0.smallTable(id) } ?? lut(id) }
+    /// Read and not kept, for a tile.
+    func passingTable(_ id: String) -> CubeLUT? { library.map { $0.passingTable(id) } ?? lut(id) }
 }
 
 /// What the camera remembers between launches.
@@ -191,8 +191,8 @@ public final class CameraController {
 
     /// What changes many times a second.
     public let live = LiveValues()
-    /// The strip of the LUTs (`showThumbnails`).
-    public let thumbnails = LUTThumbnails()
+    /// The tiles of the LUTs (`makePicture`).
+    public let pictures = LUTPictures()
 
     @ObservationIgnored let driver: any CaptureDriving
     @ObservationIgnored private let store: RecordingStore
@@ -224,9 +224,6 @@ public final class CameraController {
     @ObservationIgnored var watching: Task<Void, Never>?
     /// The audio levels, while they are on the screen.
     @ObservationIgnored var hearing: Task<Void, Never>?
-    /// `showThumbnails`, the same two.
-    @ObservationIgnored var wantsThumbnails = false
-    @ObservationIgnored var drawingThumbnails: Task<Void, Never>?
     /// What the session was last configured for: only a change of these needs
     /// `configure` again.
     @ObservationIgnored private var configured: Configured?
@@ -279,7 +276,6 @@ public final class CameraController {
         listening?.cancel()
         watching?.cancel()
         hearing?.cancel()
-        drawingThumbnails?.cancel()
     }
 
     private struct Configured: Equatable {
@@ -360,9 +356,8 @@ public final class CameraController {
         checkSpace()
         apply(.opened)
         followAudio()
-        // The panel or the strip may have been open since before.
+        // The panel may have been open since before.
         followValues()
-        followThumbnails()
         await readStabilization()
     }
 
@@ -438,8 +433,6 @@ public final class CameraController {
             await self.storage.stopTesting()
             self.followValues()
             self.endComparisons()
-            self.followThumbnails()
-            self.thumbnails.clear()
             await self.driver.stop()
             self.followAudio()
             self.isSessionInterrupted = false

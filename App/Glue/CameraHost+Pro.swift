@@ -59,7 +59,7 @@ extension CameraHost {
 
     // MARK: - The finger on a slider
 
-    /// Before the first change: the picture of now is kept, on the left.
+    /// Before the first change: the light of now is kept, for the left.
     func touch(_ control: ManualControl) {
         holding?.cancel()
         let previous = touching

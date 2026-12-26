@@ -104,20 +104,6 @@ extension CameraHost {
         }
     }
 
-    /// A strip and a list may cross while one opens and the other closes.
-    func showThumbnails(_ on: Bool, for viewer: String) {
-        if on { thumbnailViewers.insert(viewer) } else { thumbnailViewers.remove(viewer) }
-        controller?.showThumbnails(!thumbnailViewers.isEmpty)
-    }
-
-    /// Its colours, away from the main thread: the first time it is the disk.
-    func sample(of id: String?) async {
-        let library = library
-        await samples.make(id) {
-            id.flatMap { id in library?.table(id) ?? BuiltInLUT(rawValue: id)?.table }
-        }
-    }
-
     // MARK: - Import
 
     /// Why nothing new can be made now; `nil` = it can.

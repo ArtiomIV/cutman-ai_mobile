@@ -16,7 +16,7 @@
         var intensity: Float = 1
         var light = Light()
         var setup = PreviewSetup()
-        /// The left half of a frozen comparison.
+        /// The left half of a PRO comparison.
         var before = Light()
     }
 
@@ -123,7 +123,7 @@
                     case .lut: color = through(isLeft ? nil : look.table, look.intensity, lit(raw, look.light))
                     case .candidate(let table, let intensity):
                         color = through(isLeft ? nil : table, intensity, lit(raw, look.light))
-                    case .frozen:
+                    case .before:
                         color = through(look.table, look.intensity, lit(raw, isLeft ? look.before : look.light))
                     }
                     if look.setup.zebra, lit(raw, look.light).min() > 0.55, (x + y) / 4 % 2 == 0 { color = .zero }

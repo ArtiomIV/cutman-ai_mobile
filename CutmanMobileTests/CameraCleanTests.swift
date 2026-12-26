@@ -38,7 +38,7 @@ struct CameraCleanTests {
         rig.host.panel = .pro
         rig.host.use(kelvin: 3200)
         await rig.host.slid()
-        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.camera.preview.split == .before)
         rig.host.hideControls()
         #expect(rig.camera.preview.split == .off)
         rig.host.showControls()

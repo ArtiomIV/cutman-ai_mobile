@@ -231,13 +231,16 @@ struct CameraLooksTests {
         #expect(rig.model.toast.current?.kind == .refused)
     }
 
-    @Test("a sample for every LUT, where there is no live picture")
-    func samples() async throws {
+    @Test("a tile for every LUT, also with the camera closed; the picture of the camera never enters it")
+    func tiles() async throws {
         let rig = try await Self.opened()
-        await rig.host.sample(of: nil)
-        await rig.host.sample(of: BuiltInLUT.blackAndWhite.rawValue)
-        #expect(rig.host.samples.image(for: nil)?.width == LUTSamples.width)
-        #expect(rig.host.samples.image(for: BuiltInLUT.blackAndWhite.rawValue) != nil)
+        rig.host.scene(isActive: false, isBackground: true)
+        await rig.host.settled()
+        #expect(rig.controller.state != .ready)
+        for id in [nil] + rig.controller.luts.map(\.id) {
+            await rig.controller.makePicture(of: id)
+            #expect(rig.controller.pictures.image(for: id) != nil)
+        }
     }
 
     @Test("iOS gives a .cube a type, and the picker asks for that one")
@@ -393,15 +396,15 @@ struct CameraLooksTests {
         #expect(log == ["touched", "left"])
     }
 
-    @Test("a slider: the picture of before is kept first, the last value counts, then it is whole again")
-    func frozen() async throws {
+    @Test("a slider: the light of before is kept first, the last value counts, then it is whole again")
+    func lightOfBefore() async throws {
         let rig = try await Self.opened()
         rig.host.panel = .pro
         rig.host.touch(.iso)
         for iso in stride(from: Float(700), through: 1600, by: 100) { rig.host.slide("iso") { $0.iso = .fixed(iso) } }
         await rig.host.slid()
         #expect(rig.settings.iso == .fixed(1600))
-        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.camera.preview.split == .before)
         #expect(rig.controller.comparison?.left == "Prima · ISO 640", "\(String(describing: rig.controller.comparison))")
         #expect(rig.controller.comparison?.right == "Adesso · ISO 1600")
         #expect(rig.camera.look.before.gain == 1 && rig.camera.look.light.gain > 1.5, "kept before the first change")
@@ -411,7 +414,7 @@ struct CameraLooksTests {
         #expect(rig.settings.iso == .fixed(800) && rig.camera.preview.split == .off)
         rig.host.touch(.shutter)
         await rig.host.touching?.value
-        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.camera.preview.split == .before)
         rig.host.panel = nil
         #expect(rig.camera.preview.split == .off, "a panel that closes under the finger")
     }
@@ -426,7 +429,7 @@ struct CameraLooksTests {
         await rig.host.slid()
         #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 3200)))
         #expect(rig.controller.comparison?.left == "Prima · 5000 K" && rig.controller.comparison?.right == "Adesso · 3200 K")
-        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.camera.preview.split == .before)
         try await Task.sleep(for: .milliseconds(400))
         rig.host.use(kelvin: 5600)
         await rig.host.slid()
@@ -446,7 +449,7 @@ struct CameraLooksTests {
         rig.host.touch(.whiteBalance)
         await rig.host.touching?.value
         try await Task.sleep(for: .milliseconds(600))
-        #expect(rig.camera.preview.split == .frozen, "the finger is still there")
+        #expect(rig.camera.preview.split == .before, "the finger is still there")
         #expect(rig.settings.whiteBalance == .fixed(WhiteBalance(kelvin: 4000, tint: 12)))
         rig.host.letGo()
         await rig.host.touching?.value
@@ -465,7 +468,7 @@ struct CameraLooksTests {
         rig.host.panel = .pro
         rig.host.use(kelvin: 3200)
         await rig.host.slid()
-        #expect(rig.camera.preview.split == .frozen)
+        #expect(rig.camera.preview.split == .before)
         await rig.host.record()
         #expect(rig.host.isRecording)
         #expect(rig.camera.preview.split == .off && rig.controller.comparison == nil)

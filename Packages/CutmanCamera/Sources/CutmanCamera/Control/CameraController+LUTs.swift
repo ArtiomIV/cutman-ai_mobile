@@ -76,6 +76,7 @@ extension CameraController {
         let name = lutName(id)
         try await Self.onDisk { () throws(LUTError) in try library.delete(id) }
         readLUTs()
+        pictures.forget(id)
         let wasInUse = book.current.lutID == id
         if wasInUse { await change { $0.lutID = nil } }
         return LUTDeletion(name: name, wasInUse: wasInUse)

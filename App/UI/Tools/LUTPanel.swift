@@ -3,7 +3,7 @@ import CutmanCamera
 import SwiftUI
 
 /// The LUTs over the picture (Q21, Q6): the one in use, how much of it, the
-/// comparison, and a live thumbnail each.
+/// comparison, and a tile each.
 struct LUTPanel: View {
     let host: CameraHost
     let controller: CameraController
@@ -66,7 +66,7 @@ struct LUTPanel: View {
     }
 }
 
-/// The thumbnails, side by side, with «+» at the end.
+/// The tiles, side by side, with «+» at the end.
 private struct LUTStrip: View {
     let host: CameraHost
     let controller: CameraController
@@ -87,19 +87,6 @@ private struct LUTStrip: View {
         }
         .frame(height: 44)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
-            if let reason = controller.thumbnailsOffText {
-                Text("Anteprime ferme")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .padding(4)
-                    .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 4))
-                    .accessibilityLabel(reason)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onAppear { host.showThumbnails(true, for: "strip") }
-        .onDisappear { host.showThumbnails(false, for: "strip") }
     }
 
     private func tile(_ id: String?, name: String, isDamaged: Bool = false) -> some View {
@@ -107,7 +94,7 @@ private struct LUTStrip: View {
         return Button {
             Task { await host.choose(lut: id) }
         } label: {
-            LUTPicture(host: host, controller: controller, id: id, isDamaged: isDamaged)
+            LUTPicture(controller: controller, id: id, isDamaged: isDamaged)
                 .frame(width: 52, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOn ? Palette.yellow : .clear, lineWidth: 2))

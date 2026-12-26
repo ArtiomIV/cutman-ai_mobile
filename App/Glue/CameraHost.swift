@@ -123,18 +123,12 @@ final class CameraHost {
     /// What was already wrong when the controls went away.
     @ObservationIgnored var knownTroubles: Set<Trouble> = []
     @ObservationIgnored let parts: CameraParts
-    /// Kept for the samples of the lists (`LUTSample`).
-    @ObservationIgnored private(set) var library: LUTLibrary?
     /// The last `.cube` given to share.
     @ObservationIgnored var lastExport: URL?
-    /// Who is showing thumbnails now.
-    @ObservationIgnored var thumbnailViewers: Set<String> = []
     /// Who is showing the values of the sensor now.
     @ObservationIgnored var valueViewers: Set<String> = []
     @ObservationIgnored private var slides: [(slider: String, edit: (inout CameraSettings) -> Void)] = []
     @ObservationIgnored private(set) var sliding: Task<Void, Never>?
-    /// The LUTs on a sample picture, when there is no live one.
-    let samples = LUTSamples()
     @ObservationIgnored private let space: FreeSpace
     @ObservationIgnored private(set) var driver: (any CaptureDriving)?
     @ObservationIgnored private var sceneIsOn = false
@@ -330,7 +324,6 @@ final class CameraHost {
         failure = nil
         engineFailure = nil
         self.driver = driver
-        self.library = library
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
         controller.setPreviewRotation(rotation)
         followDrives(of: controller)
