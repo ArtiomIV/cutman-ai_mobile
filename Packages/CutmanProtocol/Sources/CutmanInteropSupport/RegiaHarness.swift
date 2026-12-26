@@ -18,7 +18,7 @@ import Foundation
 /// Two sides, as on a real evening:
 /// - the regia's API (`main_url`, plain http, loopback only: the server
 ///   refuses any other address, and this type refuses a `main_url` that is
-///   not `127.0.0.1`), used as the regia page uses it: «Collega telefono»,
+///   not `127.0.0.1`), used as the regia page uses it: «Collega camera»,
 ///   «Accetta», «Scollega»;
 /// - the phones' port, reached ONLY through the app's own code
 ///   (`PairingInvite`, `MobileAPIClient`, `SessionClient`), pinned to the
@@ -82,7 +82,7 @@ public struct RegiaHarness: Sendable {
 
     // MARK: - The regia's API (as the regia page calls it)
 
-    /// «Collega telefono»: a new QR (valid 2 minutes, once). Returns its text.
+    /// «Collega camera»: a new QR (valid 2 minutes, once). Returns its text.
     public func openPairingWindow() async throws -> String {
         let state = try await call("POST", "/api/mobile/pairing")
         guard let window = state["window"] as? [String: Any], let uri = window["qr_uri"] as? String else {

@@ -5619,19 +5619,19 @@
         }
       }
     },
-    "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi." : {
+    "In regia premi «Camere» › «Collega camera…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In the control room press “Telefoni” › “Collega telefono…” and scan the QR. Phone and PC on the same Wi-Fi network."
+            "value" : "In the control room press “Camere” › “Collega camera…” and scan the QR. Phone and PC on the same Wi-Fi network."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In regia premi «Telefoni» › «Collega telefono…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi."
+            "value" : "In regia premi «Camere» › «Collega camera…» e inquadra il QR. Telefono e PC sulla stessa rete Wi-Fi."
           }
         }
       }
@@ -5789,19 +5789,19 @@
         }
       }
     },
-    "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa." : {
+    "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere accesa." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can record meanwhile. Same Wi-Fi for phone and PC, and receiving from phones on in the control room."
+            "value" : "You can record meanwhile. Same Wi-Fi for phone and PC, and receiving from cameras on in the control room."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni accesa."
+            "value" : "Intanto puoi registrare. Telefono e PC sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere accesa."
           }
         }
       }
@@ -6826,19 +6826,19 @@
         }
       }
     },
-    "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa." : {
+    "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere deve essere accesa." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The control room doesn't answer. Phone and PC must be on the same Wi-Fi network, and receiving from phones must be on in the control room."
+            "value" : "The control room doesn't answer. Phone and PC must be on the same Wi-Fi network, and receiving from cameras must be on in the control room."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa."
+            "value" : "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere deve essere accesa."
           }
         }
       }
@@ -9332,19 +9332,19 @@
         }
       }
     },
-    "Questo QR è già stato usato. In regia premi di nuovo «Collega telefono…»." : {
+    "Questo QR è già stato usato. In regia premi di nuovo «Collega camera…»." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This QR has already been used. In the control room press “Collega telefono…” again."
+            "value" : "This QR has already been used. In the control room press “Collega camera…” again."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo QR è già stato usato. In regia premi di nuovo «Collega telefono…»."
+            "value" : "Questo QR è già stato usato. In regia premi di nuovo «Collega camera…»."
           }
         }
       }
@@ -11753,19 +11753,19 @@
         }
       }
     },
-    "Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega»." : {
+    "Telefono scollegato. In regia va tolto a mano: «Camere» › «Scollega»." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phone unpaired. In the control room it must be removed by hand: “Telefoni” › “Scollega”."
+            "value" : "Phone unpaired. In the control room it must be removed by hand: “Camere” › “Scollega”."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega»."
+            "value" : "Telefono scollegato. In regia va tolto a mano: «Camere» › «Scollega»."
           }
         }
       }

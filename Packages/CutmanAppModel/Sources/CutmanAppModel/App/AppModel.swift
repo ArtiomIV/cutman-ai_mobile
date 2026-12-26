@@ -1065,7 +1065,7 @@ public final class AppModel {
         case .retryLater where pending != nil:
             toast.show(String(localized: "Telefono scollegato. La regia non risponde: glielo dico appena torna raggiungibile."), .done)
         case .giveUp, .retryLater:
-            toast.show(String(localized: "Telefono scollegato. In regia va tolto a mano: «Telefoni» › «Scollega»."), .done)
+            toast.show(String(localized: "Telefono scollegato. In regia va tolto a mano: «Camere» › «Scollega»."), .done)
         }
     }
 

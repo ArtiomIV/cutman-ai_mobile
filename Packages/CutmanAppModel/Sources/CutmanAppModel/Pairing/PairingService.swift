@@ -39,13 +39,13 @@ public enum PairingFailure: Error, Sendable, Equatable {
     public var message: String {
         switch self {
         case .unreachable, .noAnswer:
-            String(localized: "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dai telefoni deve essere accesa.")
+            String(localized: "La regia non risponde. Telefono e PC devono stare sulla stessa rete Wi-Fi, e in regia la ricezione dalle camere deve essere accesa.")
         case .identityMismatch:
             String(localized: "All'indirizzo del QR risponde un altro computer. In regia fai comparire un QR nuovo.")
         case .notARegia:
             String(localized: "All'indirizzo del QR non c'è una regia CutManAI compatibile: aggiorna l'app o la regia.")
         case .codeInvalid:
-            String(localized: "Questo QR è già stato usato. In regia premi di nuovo «Collega telefono…».")
+            String(localized: "Questo QR è già stato usato. In regia premi di nuovo «Collega camera…».")
         case .windowClosed:
             String(localized: "In regia il QR non è più valido (dura 2 minuti). Fanne comparire uno nuovo.")
         case .keyUnavailable:
