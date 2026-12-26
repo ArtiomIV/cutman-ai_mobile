@@ -101,15 +101,13 @@ public final class LUTRenderer: @unchecked Sendable {
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
             throw LUTRendererError.failed("command buffer")
         }
-        var parameters = lut.parameters
         encoder.setComputePipelineState(pipeline)
         for (index, plane) in [lumaIn, chromaIn, lumaOut, chromaOut].enumerated() {
             encoder.setTexture(CVMetalTextureGetTexture(plane), index: index)
         }
         encoder.setTexture(lut.texture, index: 4)
-        encoder.setBytes(&parameters, length: MemoryLayout<LoadedLUT.Parameters>.stride, index: 0)
-        var reading = isLog ? Reading.appleLog : .rec709
-        encoder.setBytes(&reading, length: MemoryLayout<Reading>.stride, index: 1)
+        encoder.set(lut.parameters, index: 0)
+        encoder.set(isLog ? Reading.appleLog : .rec709, index: 1)
         encoder.dispatch(pipeline, over: output)
         encoder.endEncoding()
         commands.commit()
