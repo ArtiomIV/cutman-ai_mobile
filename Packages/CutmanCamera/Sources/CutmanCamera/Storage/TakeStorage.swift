@@ -62,6 +62,8 @@ public final class TakeStorage {
     /// A drive appeared: the files cut there can be looked at now
     /// (`RecordingStore.recoverFromDrives`).
     @ObservationIgnored public var driveAppeared: (@MainActor () -> Void)?
+    /// A take has closed its file on a drive (`DriveShelf.rememberNew`).
+    @ObservationIgnored public var driveFileClosed: (@MainActor () -> Void)?
 
     /// - Parameter folder: on the phone, for what the speed test writes down.
     public init(drives provider: any DriveProviding, folder: URL, target: SaveTarget = .gallery) {
@@ -278,7 +280,10 @@ public final class TakeStorage {
     func ended(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         current?.isOver = true
         if outcome.late == nil {
-            if take.plan.second?.isOnDrive == true { ends.append(.init(outcome.stopped?.cause, isLate: false)) }
+            if take.plan.second?.isOnDrive == true {
+                ends.append(.init(outcome.stopped?.cause, isLate: false))
+                driveFileClosed?()
+            }
             tell(take, outcome)
         } else if take.plan.second?.isOnDrive == true, outcome.stopped?.cause != .disconnected {
             closing.insert(take.id)
@@ -288,7 +293,10 @@ public final class TakeStorage {
     /// The second file that was late is closed.
     func closed(_ take: Take, _ outcome: TakeRecorder.Outcome) {
         closing.remove(take.id)
-        if take.plan.second?.isOnDrive == true { ends.append(.init(outcome.stopped?.cause, isLate: true)) }
+        if take.plan.second?.isOnDrive == true {
+            ends.append(.init(outcome.stopped?.cause, isLate: true))
+            driveFileClosed?()
+        }
         tell(take, outcome)
     }
 

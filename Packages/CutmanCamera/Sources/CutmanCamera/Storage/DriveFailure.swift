@@ -4,7 +4,7 @@ import Foundation
 /// with the phone on a cable: nothing here leaves it by itself.
 struct DriveFailure: Codable, Sendable, Equatable {
     enum Work: String, Codable, Sendable {
-        case take, writeCheck, speedTest
+        case take, writeCheck, speedTest, delete
     }
 
     enum Stage: String, Codable, Sendable {
@@ -13,6 +13,8 @@ struct DriveFailure: Codable, Sendable, Equatable {
         case create, write
         /// The writer of a movie: opened, fed, closed.
         case start, append, finish
+        /// A video the operator wanted to delete.
+        case delete
         /// No error: the largest file it says it takes makes no sense.
         case sizeLimit
     }
