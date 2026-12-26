@@ -14,11 +14,13 @@ struct SheetsOverCamera: View {
                     switch sheet {
                     case .connections:
                         SheetBody(
-                            title: sheet.title, identifier: sheet.screenIdentifier, layout: layout, host: host, close: close
+                            title: sheet.title, identifier: sheet.screenIdentifier, rows: ConnectionsSheet.rows(model),
+                            layout: layout, host: host, close: close
                         ) { ConnectionsSheet(model: model, isLandscape: layout.isLandscape) }
                     case .transfers:
                         SheetBody(
-                            title: sheet.title, identifier: sheet.screenIdentifier, layout: layout, host: host, close: close
+                            title: sheet.title, identifier: sheet.screenIdentifier, rows: TransfersSheet.rows(model),
+                            layout: layout, host: host, close: close
                         ) {
                             TransfersSheet(model: model)
                         } footer: {

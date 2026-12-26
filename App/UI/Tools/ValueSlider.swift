@@ -10,6 +10,8 @@ struct ValueSlider: View {
     /// Of VoiceOver; the finger is free.
     var step = 0.05
     var track = SliderTrack.level
+    /// Good places, 0 (left) to 1: a green sign over each.
+    var marks: [Double] = []
     /// The value as it is read.
     let text: String
     var touched: () -> Void = {}
@@ -30,6 +32,7 @@ struct ValueSlider: View {
         }
         .background { if track == .light { LightTrack() } }
         .frame(minHeight: 44)
+        .overlay { if !marks.isEmpty { SliderMarks(places: marks) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(text)
@@ -37,6 +40,24 @@ struct ValueSlider: View {
             let next = value + (direction == .increment ? step : -step)
             moved(min(max(next, range.lowerBound), range.upperBound))
         }
+    }
+}
+
+/// Over the track, where the middle of the knob stops.
+private struct SliderMarks: View {
+    let places: [Double]
+
+    var body: some View {
+        GeometryReader { area in
+            let room = area.size.width - SliderTrack.knob
+            ForEach(places, id: \.self) { place in
+                Capsule().fill(Palette.green)
+                    .frame(width: 3, height: 8)
+                    // Above the knob: it never hides one.
+                    .position(x: SliderTrack.knob / 2 + room * place, y: area.size.height / 2 - 16)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

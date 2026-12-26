@@ -9,24 +9,28 @@ struct SettingsSheet: View {
     let layout: CameraLayout
     let close: () -> Void
 
+    /// `nil` = the tiles.
+    private var page: SettingsPage? { host.settingsPage ?? (layout.isLandscape ? .format : nil) }
+
     var body: some View {
-        Group {
+        HStack(spacing: 0) {
             if layout.isLandscape {
-                HStack(spacing: 0) {
-                    SettingsList(host: host, model: model)
-                        // The corner, and the island, on the side of the edge.
-                        .padding(.leading, layout.isMirrored ? 12 : 0)
-                    let page = host.settingsPage ?? .format
-                    sheet(page, back: page.parent.map { parent in { host.settingsPage = parent } })
-                }
-            } else if let page = host.settingsPage {
-                sheet(page) { host.settingsPage = page.parent }
-            } else {
-                SheetBody(
-                    title: AppSheet.settings.title, identifier: AppSheet.settings.screenIdentifier, page: "settings.home",
-                    layout: layout, host: host, close: close
-                ) { SettingsHome(host: host, model: model) }
+                SettingsList(host: host, model: model)
+                    // The corner, and the island, on the side of the edge.
+                    .padding(.leading, layout.isMirrored ? 12 : 0)
             }
+            SheetBody(
+                title: page?.title ?? AppSheet.settings.title, identifier: AppSheet.settings.screenIdentifier,
+                page: page.map { "settings.page.\($0.rawValue)" } ?? "settings.home", slide: host.settingsSlide,
+                rows: AnyHashable(SettingsRows(host)), layout: layout, host: host, back: back, close: close
+            ) {
+                if let page {
+                    SettingsPageContent(page: page, host: host, model: model)
+                } else {
+                    SettingsHome(host: host, model: model)
+                }
+            }
+            .undoBar(host, isShown: page != nil)
         }
         .onAppear { host.watchValues(true, for: "settings") }
         .onDisappear {
@@ -40,13 +44,30 @@ struct SettingsSheet: View {
         }
     }
 
-    private func sheet(_ page: SettingsPage, back: (() -> Void)?) -> some View {
-        SheetBody(
-            title: page.title, identifier: AppSheet.settings.screenIdentifier, page: "settings.page.\(page.rawValue)",
-            layout: layout, host: host, back: back, close: close
-        ) { SettingsPageContent(page: page, host: host, model: model) }
-        .id(page)
-        .undoBar(host)
+    private var back: (() -> Void)? {
+        guard let page, page.parent != nil || !layout.isLandscape else { return nil }
+        return { host.settingsPage = page.parent }
+    }
+}
+
+/// What makes a row of a page come or go. Never a value under a finger: the
+/// page would run after the slider.
+private struct SettingsRows: Hashable {
+    private let choices: [AnyHashable]
+
+    @MainActor
+    init(_ host: CameraHost) {
+        guard let controller = host.controller else {
+            choices = [host.failure != nil]
+            return
+        }
+        let settings = controller.book.current
+        choices = [
+            settings.resolution, settings.wantedFPS, settings.stabilization, settings.antiflicker, settings.iso == .auto,
+            settings.shutter == .auto, settings.lutID, settings.lutInVideo, settings.saveFormat, controller.lensID,
+            controller.book.activeID, controller.book.isModified, controller.book.presets.count, controller.luts.count,
+            controller.copiesToGallery, CameraWords.place(controller), host.waitingForCopy.count, host.isRecording,
+        ]
     }
 }
 

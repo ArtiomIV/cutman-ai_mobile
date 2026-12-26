@@ -63,6 +63,40 @@ final class SettingsUITests: CutmanUITestCase {
         XCTAssertTrue(app.buttons["camera.format"].label.contains("1080p"), app.buttons["camera.format"].label)
     }
 
+    /// Every sheet, and every page of the settings, has the same frame; the
+    /// tiles are all in sight with room for one more row.
+    func testTheSheetKeepsItsSize() throws {
+        continueAfterFailure = false
+        let app = launch("cameraReady")
+        waitForCamera(app)
+        open("settings", app)
+        let sheet = element(app, "screen.settings")
+        let frame = sheet.frame
+        XCTAssertEqual(frame.height / app.frame.height, 0.75, accuracy: 0.03)
+        let last = app.buttons["settings.phone"].frame
+        XCTAssertLessThanOrEqual(last.maxY + 12 + 52, frame.maxY - 26 + 0.5, "one more row would scroll")
+        for page in ["format", "stabilization", "light", "lut", "preset", "file", "phone"] {
+            app.buttons["settings.\(page)"].tap()
+            XCTAssertTrue(element(app, "settings.page.\(page)").waitForExistence(timeout: 5), page)
+            XCTAssertEqual(sheet.frame, frame, page)
+            if page == "file" {
+                app.buttons["file.savePlace"].tap()
+                XCTAssertTrue(element(app, "settings.page.savePlace").waitForExistence(timeout: 5))
+                XCTAssertEqual(sheet.frame, frame, "savePlace")
+                app.buttons["sheet.back"].tap()
+                XCTAssertTrue(element(app, "settings.page.file").waitForExistence(timeout: 5))
+            }
+            app.buttons["sheet.back"].tap()
+            XCTAssertTrue(element(app, "settings.home").waitForExistence(timeout: 5))
+        }
+        for other in ["connections", "transfers"] {
+            app.buttons["sheet.close"].tap()
+            waitFor("exists == false", app.buttons["sheet.close"])
+            open(other, app)
+            XCTAssertEqual(element(app, "screen.\(other)").frame, frame, other)
+        }
+    }
+
     /// Lying down the list stays: every page with one tap, no way back needed.
     func testTheListLyingDown() throws {
         continueAfterFailure = false

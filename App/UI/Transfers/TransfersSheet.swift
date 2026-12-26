@@ -5,6 +5,11 @@ import SwiftUI
 struct TransfersSheet: View {
     let model: AppModel
 
+    /// What makes a row come, go or grow; not how far a video is.
+    static func rows(_ model: AppModel) -> AnyHashable {
+        [model.rows.map { [$0.id, $0.buttons, $0.advice] as [AnyHashable] }, model.usesRegia, model.isSendingPausedForHeat] as [AnyHashable]
+    }
+
     var body: some View {
         if !model.usesRegia {
             note(String(localized: "La regia non è in uso: l'invio aspetta."), Palette.border)

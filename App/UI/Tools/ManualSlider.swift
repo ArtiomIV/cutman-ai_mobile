@@ -63,7 +63,7 @@ struct ManualSlider: View {
             let stops = limits.shutter.stops
             let now = limits.shutter.nearest(to: used.shutter.value ?? live?.shutter ?? stops[0])
             // One only: it can be fixed with «Auto», not moved.
-            one(Double(stops.firstIndex(of: now) ?? 0), range: 0...Double(max(1, stops.count - 1)), step: 1) { x in
+            one(Double(stops.firstIndex(of: now) ?? 0), range: 0...Double(max(1, stops.count - 1)), step: 1, marks: limits.safeShutterMarks) { x in
                 let stop = stops[min(max(Int(x.rounded()), 0), stops.count - 1)]
                 host.slide("shutter") { $0.shutter = .fixed(stop) }
             }
@@ -78,14 +78,14 @@ struct ManualSlider: View {
             switch part {
             case .kelvin:
                 one(limits.kelvin.position(of: white.kelvin), step: 0.02) { x in
-                    host.slide("white") {
+                    host.slide(control.rawValue) {
                         let tint = $0.whiteBalance.value?.tint ?? limits.tint.rounded(white.tint)
                         $0.whiteBalance = .fixed(WhiteBalance(kelvin: limits.kelvin.value(at: x), tint: tint))
                     }
                 }
             case .tint:
                 one(limits.tint.position(of: white.tint)) { x in
-                    host.slide("white") {
+                    host.slide(control.rawValue) {
                         let kelvin = $0.whiteBalance.value?.kelvin ?? limits.kelvin.rounded(white.kelvin)
                         $0.whiteBalance = .fixed(WhiteBalance(kelvin: kelvin, tint: limits.tint.value(at: x)))
                     }
@@ -95,11 +95,13 @@ struct ManualSlider: View {
     }
 
     private func one(
-        _ value: Double, range: ClosedRange<Double> = 0...1, step: Double = 0.05, moved: @escaping (Double) -> Void
+        _ value: Double, range: ClosedRange<Double> = 0...1, step: Double = 0.05, marks: [Double] = [],
+        moved: @escaping (Double) -> Void
     ) -> some View {
         let name = control == .whiteBalance && part == .tint ? String(localized: "Tinta") : CameraHost.name(control)
         return ValueSlider(
             name: name, value: value, range: range, step: step, track: control == .whiteBalance && part == .kelvin ? .light : .level,
+            marks: marks,
             text: controller.isFixed(control)
                 ? text : String(localized: "Automatico, adesso \(text)"), touched: { host.touch(control) },
             moved: moved, left: { host.letGo() }

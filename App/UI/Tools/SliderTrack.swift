@@ -20,6 +20,7 @@ enum SliderTrack {
     }
 
     static let height = 6.0
+    static let knob = 24.0
 
     @MainActor
     private static func bar(_ color: UIColor) -> UIImage {
@@ -32,7 +33,7 @@ enum SliderTrack {
 
     @MainActor
     private static func knob(_ color: UIColor, ring: UIColor?) -> UIImage {
-        let side = 24.0
+        let side = knob
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
             let all = CGRect(x: 0, y: 0, width: side, height: side)
             color.setFill()

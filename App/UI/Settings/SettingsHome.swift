@@ -42,9 +42,9 @@ struct SettingsHome: View {
         Button {
             host.settingsPage = page
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 page.icon(host).frame(width: 27, height: 27)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(page.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                     Text(page.value(host)).condensed(.callout).foregroundStyle(Palette.yellow)

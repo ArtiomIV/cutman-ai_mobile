@@ -91,7 +91,7 @@ struct ShellControls: View {
         RoundButton(name: AppSheet.connections.title) {
             model.sheet = .connections
         } icon: {
-            RegiaIcon(state: RegiaRope(model.connection)).frame(width: 28, height: 28)
+            RegiaIcon(link: RegiaLink(model.connection, sending: model.regiaSending)).frame(width: 30, height: 30)
         }
         .accessibilityValue(model.connection.headline)
         .accessibilityIdentifier("camera.connections")
@@ -104,18 +104,6 @@ struct ShellControls: View {
             SettingsIcon(isOpen: model.sheet == .settings).frame(width: 26, height: 26)
         }
         .accessibilityIdentifier("camera.settings")
-    }
-}
-
-extension RegiaRope {
-    /// It vibrates while the phone goes on asking by itself; it hangs when only
-    /// the operator can tie it again.
-    init(_ connection: ConnectionStatus) {
-        switch connection {
-        case .connected: self = .connected
-        case .off, .notPaired, .pairingLost: self = .off
-        case .checking, .notInEvening, .noEvening, .unreachable, .regiaProblem, .identityChanged: self = .searching
-        }
     }
 }
 
