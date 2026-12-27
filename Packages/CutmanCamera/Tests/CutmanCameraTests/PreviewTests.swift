@@ -38,6 +38,13 @@ import Testing
         return try #require(screen.last)
     }
 
+    /// The left's own frame: the one before the finger touches the slider.
+    private func start(_ router: FrameRouter, from before: CVPixelBuffer) async throws {
+        router.setPreview(setup { _ in })
+        router.setPreview(setup { $0.split = .before })
+        _ = try await picture(router, before, light: LightChange(times: .one))
+    }
+
     // MARK: - The file
 
     /// Rule number one: whatever is on the screen, the file gets the same
@@ -86,7 +93,7 @@ import Testing
         try router.lut.setLUT(table)
         router.lutInVideo = lutInVideo
         for (step, times) in ([0.5, 2, 40] as [Float]).enumerated() {
-            router.setPreview(setup { $0.split = .before })
+            try await start(router, from: logFrame([0.3, 0.32, 0.35]))
             var written: CVPixelBuffer?
             let screen = screen
             _ = router.route(
@@ -240,106 +247,86 @@ import Testing
     /// Before there was half the light of now.
     private static let dimmer = LightChange(times: [0.5, 0.5, 0.5])
 
-    /// ITU-R BT.709 there and back, with the light multiplied in between.
-    private func relit(_ rgb: SIMD3<Float>, _ gain: SIMD3<Float>) -> SIMD3<Float> {
-        func one(_ v: Float, _ gain: Float) -> Float {
-            let light = (v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1 / 0.45)) * gain
-            return min(1, light < 0.018 ? 4.5 * light : 1.099 * pow(light, 0.45) - 0.099)
-        }
-        return SIMD3(one(rgb.x, gain.x), one(rgb.y, gain.y), one(rgb.z, gain.z))
-    }
-
     private func halves(_ picture: CVPixelBuffer) throws -> (left: SIMD3<Float>, right: SIMD3<Float>) {
         (try color(of: picture, x: 10, y: 100), try color(of: picture, x: 600, y: 100))
     }
 
-    /// The left moves with the frame, in the light of before; the right is
-    /// the frame itself. Five stops down, three up.
-    @Test(
-        arguments: [
-            [0.5, 0.5, 0.5], [2, 2, 2], [0.7, 1, 1.4], [4, 4, 4], [0.25, 0.25, 0.25], [8, 8, 8], [0.03, 0.03, 0.03],
-        ] as [SIMD3<Float>])
-    func theLeftIsLiveInTheLightOfBefore(gain: SIMD3<Float>) async throws {
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        for colour in [[0.2, 0.2, 0.2], [0.35, 0.3, 0.25], [0.05, 0.06, 0.07]] as [SIMD3<Float>] {
-            let source = try frame(colour)
-            let seen = try color(of: source, x: 10, y: 100)
-            let made = try halves(await picture(router, source, light: LightChange(times: gain)))
-            let wanted = relit(seen, gain)
-            #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
-            #expect(made.right == seen)
-        }
+    /// What the iPhone does by itself to the tones when the light changes: with
+    /// a stop less it lifts them (measured on 27/12), and nobody says how much.
+    struct Tones: Sendable, CustomStringConvertible {
+        var description: String
+        var apply: @Sendable (Float) -> Float
     }
 
-    /// Against the frame the sensor gave before, not against the formula: grey,
-    /// skins, gloves, under every change. Up to two stops nobody sees the
-    /// difference; at three the 8 bits of the dark tones begin to show.
-    @Test func asTheSensorSawItBefore() async throws {
+    static let tones: [Tones] = [
+        Tones(description: "a stop up, lifted") { min(1, pow($0, 0.7) * 1.05) },
+        Tones(description: "a stop down, lifted") { pow($0, 1.3) * 0.9 },
+        Tones(description: "three stops down") { pow($0, 1.5) * 0.4 },
+        Tones(description: "an S") { $0 * $0 * (3 - 2 * $0) * 0.95 + 0.02 },
+    ]
+
+    /// The defect of 27/12: moving the ISO the half of before changed too.
+    /// Whatever the camera does to the tones, it stays as it was.
+    @Test(arguments: tones) func theLeftStaysAsItWas(tones: Tones) async throws {
+        let router = try FrameRouter()
+        // The same colours on both sides of the line.
         let scene: [SIMD3<Float>] = [
-            [0.18, 0.18, 0.18], [0.42, 0.22, 0.13], [0.12, 0.06, 0.035], [0.45, 0.05, 0.04], [0.04, 0.08, 0.45],
+            [0.18, 0.18, 0.18], [0.62, 0.45, 0.36], [0.35, 0.25, 0.2], [0.6, 0.15, 0.14], [0.15, 0.2, 0.6], [0.8, 0.8, 0.78],
         ]
-        let changes: [(now: SensorLight, tolerance: Float)] = [
-            (SensorLight(exposure: 64, white: [2, 1, 1.5]), 4), (SensorLight(exposure: 16, white: [2, 1, 1.5]), 4),
-            (SensorLight(exposure: 8, white: [2, 1, 1.5]), 4), (SensorLight(exposure: 4, white: [2, 1, 1.5]), 8),
-            // Kelvin, warmer and colder, then with the ISO as well.
-            (SensorLight(exposure: 32, white: [1.3, 1, 2.4]), 4), (SensorLight(exposure: 32, white: [3, 1, 1]), 4),
-            (SensorLight(exposure: 16, white: [1.3, 1, 2]), 4),
-        ]
-        let start = SensorLight(exposure: 32, white: [2, 1, 1.5])
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        for (now, tolerance) in changes {
-            for light in scene {
-                let more = Float(now.exposure / start.exposure) * (now.white / start.white)
-                // Too bright now: what is lost is another test.
-                guard (light * more).max() < 0.9 else { continue }
-                let before = relit(.one, light)
-                let made = try halves(
-                    await picture(router, frame(relit(.one, light * more)), light: LightChange(start: start, now: now)))
-                #expect(abs(made.left - before).max() * 255 < tolerance, "\(now) \(light): \(made.left), not \(before)")
+        func chart(_ colours: [SIMD3<Float>]) throws -> CVPixelBuffer {
+            let made = try frame(.zero)
+            try fill(made, columns: 6, colours: colours)
+            return made
+        }
+        let before = try chart(scene)
+        let now = try chart(scene.map { SIMD3(tones.apply($0.x), tones.apply($0.y), tones.apply($0.z)) })
+        // The ISO said may be anything: it only says that something changed.
+        for times in [0.5, 2, 30] as [Float] {
+            try await start(router, from: before)
+            let made = try await picture(router, now, light: LightChange(times: SIMD3(repeating: times)))
+            for cell in 0..<3 {
+                let x = 53 + cell * 106
+                let (left, wanted) = (try color(of: made, x: x, y: 100), try color(of: before, x: x, y: 100))
+                #expect(abs(left - wanted).max() < 8.0 / 255, "\(cell): \(left), not \(wanted)")
             }
+            #expect(try color(of: made, x: 600, y: 100) == color(of: now, x: 600, y: 100), "the right is the camera's")
         }
     }
 
-    /// However far the slider goes the two halves move together: the left is
-    /// never a picture of another moment.
-    @Test(arguments: [0.001, 0.03, 0.4, 3, 8, 40, 1000] as [Float]) func bothHalvesFollowTheCamera(times: Float) async throws {
+    /// Under another white too, one channel at a time.
+    @Test func theColoursStayAsTheyWere() async throws {
+        let router = try FrameRouter()
+        try await start(router, from: frame([0.5, 0.42, 0.38]))
+        let made = try halves(await picture(router, frame([0.62, 0.42, 0.25]), light: LightChange(times: [0.7, 1, 1.4])))
+        #expect(abs(made.left - [0.5, 0.42, 0.38]).max() < 6.0 / 255, "\(made.left)")
+    }
+
+    /// While the finger is still the left is live: the scene gets brighter and
+    /// dark again on both sides. Then the finger moves on, and nothing jumps.
+    @Test func theSceneMovesOnBothSides() async throws {
         for curve in [CameraCurve.rec709, .appleLog, .hlg] {
             let router = try FrameRouter()
-            router.setPreview(setup { $0.split = .before })
-            var seen: [(left: SIMD3<Float>, right: SIMD3<Float>)] = []
-            // The scene gets brighter, then dark again.
-            for grey in [0.55, 0.75, 0.55] as [Float] {
-                let colour = SIMD3(repeating: grey)
-                let source =
-                    switch curve {
-                    case .rec709: try frame(colour)
-                    case .appleLog: try logFrame(colour)
-                    case .hlg: try hlgFrame(colour)
-                    }
-                let light = LightChange(times: SIMD3(repeating: times))
-                seen.append(try halves(await picture(router, source, light: light)))
+            func grey(_ value: Float) throws -> CVPixelBuffer {
+                let colour = SIMD3(repeating: value)
+                return switch curve {
+                case .rec709: try frame(colour)
+                case .appleLog: try logFrame(colour)
+                case .hlg: try hlgFrame(colour)
+                }
             }
-            #expect(seen[1].right.y > seen[0].right.y + 0.1)
-            // Black and white have nowhere to go.
-            if times > 0.01, times < 2 { #expect(seen[1].left.y > seen[0].left.y + 0.02, "\(times) \(curve)") }
-            #expect(seen[1].left.y >= seen[0].left.y)
-            #expect(seen[2].left == seen[0].left && seen[2].right == seen[0].right)
-            #expect(seen.allSatisfy { times > 1 ? $0.left.y >= $0.right.y : $0.left.y <= $0.right.y })
+            func left(_ value: Float, _ times: Float) async throws -> Float {
+                try halves(await picture(router, grey(value), light: LightChange(times: SIMD3(repeating: times)))).left.y
+            }
+            try await start(router, from: grey(0.4))
+            let first = try await left(0.55, 0.5)
+            for _ in 0...ToneKeeper.settling { _ = try await left(0.55, 0.5) }
+            #expect(try await left(0.55, 0.5) == first)
+            let brighter = try await left(0.65, 0.5)
+            #expect(brighter > first + 0.03, "\(curve): \(brighter), \(first)")
+            // The camera goes up again under the same scene.
+            let moved = try await left(0.75, 0.25)
+            #expect(Swift.abs(moved - brighter) < 0.03, "\(curve): \(moved), \(brighter)")
         }
-    }
-
-    /// Past three stops up it stays at its best: no grain, no other colours.
-    @Test func tooDarkStaysAtItsBest() async throws {
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        let skin = try frame([0.12, 0.08, 0.06])
-        let best = try halves(await picture(router, skin, light: LightChange(times: [8, 8, 8]))).left
-        for times in [9, 30, 5000] as [Float] {
-            #expect(try halves(await picture(router, skin, light: LightChange(times: .init(repeating: times)))).left == best)
-        }
-        #expect(best.x > best.y && best.y > best.z)
     }
 
     /// The two halves are one picture, to the byte, LUT included.
@@ -359,114 +346,39 @@ import Testing
         }
     }
 
-    /// First the light, then the LUT, as on the right: with a negative the two
+    /// First the tones, then the LUT, as on the right: with a negative the two
     /// orders are far apart.
-    @Test(arguments: [1, 0.6] as [Float]) func theLightComesBeforeTheLUT(intensity: Float) async throws {
+    @Test(arguments: [1, 0.6] as [Float]) func theTonesComeBeforeTheLUT(intensity: Float) async throws {
         let router = try FrameRouter()
         let negative = CubeLUT { 1 - $0 }
         try router.lut.setLUT(negative, intensity: intensity)
-        router.setPreview(setup { $0.split = .before })
-        let source = try frame([0.5, 0.45, 0.4])
-        let seen = try color(of: source, x: 10, y: 100)
         func graded(_ rgb: SIMD3<Float>) -> SIMD3<Float> { rgb + (negative.color(for: rgb) - rgb) * intensity }
-        let made = try halves(await picture(router, source, light: LightChange(times: [2, 2, 2])))
-        #expect(abs(made.left - graded(relit(seen, [2, 2, 2]))).max() < 4.0 / 255, "\(made.left)")
-        #expect(abs(made.left - relit(graded(seen), [2, 2, 2])).max() > 20.0 / 255)
-        #expect(abs(made.right - graded(seen)).max() < 4.0 / 255)
+        let (before, now) = (SIMD3<Float>(0.3, 0.27, 0.24), SIMD3<Float>(0.5, 0.45, 0.4))
+        try await start(router, from: frame(before))
+        let made = try halves(await picture(router, frame(now), light: LightChange(times: [0.5, 0.5, 0.5])))
+        #expect(abs(made.left - graded(before)).max() < 6.0 / 255, "\(made.left)")
+        #expect(abs(made.right - graded(now)).max() < 4.0 / 255)
     }
 
-    /// From the frame of the sensor: the conversion bends what is over white.
-    @Test(
-        arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange],
-        [LogCase(gain: [0.25, 0.3, 0.2]), LogCase(gain: [0.25, 0.3, 0.2], isNegative: true), LogCase(gain: [12, 12, 12])])
-    func theLightOfALog(format: OSType, now: LogCase) async throws {
-        // The last one is over white: only the Log still knows how much.
-        try await compare([0.488, 0.488, 0.488], format, now)
-        try await compare([0.55, 0.5, 0.47], format, now)
-        try await compare([0.8, 0.8, 0.8], format, now)
-    }
-
-    struct LogCase: Sendable {
-        var gain: SIMD3<Float>
-        var isNegative = false
-
-        /// The Rec.709 of a colour in that light, worked out here.
-        func wanted(_ log: SIMD3<Float>) -> SIMD3<Float> {
-            let codes = LogPathTests.inCodes(log)
-            func dimmed(_ value: Float, _ gain: Float) -> Float {
-                Float(AppleLog.value(AppleLog.light(Double(value)) * Double(gain)))
-            }
-            let plain = AppleLog.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
-            return isNegative ? 1 - plain : plain
-        }
-    }
-
-    /// The same of an HDR frame. What is burnt comes down with the rest, and
-    /// without the colour of the gains.
+    /// A Log and an HDR: the tones in the codes of the camera, then converted
+    /// as the frame of before was.
     @Test(arguments: [kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange])
-    func theLightOfAnHDR(format: OSType) async throws {
-        for gain in [SIMD3(0.5, 0.5, 0.5), SIMD3(0.25, 0.3, 0.2), SIMD3(2, 2, 2), SIMD3(12, 12, 12)] as [SIMD3<Float>] {
-            try await compareHDR([0.38, 0.38, 0.38], format, gain)
-            try await compareHDR([0.5, 0.45, 0.42], format, gain)
-            try await compareHDR([0.75, 0.75, 0.75], format, gain)
+    func inTenBits(format: OSType) async throws {
+        for isHDR in [false, true] {
+            func made(_ rgb: SIMD3<Float>) throws -> CVPixelBuffer {
+                isHDR ? try hlgFrame(rgb, format: format) : try logFrame(rgb, format: format)
+            }
+            let router = try FrameRouter()
+            for (before, now) in [
+                ([0.45, 0.42, 0.4], [0.6, 0.55, 0.5]), ([0.5, 0.48, 0.45], [0.3, 0.3, 0.3]),
+                ([0.7, 0.7, 0.7], [0.9, 0.9, 0.9]),
+            ] as [(SIMD3<Float>, SIMD3<Float>)] {
+                try await start(router, from: made(before))
+                let seen = try halves(await picture(router, made(now), light: LightChange(times: [0.25, 0.25, 0.25])))
+                let wanted = try color(of: router.lut.render(made(before)), x: 10, y: 100)
+                #expect(abs(seen.left - wanted).max() < 8.0 / 255, "\(isHDR) \(before): \(seen.left), not \(wanted)")
+            }
         }
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        let burnt = try await halves(
-            picture(router, try hlgFrame([1, 1, 1], format: format), light: LightChange(times: [0.25, 0.4, 0.15])))
-        #expect(burnt.left.max() - burnt.left.min() < 3.0 / 255, "a lamp does not take a colour: \(burnt.left)")
-        #expect(burnt.left.min() > 0.85, "nor turns grey: \(burnt.left)")
-    }
-
-    private func compareHDR(_ colour: SIMD3<Float>, _ format: OSType, _ gain: SIMD3<Float>) async throws {
-        /// The curve of ITU-R BT.2100, from light to signal.
-        func signal(_ light: Double) -> Float {
-            let scene = light * 0.264965
-            return Float(scene <= 1.0 / 12 ? (3 * scene).squareRoot() : 0.17883277 * log(12 * scene - 0.28466892) + 0.55991073)
-        }
-        func dimmed(_ code: Float, _ gain: Float) -> Float { signal(min(3.774, HLG.light(Double(code)) * Double(gain))) }
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        let codes = LogPathTests.inCodes(colour)
-        let wanted = HLG.rec709([dimmed(codes.x, gain.x), dimmed(codes.y, gain.y), dimmed(codes.z, gain.z)])
-        let made = try halves(await picture(router, try hlgFrame(colour, format: format), light: LightChange(times: gain)))
-        #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(gain) \(colour): \(made.left), not \(wanted)")
-    }
-
-    private func compare(_ log: SIMD3<Float>, _ format: OSType, _ now: LogCase) async throws {
-        let router = try FrameRouter()
-        try router.lut.setLUT(now.isNegative ? CubeLUT { 1 - $0 } : nil)
-        router.setPreview(setup { $0.split = .before })
-        let made = try halves(await picture(router, try logFrame(log, format: format), light: LightChange(times: now.gain)))
-        let wanted = now.wanted(log)
-        #expect(abs(made.left - wanted).max() < 5.0 / 255, "\(log): \(made.left), not \(wanted)")
-    }
-
-    /// How much light a burnt lamp had is not known: not grey, white. After
-    /// more than two stops most of what is burnt is no lamp: it comes down.
-    @Test func whatIsBurntStaysWhite() async throws {
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        for (times, light) in [(0.3, 1), (0.25, 1), (0.125, 0.5), (0.03, 0.12)] as [(Float, Float)] {
-            let change = LightChange(times: SIMD3(repeating: times))
-            let made = try halves(await picture(router, frame(.one), light: change))
-            #expect(abs(made.left - relit(.one, SIMD3(repeating: light))).max() < 2.0 / 255, "\(times): \(made.left)")
-        }
-    }
-
-    /// A red glove, or skin in the light, has its red at the top long before
-    /// it is white: it goes back dark with the rest of the picture.
-    @Test(arguments: [SIMD3<Float>(1, 0.15, 0.12), SIMD3(1, 0.78, 0.6), SIMD3(0.98, 0.95, 0.88)])
-    func aStrongColourIsNotBurnt(rgb: SIMD3<Float>) async throws {
-        let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
-        let made = try halves(await picture(router, frame(rgb), light: LightChange(times: [0.4, 0.4, 0.4])))
-        func dimmed(_ v: Float) -> Float {
-            let light = 0.4 * (v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1 / 0.45))
-            return light < 0.018 ? 4.5 * light : 1.099 * pow(light, 0.45) - 0.099
-        }
-        let wanted = SIMD3(dimmed(rgb.x), dimmed(rgb.y), dimmed(rgb.z))
-        #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
     }
 
     /// The diary says how still the left is, on a real phone too.
@@ -474,11 +386,9 @@ import Testing
         let router = try FrameRouter()
         router.setPreview(setup { $0.split = .before })
         let composer = try #require(router.composer)
-        let grey = relit(SIMD3(repeating: 0.4), .one)
-        _ = try await picture(router, frame(grey), light: LightChange(times: .one))
-        for times in [0.5, 0.25, 2] as [Float] {
-            let now = relit(grey, SIMD3(repeating: 1 / times))
-            _ = try await picture(router, frame(now), light: LightChange(times: SIMD3(repeating: times)))
+        _ = try await picture(router, frame(SIMD3(repeating: 0.4)), light: LightChange(times: .one))
+        for (times, now) in [(0.5, 0.52), (0.25, 0.6), (2, 0.3)] as [(Float, Float)] {
+            _ = try await picture(router, frame(SIMD3(repeating: now)), light: LightChange(times: SIMD3(repeating: times)))
         }
         let seen = composer.measured
         #expect(seen.keys.sorted() == [-2, -1, 0, 1])
@@ -493,18 +403,17 @@ import Testing
     }
 
     /// Not known yet: nothing has changed. A value that cannot be read: the
-    /// last one that could. Another finger starts again.
+    /// left stays as it was. Another finger starts again.
     @Test func whatTheCameraDoesNotTell() async throws {
         let router = try FrameRouter()
-        router.setPreview(setup { $0.split = .before })
+        try await start(router, from: frame(SIMD3(repeating: 0.3)))
         let grey = try frame(SIMD3(repeating: 0.6))
-        let dimmed = relit(SIMD3(repeating: 0.6), [0.5, 0.5, 0.5]).y
         func left(_ light: LightChange?) async throws -> Float { try halves(await picture(router, grey, light: light)).left.y }
         let unreadable = LightChange(times: [.nan, 1, 1])
         #expect(try await Swift.abs(left(nil) - 0.6) < 0.01)
         #expect(try await Swift.abs(left(unreadable) - 0.6) < 0.01)
-        #expect(try await Swift.abs(left(Self.dimmer) - dimmed) < 0.01)
-        #expect(try await Swift.abs(left(unreadable) - dimmed) < 0.01)
+        #expect(try await Swift.abs(left(Self.dimmer) - 0.3) < 0.02)
+        #expect(try await Swift.abs(left(unreadable) - 0.3) < 0.02)
         router.setPreview(setup { _ in })
         router.setPreview(setup { $0.split = .before })
         #expect(try await Swift.abs(left(unreadable) - 0.6) < 0.01, "another finger")
@@ -527,7 +436,9 @@ import Testing
         let router = try FrameRouter()
         let source = try frame(SIMD3(repeating: 0.6))
         for rotation in [0, 180] {
+            router.setPreview(setup { _ in })
             router.setPreview(setup { ($0.split, $0.rotation) = (.before, rotation) })
+            _ = try await picture(router, frame(SIMD3(repeating: 0.3)), light: LightChange(times: .one))
             let made = try halves(await picture(router, source, light: Self.dimmer))
             #expect((made.left.y < made.right.y) == (rotation == 0))
         }

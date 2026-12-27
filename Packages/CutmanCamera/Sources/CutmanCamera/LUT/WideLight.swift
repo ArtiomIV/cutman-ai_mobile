@@ -35,9 +35,8 @@ enum WideLight {
         return min(1, knee + (1 - knee) * over * (1 + over / (top * top)) / (1 + over))
     }
 
-    /// The same for the GPU, before a kernel, with the curves of the frames:
-    /// `cameraToLight` and `lightToRec709` apart for who changes the light in
-    /// between. Not a table: near the edge of Rec.709, in coloured lights, the
+    /// The same for the GPU, before a kernel, with the curves of the frames.
+    /// Not a table: near the edge of Rec.709, in coloured lights, the
     /// 65 points a table may have are wrong by up to 32 levels of 255.
     static let shader = """
         \(AppleLog.shader)
