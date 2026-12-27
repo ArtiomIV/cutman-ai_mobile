@@ -85,6 +85,9 @@ final class PreviewComposer: @unchecked Sendable {
         /// Of the left of `.before`: the last one known; at first the light is
         /// still that of before.
         var gain = SIMD3<Float>.one
+        /// Brightness of the halves of `.before`, 0...1, for every stop of
+        /// change: the left should always be that of 0.
+        var measured: [Int: SIMD2<Float>] = [:]
         var isBusy = false
         var passes = 0
         var failures = 0
@@ -149,6 +152,8 @@ final class PreviewComposer: @unchecked Sendable {
     var flushes: Int { textures.flushes }
     /// Frames shown without what was asked.
     var failures: Int { lock.withLock { state.failures } }
+    /// For the diary: left and right of the last `.before`, by stops of change.
+    var measured: [Int: SIMD2<Float>] { lock.withLock { state.measured } }
     /// Nothing asked: the frame is shown as it is.
     var isPlain: Bool { lock.withLock { state.setup.isPlain } }
     /// Whoever routes must give the picture without the LUT too.
@@ -165,6 +170,7 @@ final class PreviewComposer: @unchecked Sendable {
         }
         lock.withLock {
             if setup.split != .before || state.setup.split != .before { state.gain = .one }
+            if setup.split == .before, state.setup.split != .before { state.measured = [:] }
             state.candidate = loaded
             state.setup = setup
         }
@@ -200,6 +206,9 @@ final class PreviewComposer: @unchecked Sendable {
             return .plain
         }
         guard !isBusy else { return .skipped }
+        if now.setup.split == .before, now.gain == .one, now.measured[0] == nil {
+            measure(shown, stops: 0, rotation: now.setup.rotation)
+        }
         // Nothing changed yet: the two halves are the frame itself.
         if now.setup.split == .before, now.gain == .one, !now.setup.hasAids { return .plain }
         holdsMemory = true
@@ -258,8 +267,11 @@ final class PreviewComposer: @unchecked Sendable {
         let held = Unchecked((used, original, shown, relit?.source))
         let made = Unchecked(output)
         let gate = gate
+        let change = relit.map { _ in Int(log2(now.gain.y).rounded()) }
         commands.addCompletedHandler { [self] commands in
             let failed = commands.error != nil
+            // Zero is the picture with no change at all.
+            if !failed, let change, change != 0 { measure(made.value, stops: change, rotation: now.setup.rotation) }
             let done: @Sendable () -> Void = {
                 withExtendedLifetime(held) {}
                 self.finished(failed: failed)
@@ -272,6 +284,28 @@ final class PreviewComposer: @unchecked Sendable {
             }
         }
         commands.commit()
+    }
+
+    /// A few hundred points: nothing next to a frame. Only read.
+    private func measure(_ picture: CVPixelBuffer, stops: Int, rotation: Int) {
+        guard CVPixelBufferLockBaseAddress(picture, .readOnly) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(picture, 0) else { return }
+        let row = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+        let (width, height) = (CVPixelBufferGetWidthOfPlane(picture, 0), CVPixelBufferGetHeightOfPlane(picture, 0))
+        let axis = ScreenAxis(rotation: rotation)
+        let (columns, rows) = (32, 18)
+        var sum = SIMD2<Float>.zero
+        for y in 0..<rows {
+            for x in 0..<columns {
+                let point = SIMD2((Float(x) + 0.5) / Float(columns), (Float(y) + 0.5) / Float(rows))
+                let code = base.load(
+                    fromByteOffset: Int(point.y * Float(height)) * row + Int(point.x * Float(width)), as: UInt8.self)
+                sum[axis.isLeft(point) ? 0 : 1] += (Float(code) - 16) / 219
+            }
+        }
+        let means = sum / Float(columns * rows / 2)
+        lock.withLock { state.measured[stops] = means }
     }
 
     private func finished(failed: Bool) {

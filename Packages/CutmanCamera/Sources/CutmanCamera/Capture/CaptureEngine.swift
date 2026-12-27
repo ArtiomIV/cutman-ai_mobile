@@ -1,6 +1,7 @@
 #if os(iOS)
     import AVFoundation
     import Foundation
+    import ImageIO
 
     /// The camera itself: session, LUT, screen, file.
     ///
@@ -53,8 +54,8 @@
         private var stats = CaptureStats()
         private var failureSent = false
         private var hasFrame = false
-        /// While it compares: whose light, and the one it started from.
-        private var comparedLight: (device: AVCaptureDevice, start: SensorLight)?
+        /// While it compares: whose light, and what the frames say of it.
+        private var comparedLight: (device: AVCaptureDevice, watch: LightWatch)?
 
         public override init() {
             fatalError("use make()")
@@ -525,8 +526,13 @@
             guard on != isComparingLight else { return }
             isComparingLight = on
             let device = on ? videoInput?.device : nil
-            let compared = Unchecked(device.map { (device: $0, start: SensorLight($0)) })
-            frames.async { self.comparedLight = compared.value }
+            let compared = Unchecked(device.map { (device: $0, watch: LightWatch()) })
+            frames.async {
+                if let watch = self.comparedLight?.watch, let seen = self.router.composer?.measured {
+                    self.journal?.add(watch.report(seen))
+                }
+                self.comparedLight = compared.value
+            }
         }
 
         // MARK: - Recording
@@ -707,7 +713,12 @@
             }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let started = CACurrentMediaTime()
-            let light = comparedLight.map { LightChange(start: $0.start, now: SensorLight($0.device)) }
+            var light: LightChange?
+            if let device = comparedLight?.device {
+                let exif = CMGetAttachment(sample, key: kCGImagePropertyExifDictionary, attachmentModeOut: nil)
+                light = comparedLight?.watch.see(
+                    exposure: LightWatch.exposure(exif: exif as? [String: Any]), camera: SensorLight(device))
+            }
             let routed = router.route(original, isRecording: recorder != nil, light: light) { frame in
                 record { try $0.append(standard: frame, original: original, at: time) }
             } deliver: { [weak self] picture in

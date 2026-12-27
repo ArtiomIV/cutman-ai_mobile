@@ -469,6 +469,29 @@ import Testing
         #expect(abs(made.left - wanted).max() < 4.0 / 255, "\(made.left), not \(wanted)")
     }
 
+    /// The diary says how still the left is, on a real phone too.
+    @Test func howStillTheLeftIs() async throws {
+        let router = try FrameRouter()
+        router.setPreview(setup { $0.split = .before })
+        let composer = try #require(router.composer)
+        let grey = relit(SIMD3(repeating: 0.4), .one)
+        _ = try await picture(router, frame(grey), light: LightChange(times: .one))
+        for times in [0.5, 0.25, 2] as [Float] {
+            let now = relit(grey, SIMD3(repeating: 1 / times))
+            _ = try await picture(router, frame(now), light: LightChange(times: SIMD3(repeating: times)))
+        }
+        let seen = composer.measured
+        #expect(seen.keys.sorted() == [-2, -1, 0, 1])
+        #expect(seen.values.allSatisfy { Swift.abs($0.x - 0.4) < 0.02 }, "\(seen)")
+        let (brighter, darker) = (try #require(seen[-1]), try #require(seen[1]))
+        #expect(brighter.y > 0.5 && darker.y < 0.32)
+        // Another finger starts again.
+        router.setPreview(setup { _ in })
+        #expect(composer.measured.count == 4, "still there for the diary")
+        router.setPreview(setup { $0.split = .before })
+        #expect(composer.measured.isEmpty)
+    }
+
     /// Not known yet: nothing has changed. A value that cannot be read: the
     /// last one that could. Another finger starts again.
     @Test func whatTheCameraDoesNotTell() async throws {
