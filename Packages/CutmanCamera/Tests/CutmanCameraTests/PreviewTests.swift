@@ -514,7 +514,7 @@ import Testing
 extension LightChange {
     /// Before there was so many times the light of now.
     init(times gain: SIMD3<Float>) {
-        self.init(start: SensorLight(exposure: 8, white: gain), now: SensorLight(exposure: 8, white: .one))
+        self.init(start: SensorLight(exposure: 8, white: .one), now: SensorLight(exposure: 8, white: .one / gain))
     }
 }
 
