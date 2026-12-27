@@ -15,6 +15,10 @@ public struct ErrorCause: Codable, Sendable, Equatable {
     /// An error of this app: `text` is its case.
     var isOurs: Bool { domain.hasPrefix("Cutman") }
 
+    /// `AVAudioSession.ErrorCode.insufficientPriority`, «!pri»: a phone call has
+    /// the sound. iOS puts it under a general error that names no microphone.
+    var isSoundTaken: Bool { domain == NSOSStatusErrorDomain && code == 0x2170_7269 }
+
     /// The words of iOS may have a name in them.
     var withoutNames: ErrorCause { isOurs ? self : ErrorCause(domain: domain, code: code, text: "") }
 

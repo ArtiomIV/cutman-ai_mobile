@@ -432,6 +432,9 @@
                 if self == .cameraRecording { await host.focus(at: SIMD2(0.5, 0.45), locked: true) }
                 if self == .cameraHeat { camera?.happen(.pressure(.serious)) }
                 if self == .cameraInterrupted { camera?.happen(.interrupted(.phoneCall)) }
+            case .cameraInCall:
+                host.parts.calls.set(true)
+                camera?.happen(.sessionFailed([ErrorCause(domain: NSOSStatusErrorDomain, code: 561_017_449, text: "")]))
             case .cameraNotSending:
                 await host.record()
                 try? await Task.sleep(for: .milliseconds(1200))

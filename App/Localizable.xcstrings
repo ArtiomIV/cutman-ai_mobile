@@ -1985,6 +1985,23 @@
         }
       }
     },
+    "Il video che registri è muto." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video you're recording has no sound."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il video che registri è muto."
+          }
+        }
+      }
+    },
     "Il video di %@ è salvo sul supporto." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2083,6 +2100,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L'app sta controllando questo file: riprova tra poco."
+          }
+        }
+      }
+    },
+    "L'audio torna quando fermi questo video." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sound comes back when you stop this video."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'audio torna quando fermi questo video."
           }
         }
       }
@@ -2359,6 +2393,23 @@
         }
       }
     },
+    "Puoi registrare, ma il video è muto. L'audio torna dopo la chiamata." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can record, but the video has no sound. The sound comes back after the call."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi registrare, ma il video è muto. L'audio torna dopo la chiamata."
+          }
+        }
+      }
+    },
     "Quadrato. Il file esce già così." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2457,6 +2508,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo obiettivo non ha l'HDR a %@ fps. Ferma la ripresa e riprova."
+          }
+        }
+      }
+    },
+    "Riaccendo il microfono…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning the microphone back on…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riaccendo il microfono…"
           }
         }
       }
@@ -13661,6 +13729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Supporto: %@"
+          }
+        }
+      }
+    },
+    "Telefonata in corso: senza audio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On a call: no sound"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonata in corso: senza audio"
           }
         }
       }

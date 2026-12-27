@@ -30,7 +30,7 @@ if [ $# -eq 0 ]; then
         videos videosNotice videosEmpty transfers transfersStopped transfersLongName settings confirmUnpair \
         eveningMode toastRefused toastWorking removeConfirm unpairing hotspotByHand hotspotUnreachable hotspotRescan notPaired:big transfersStopped:big paired:big \
         toastRefused:big \
-        cameraReady cameraRecording cameraFormat cameraInterrupted cameraHeat cameraLowSpace cameraNoRegia \
+        cameraReady cameraRecording cameraFormat cameraInterrupted cameraInCall cameraHeat cameraLowSpace cameraNoRegia \
         cameraNoEvent cameraFast cameraPermissions cameraRefused cameraSettings cameraNoPhotos \
         cameraReady:land cameraRecording:land cameraFormat:land cameraInterrupted:land cameraHeat:land \
         cameraLowSpace:land cameraNoRegia:land cameraNoEvent:land cameraFast:land cameraPermissions:land cameraRefused:land \

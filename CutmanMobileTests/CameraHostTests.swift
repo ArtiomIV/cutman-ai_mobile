@@ -608,6 +608,24 @@ struct CameraHostTests {
         #expect(rig.host.controller?.state == .ready && rig.host.hasMicrophone)
     }
 
+    @Test("in a phone call: the picture without the sound, and it is said; after the call the sound is back")
+    func inACall() async throws {
+        let rig = try await opened()
+        let calls = rig.host.parts.calls
+        calls.set(true)
+        rig.camera.happen(.sessionFailed([ErrorCause(domain: NSOSStatusErrorDomain, code: 561_017_449, text: "")]))
+        await until("without it") { rig.host.controller?.state == .ready && !rig.host.hasMicrophone }
+        #expect(rig.host.notice?.title == "Telefonata in corso: senza audio")
+        #expect(rig.host.canRecord && rig.host.cameraFailure == nil)
+        await rig.host.record()
+        #expect(rig.host.notice?.detail == "Il video che registri è muto.")
+        calls.set(false)
+        #expect(rig.host.notice?.detail == "L'audio torna quando fermi questo video.")
+        await rig.host.toggleRecording()
+        await until("the sound") { rig.host.hasMicrophone }
+        #expect(rig.host.controller?.state == .ready)
+    }
+
     @Test("the app's own part of the camera cannot be made: the reason is on the page and in the file")
     func noEngine() async throws {
         struct NoMetal: Error {}

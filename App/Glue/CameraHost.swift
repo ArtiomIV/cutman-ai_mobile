@@ -351,6 +351,11 @@ final class CameraHost {
         let controller = CameraController(driver: driver, store: store, environment: environment(library))
         controller.setPreviewRotation(rotation)
         followDrives(of: controller)
+        parts.calls.changed = { [weak self] in
+            guard let self else { return }
+            parts.journal?.add("phone call: \(parts.calls.isInCall)")
+            self.controller?.callsChanged()
+        }
         self.controller = controller
         driveVideos = DriveVideosDesk(host: self, store: store, storage: controller.storage)
         freeBytes = space.bytes
@@ -364,13 +369,15 @@ final class CameraHost {
     private func environment(_ library: LUTLibrary?) -> CameraEnvironment {
         let memory = parts.memory
         let space = space
-        return CameraEnvironment(
+        var environment = CameraEnvironment(
             load: { memory.data(forKey: Self.memoryKey) }, save: { memory.set($0, forKey: Self.memoryKey) },
             freeBytes: { space.bytes }, lut: { BuiltInLUT(rawValue: $0)?.table },
             recorded: { [weak self] in await self?.handOver($0) },
             keepAside: { memory.set($0, forKey: Self.asideKey) }, now: parts.now, library: library,
             regia: { [model] in model.regiaUse }, drives: parts.drives, isInFront: parts.isInFront,
             journal: parts.journal, totalBytes: parts.totalSpace)
+        environment.isInCall = { [calls = parts.calls] in calls.isInCall }
+        return environment
     }
 
     private func readPermissions() {

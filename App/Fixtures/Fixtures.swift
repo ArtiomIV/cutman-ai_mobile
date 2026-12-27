@@ -52,6 +52,7 @@
         case cameraNotSending
         case cameraFormat
         case cameraInterrupted
+        case cameraInCall
         case cameraHeat
         case cameraLowSpace
         case cameraNoRegia
@@ -288,7 +289,7 @@
                 for name in ["CUT_20261219_211402.MOV", "CUT_20261219_212210.MOV", "CUT_20261219_213355.MOV"] {
                     _ = try await seeds.queued(name, size: 900_000_000)
                 }
-            case .cameraReady, .cameraRecording, .cameraFormat, .cameraInterrupted, .cameraHeat, .cameraLowSpace,
+            case .cameraReady, .cameraRecording, .cameraFormat, .cameraInterrupted, .cameraInCall, .cameraHeat, .cameraLowSpace,
                 .cameraFast:
                 _ = try await seeds.sending("CUT_20261219_211402.MOV", size: 900_000_000, fraction: 0.4)
             case .settings, .confirmUnpair, .toastWorking, .unpairing:

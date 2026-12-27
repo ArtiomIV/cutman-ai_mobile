@@ -138,6 +138,7 @@ struct CameraParts {
     /// How long the picture stays split after a value taken with one tap.
     var compareSeconds = 2.0
     var phoneButtons = PhoneButtons.live
+    var calls = PhoneCalls()
 
     static func live() -> CameraParts {
         let archive = CameraArchive.live
@@ -148,7 +149,8 @@ struct CameraParts {
             saveCopy: { id in await archive?.saveCopy(id) ?? false }, finishCopies: { await archive?.finishCopies() },
             isInGallery: { archive?.isInGallery($0) ?? false },
             permissions: .live, memory: UserDefaultsStore(),
-            freeSpace: FreeSpace.live, totalSpace: FreeSpace.total, battery: BatteryReading.live)
+            freeSpace: FreeSpace.live, totalSpace: FreeSpace.total, battery: BatteryReading.live,
+            calls: PhoneCalls(isLive: true))
     }
 }
 

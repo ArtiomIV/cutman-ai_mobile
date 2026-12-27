@@ -26,7 +26,8 @@ extension CameraHost {
                 fps: controller?.active?.fps ?? 0, isPausedForHeat: model.isSendingPausedForHeat,
                 isRecording: isRecording, space: controller?.space ?? .enough,
                 message: openingNotice ?? message,
-                battery: batteryNotice, hasAudio: hasAudio, mayHear: mayHear))
+                battery: batteryNotice, hasAudio: hasAudio, mayHear: mayHear,
+                isInCall: parts.calls.isInCall, isSoundComing: controller?.isMicrophoneTaken ?? false))
     }
 
     // MARK: - Messages: for some seconds

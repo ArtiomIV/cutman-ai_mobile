@@ -25,6 +25,8 @@ public struct CameraEnvironment: Sendable {
     /// The app is in front, for iOS: only then the camera is tried again.
     public var isInFront: @MainActor @Sendable () -> Bool
     public var journal: CameraJournal?
+    /// A phone call is going on, answered: see `callsChanged`.
+    public var isInCall: @MainActor @Sendable () -> Bool = { false }
 
     public init(
         load: @escaping @Sendable () -> Data?, save: @escaping @Sendable (Data) -> Void,
@@ -160,7 +162,12 @@ public final class CameraController {
     /// What iOS really turned on; `nil` until known.
     public private(set) var activeStabilization: StabilizationMode?
     /// iOS holds the camera now: «Riprendi» cannot work yet.
-    public private(set) var isSessionInterrupted = false
+    public private(set) var isSessionInterrupted = false {
+        didSet { if !isSessionInterrupted { isHeldForSound = false } }
+    }
+    /// Somebody else has the sound, a phone call as a rule: the camera films
+    /// without it, and takes it back by itself (`bringSoundBack`).
+    public private(set) var isMicrophoneTaken = false
     /// Set at every end of a recording, cleared by `record()`.
     public private(set) var lastClosed: ClosedRecording?
     /// `record()` could not open the file or the encoder; cleared by the next
@@ -207,6 +214,13 @@ public final class CameraController {
     @ObservationIgnored let environment: CameraEnvironment
     @ObservationIgnored private var memory = CameraMemory()
     @ObservationIgnored private var hasMicrophone = false
+    /// iOS stopped the whole session because the sound is somebody else's.
+    @ObservationIgnored private var isHeldForSound = false
+    /// Before each try to have the sound back. Every one that fails takes the
+    /// picture away for a moment: a few, then at the next `open`.
+    @ObservationIgnored var soundPauses: [Duration] = [.seconds(1), .seconds(3), .seconds(10)]
+    @ObservationIgnored private var soundTries = 0
+    @ObservationIgnored private var soundBack: Task<Void, Never>?
     /// The interruption on the screen cut a recording: only the operator
     /// closes it.
     @ObservationIgnored private var wasRecordingCut = false
@@ -287,6 +301,7 @@ public final class CameraController {
 
     deinit {
         listening?.cancel()
+        soundBack?.cancel()
         watching?.cancel()
         hearing?.cancel()
     }
@@ -322,6 +337,9 @@ public final class CameraController {
     private func openNow(camera: Bool, microphone: Bool) async {
         isLent = false
         hasMicrophone = microphone
+        isMicrophoneTaken = false
+        soundTries = 0
+        soundBack?.cancel()
         retry.restart()
         isPutOff = false
         failure = nil
@@ -374,6 +392,7 @@ public final class CameraController {
         // The panel may have been open since before.
         followValues()
         await readStabilization()
+        bringSoundBack()
     }
 
     /// Lens, format and session. What fails is written down.
@@ -448,6 +467,7 @@ public final class CameraController {
         journal?.speak()
         journal?.add("close")
         retry.cancel()
+        soundBack?.cancel()
         isPutOff = false
         await inOrder {
             await self.perform(.closedScreen)
@@ -781,6 +801,7 @@ public final class CameraController {
             Task { await self.startOver() }
         } else {
             apply(.opened)
+            bringSoundBack()
         }
     }
 
@@ -827,7 +848,9 @@ public final class CameraController {
                 // Not about this interruption: no recording was running.
                 lastClosed = nil
             }
+            isHeldForSound = cause == .phoneCall
             await perform(.interrupted(cause))
+            filmWithoutSound()
         // The camera works again. After a recording that was cut the screen
         // keeps saying so: «Riprendi» is the operator's.
         case .interruptionEnded:
@@ -849,12 +872,71 @@ public final class CameraController {
     private func died(_ stage: CameraFailure.Stage, _ causes: [ErrorCause], isMicrophone: Bool = false) async {
         note(stage, causes)
         isSessionDown = true
-        // The next try is without it; back at the next `open`.
-        if isMicrophone { hasMicrophone = false }
+        // The next try is without it; back at the next `open`, or before when
+        // somebody else had it.
+        let isTaken = hasMicrophone && causes.contains(where: \.isSoundTaken)
+        if isMicrophone || isTaken { hasMicrophone = false }
+        if isTaken { isMicrophoneTaken = environment.isInCall() || soundTries < soundPauses.count }
         // Who is turning it on sees it; a cut recording stays on the screen,
         // and «Riprendi» starts the session again.
         if state == .off || state.isUnavailable || state.isInterrupted && wasRecordingCut { return }
-        if state.isWriting { await perform(.failed(.cameraFailed)) } else { lose() }
+        guard state.isWriting else { return lose() }
+        await perform(isTaken ? .interrupted(.phoneCall) : .failed(.cameraFailed))
+    }
+
+    // MARK: - The sound during a phone call
+
+    /// A phone call was answered, or is over.
+    public func callsChanged() {
+        if environment.isInCall() {
+            filmWithoutSound()
+        } else {
+            soundTries = 0
+            bringSoundBack()
+        }
+    }
+
+    /// With the microphone in it, iOS keeps the whole session still until the
+    /// end of the call: one made again without it films at once. Not while the
+    /// phone only rings: the session comes back by itself.
+    private func filmWithoutSound() {
+        guard hasMicrophone, isHeldForSound, environment.isInCall() else { return }
+        journal?.add("in a call: without the microphone")
+        hasMicrophone = false
+        isMicrophoneTaken = true
+        isSessionInterrupted = false
+        isSessionDown = true
+        // As in `died`.
+        if state == .off || state.isUnavailable || state.isWriting || state.isInterrupted && wasRecordingCut { return }
+        lose()
+    }
+
+    private func bringSoundBack() {
+        soundBack?.cancel()
+        guard isMicrophoneTaken, isScreenOpen, !environment.isInCall(), soundTries < soundPauses.count else { return }
+        let pause = soundPauses[soundTries]
+        soundBack = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled else { return }
+            await self?.takeSoundBack()
+        }
+    }
+
+    /// Never in a take: its file has no place for the sound. It is asked again
+    /// when the take is over, and when the camera is on again.
+    private func takeSoundBack() async {
+        await inOrder {
+            let isReady = self.state == .ready && !self.isSessionDown && !self.isSessionInterrupted
+            // Down behind the card of a cut take: «Riprendi» starts it with the sound.
+            guard self.isMicrophoneTaken, self.isScreenOpen, !self.isLent, !self.environment.isInCall(),
+                isReady || self.state.isInterrupted && self.isSessionDown
+            else { return }
+            self.soundTries += 1
+            self.isMicrophoneTaken = false
+            self.hasMicrophone = true
+            self.journal?.add("the microphone again")
+            if isReady { await self.goBack() }
+        }
     }
 
     /// An event that may end a recording. Returns when no file is being
@@ -902,6 +984,7 @@ public final class CameraController {
         remember()
         handOver(saved)
         await takeWaitingColours()
+        bringSoundBack()
     }
 
     /// Writes down how the files ended, as far as they have.

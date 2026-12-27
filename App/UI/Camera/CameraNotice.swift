@@ -44,6 +44,9 @@ struct CameraNotice: Equatable, Sendable {
         var hasAudio = true
         /// The Microphone permission.
         var mayHear = true
+        /// A phone call has the microphone; it is over, and the sound is about to be back.
+        var isInCall = false
+        var isSoundComing = false
     }
 
     /// `chosen`; while a file on the drive is being closed, none leaves out
@@ -98,6 +101,20 @@ struct CameraNotice: Equatable, Sendable {
         if let battery = s.battery { return battery }
         if let before = s.beforeTake { return before }
         if !s.hasAudio {
+            if s.mayHear, s.isInCall {
+                return CameraNotice(
+                    tone: .warning, title: String(localized: "Telefonata in corso: senza audio"),
+                    detail: s.isRecording
+                        ? String(localized: "Il video che registri è muto.")
+                        : String(localized: "Puoi registrare, ma il video è muto. L'audio torna dopo la chiamata."))
+            }
+            if s.mayHear, s.isSoundComing {
+                return CameraNotice(
+                    tone: .warning, title: String(localized: "Video senza audio"),
+                    detail: s.isRecording
+                        ? String(localized: "L'audio torna quando fermi questo video.")
+                        : String(localized: "Riaccendo il microfono…"))
+            }
             return CameraNotice(
                 tone: .warning, title: String(localized: "Video senza audio"),
                 detail: s.mayHear
