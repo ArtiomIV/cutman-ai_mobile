@@ -264,12 +264,12 @@ final class PreviewComposer: @unchecked Sendable {
         lock.withLock { state.isBusy = true }
         let held = Unchecked((used, original, shown, before?.source))
         let made = Unchecked(output)
-        let gate = gate
+        let (gate, rotation) = (gate, now.setup.rotation)
         let change = before?.change.times.map { Int(log2($0.y).rounded().clamped(to: -20...20)) }
         commands.addCompletedHandler { [self] commands in
             let failed = commands.error != nil
             // Zero is the picture with no change at all.
-            if !failed, let change, change != 0 { measure(made.value, stops: change, rotation: now.setup.rotation) }
+            if !failed, let change, change != 0 { measure(made.value, stops: change, rotation: rotation) }
             let done: @Sendable () -> Void = {
                 withExtendedLifetime(held) {}
                 self.finished(failed: failed)

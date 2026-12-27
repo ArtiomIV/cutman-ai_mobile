@@ -289,7 +289,8 @@ import Testing
                 let (left, wanted) = (try color(of: made, x: x, y: 100), try color(of: before, x: x, y: 100))
                 #expect(abs(left - wanted).max() < 8.0 / 255, "\(cell): \(left), not \(wanted)")
             }
-            #expect(try color(of: made, x: 600, y: 100) == color(of: now, x: 600, y: 100), "the right is the camera's")
+            let (right, live) = (try color(of: made, x: 600, y: 100), try color(of: now, x: 600, y: 100))
+            #expect(right == live, "the right is the camera's")
         }
     }
 
