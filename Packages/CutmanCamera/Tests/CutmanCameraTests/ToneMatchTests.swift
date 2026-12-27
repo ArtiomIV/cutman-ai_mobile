@@ -44,7 +44,7 @@ struct ToneMatchTests {
     @Test func thePicturesWithNothingInThem() {
         for (now, wanted) in [(0, 0.5), (1, 0.5), (0.5, 0), (0.5, 1), (1, 1), (0, 0)] as [(Float, Float)] {
             let curves = ToneCurves(from: scene { _ in now }, to: scene { _ in wanted })
-            #expect(curves.values.allSatisfy(\.isFinite))
+            #expect(curves.values.allSatisfy { $0.isFinite })
             #expect(abs(at(curves, now) - wanted) < 0.05, "\(now): \(at(curves, now)), not \(wanted)")
         }
         #expect(ToneCurves(from: ToneHistogram(), to: ToneHistogram()) == .identity)
