@@ -140,7 +140,7 @@ struct CameraParts {
     var phoneButtons = PhoneButtons.live
     var calls = PhoneCalls()
 
-    static func live() -> CameraParts {
+    @MainActor static func live() -> CameraParts {
         let archive = CameraArchive.live
         let journal = archive.map { CameraJournal(folder: $0.store.root) }
         return CameraParts(
