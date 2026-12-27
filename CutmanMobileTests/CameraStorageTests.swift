@@ -182,7 +182,8 @@ struct CameraStorageTests {
         await rig.host.copied()
         #expect(rig.files().sorted() == row.files.sorted())
         #expect(rig.drive.movies == row.files.count { $0.hasPrefix("drive") })
-        #expect(rig.store.everything.allSatisfy { $0.state == .finished })
+        // The stop does not wait for a drive that takes its time to close a file.
+        try await until("every file is closed") { rig.store.everything.allSatisfy { $0.state == .finished } }
         #expect(CameraArchive(store: rig.store).toSend().allSatisfy { !$0.originalName.contains("LOG") })
         // Once the gallery has it, the app keeps only what waits to be sent.
         let queued = Set(rig.model.items.map(\.recordingID))
@@ -205,7 +206,8 @@ struct CameraStorageTests {
         await rig.host.toggleRecording()
         await rig.host.copied()
         #expect(rig.files().sorted() == ["gallery: \(name)", "regia: Standard"])
-        #expect(rig.store.everything.allSatisfy { $0.state == .finished })
+        // The stop does not wait for a drive that takes its time to close a file.
+        try await until("every file is closed") { rig.store.everything.allSatisfy { $0.state == .finished } }
     }
 
     @Test("flipped during a take: its files are those of the start; the next take follows the switches")
