@@ -9,14 +9,19 @@ final class PhoneCalls: NSObject, CXCallObserverDelegate {
     /// Answered, or made from here: one that only rings has not the sound.
     private(set) var isInCall = false
     @ObservationIgnored var changed: (@MainActor () -> Void)?
-    @ObservationIgnored private let observer: CXCallObserver?
+    @ObservationIgnored private var observer: CXCallObserver?
 
-    /// - Parameter isLive: false = only what `set` says (tests, fixtures).
-    init(isLive: Bool = false) {
-        observer = isLive ? CXCallObserver() : nil
-        super.init()
-        observer?.setDelegate(self, queue: .main)
-        read()
+    /// Knows only what `set` says (tests, fixtures).
+    nonisolated override init() { super.init() }
+
+    /// The phone's.
+    static func live() -> PhoneCalls {
+        let calls = PhoneCalls()
+        let observer = CXCallObserver()
+        calls.observer = observer
+        observer.setDelegate(calls, queue: .main)
+        calls.read()
+        return calls
     }
 
     func set(_ isInCall: Bool) {

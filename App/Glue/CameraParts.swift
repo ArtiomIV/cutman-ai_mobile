@@ -150,7 +150,7 @@ struct CameraParts {
             isInGallery: { archive?.isInGallery($0) ?? false },
             permissions: .live, memory: UserDefaultsStore(),
             freeSpace: FreeSpace.live, totalSpace: FreeSpace.total, battery: BatteryReading.live,
-            calls: PhoneCalls(isLive: true))
+            calls: .live())
     }
 }
 
