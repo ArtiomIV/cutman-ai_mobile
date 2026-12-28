@@ -45,8 +45,6 @@
         private var outputsAdded = false
         /// Zoom of the lens itself (2 for the crop of a 1x).
         private var baseZoom = 1.0
-        /// The screen shows the light of before a change.
-        private var isComparingLight = false
 
         // frames
         private var recorder: TakeRecorder?
@@ -54,8 +52,6 @@
         private var stats = CaptureStats()
         private var failureSent = false
         private var hasFrame = false
-        /// While it compares: whose light, and what the frames say of it.
-        private var comparedLight: (device: AVCaptureDevice, watch: LightWatch)?
 
         public override init() {
             fatalError("use make()")
@@ -181,8 +177,6 @@
             let fitted = settings.fitted(to: capability, fps: fps)
             let device = entry.device
 
-            // The light of another format says nothing about this one.
-            frames.async { self.comparedLight = nil }
             session.beginConfiguration()
             defer { session.commitConfiguration() }
             session.sessionPreset = .inputPriority
@@ -514,26 +508,7 @@
 
         public func audioLevels() -> [AudioLevel] { meter.levels }
 
-        public func setPreview(_ setup: PreviewSetup) {
-            router.setPreview(setup)
-            let isOn = setup.split == .before
-            // The new values are set on the same queue, after this: what is
-            // read is still the light of before.
-            control.async { self.compareLight(isOn) }
-        }
-
-        private func compareLight(_ on: Bool) {
-            guard on != isComparingLight else { return }
-            isComparingLight = on
-            let device = on ? videoInput?.device : nil
-            let compared = Unchecked(device.map { (device: $0, watch: LightWatch()) })
-            frames.async {
-                if let watch = self.comparedLight?.watch, let seen = self.router.composer?.measured {
-                    self.journal?.add(watch.report(seen))
-                }
-                self.comparedLight = compared.value
-            }
-        }
+        public func setPreview(_ setup: PreviewSetup) { router.setPreview(setup) }
 
         // MARK: - Recording
 
@@ -685,17 +660,6 @@
 
     // MARK: - Frames
 
-    extension SensorLight {
-        /// The values in force, not the ones asked for. A bias of the exposure
-        /// is already in them.
-        init(_ device: AVCaptureDevice) {
-            let gains = device.deviceWhiteBalanceGains
-            self.init(
-                exposure: Double(device.iso) * device.exposureDuration.seconds,
-                white: SIMD3(gains.redGain, gains.greenGain, gains.blueGain))
-        }
-    }
-
     extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate
     {
         public func captureOutput(
@@ -713,13 +677,7 @@
             }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let started = CACurrentMediaTime()
-            var light: LightChange?
-            if let device = comparedLight?.device {
-                let exif = CMGetAttachment(sample, key: kCGImagePropertyExifDictionary, attachmentModeOut: nil)
-                light = comparedLight?.watch.see(
-                    exposure: LightWatch.exposure(exif: exif as? [String: Any]), camera: SensorLight(device))
-            }
-            let routed = router.route(original, isRecording: recorder != nil, light: light) { frame in
+            let routed = router.route(original, isRecording: recorder != nil) { frame in
                 record { try $0.append(standard: frame, original: original, at: time) }
             } deliver: { [weak self] picture in
                 guard let self else { return }

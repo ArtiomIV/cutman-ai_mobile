@@ -35,12 +35,11 @@ final class FrameRouter: @unchecked Sendable {
     func setPreview(_ setup: PreviewSetup) { try? composer?.set(setup) }
 
     /// - Parameters:
-    ///   - light: for the left half of `.before`; `nil` = not known yet.
     ///   - write: the Rec.709 frame for the file, at once; `nil` = a Log or
     ///     an HDR that could not be converted.
     ///   - deliver: a picture for the screen, later and on another queue.
     func route(
-        _ frame: CVPixelBuffer, isRecording: Bool, light: LightChange? = nil, write: (CVPixelBuffer?) -> Void,
+        _ frame: CVPixelBuffer, isRecording: Bool, write: (CVPixelBuffer?) -> Void,
         deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) -> Result {
         let started = DispatchTime.now().uptimeNanoseconds
@@ -52,13 +51,8 @@ final class FrameRouter: @unchecked Sendable {
         }
         let spent = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
         write(lutInVideo ? shown : original)
-        let before = light.map {
-            // Without the LUT on the right, neither on the left.
-            PreviewComposer.Before(change: $0, source: frame, lut: failed ? nil : lut.current)
-        }
         let outcome =
-            composer?.submit(
-                original: original, shown: shown, isRecording: isRecording, before: before, deliver: deliver) ?? .plain
+            composer?.submit(original: original, shown: shown, isRecording: isRecording, deliver: deliver) ?? .plain
         return Result(
             screen: outcome == .plain ? shown : nil, renderSeconds: spent, renderFailed: failed)
     }

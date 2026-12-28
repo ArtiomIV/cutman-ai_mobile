@@ -9,8 +9,8 @@ public struct Comparison: Sendable, Equatable {
         case lut
         /// «Importa LUT», «Crea il tuo LUT».
         case candidate
-        /// The PRO panel: on the left the light of before the change, worked
-        /// out on the picture of now.
+        /// The PRO panel: on the left the picture of before the change, still;
+        /// on the right the live one.
         case adjusting(ManualControl)
     }
 
@@ -76,10 +76,10 @@ extension CameraController {
     }
 
     /// The finger touched ISO, shutter or white: from here on the left half
-    /// keeps the light of now. Before the first change; more calls do nothing.
+    /// is the picture of now, still. Before the first change; more calls do nothing.
     /// - Returns: false for the focus and while recording: the picture stays
-    ///   whole, the control works the same. No sum gives back what is out of
-    ///   focus, and to focus the whole picture is needed.
+    ///   whole, the control works the same. To focus the whole picture is
+    ///   needed.
     @discardableResult
     public func beginAdjusting(_ control: ManualControl) async -> Bool {
         if control == .focus {
@@ -98,7 +98,7 @@ extension CameraController {
         // Meanwhile the finger may have gone, or a recording begun.
         guard mine == adjustRequest, state == .ready else { return false }
         if adjusting?.control == control { return true }
-        // Another control: another light of before.
+        // Another control: another picture of before.
         if adjusting != nil {
             adjusting = nil
             showPreview()

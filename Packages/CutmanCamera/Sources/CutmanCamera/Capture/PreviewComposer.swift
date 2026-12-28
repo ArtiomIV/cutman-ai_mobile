@@ -10,9 +10,12 @@ public struct PreviewSetup: Sendable, Equatable {
         case lut
         /// Left as the sensor gives it, right with a table that is not saved.
         case candidate(CubeLUT, intensity: Float)
-        /// Left the light of before a change, right that of now. Both live: the
-        /// left is made from the same frame (`ToneKeeper`). Never while
-        /// recording.
+        /// Left the picture as it was before a change, still; right the live
+        /// one. Never while recording.
+        ///
+        /// Still, because ISO, shutter and white change on the sensor: no live
+        /// picture without the change exists. Working it back from the frames
+        /// of now was tried twice (T16.50, T16.51) and always flickered.
         case before
     }
 
@@ -60,7 +63,7 @@ struct ScreenAxis: Equatable {
 /// one queue (the frames'); `set` from any.
 final class PreviewComposer: @unchecked Sendable {
     // @unchecked: `state` is touched only under `lock`; `textures`, `pool`,
-    // `tones` and `holdsMemory` only inside `submit`, on the frames' queue.
+    // `still` and `holdsMemory` only inside `submit`, on the frames' queue.
     enum Outcome: Equatable {
         /// Nothing to draw: show the frame itself.
         case plain
@@ -70,23 +73,11 @@ final class PreviewComposer: @unchecked Sendable {
         case skipped
     }
 
-    /// What the left half of `.before` is made from.
-    struct Before {
-        var change: LightChange
-        /// As the sensor gave it, also in Log. Only read.
-        var source: CVPixelBuffer
-        /// The one in use: it comes after the light, as on the right.
-        var lut: LoadedLUT?
-    }
-
     private struct State {
         var setup = PreviewSetup()
         var candidate: LoadedLUT?
-        /// Another `.before`: its left starts from the next frame.
+        /// Another `.before`: its left is the next frame.
         var startsAgain = true
-        /// Brightness of the halves of `.before`, 0...1, for every stop of
-        /// change: the left should always be that of 0.
-        var measured: [Int: SIMD2<Float>] = [:]
         var isBusy = false
         var passes = 0
         var failures = 0
@@ -96,8 +87,8 @@ final class PreviewComposer: @unchecked Sendable {
     private struct Parameters {
         /// xy = direction, z = offset of `ScreenAxis`.
         var axis: SIMD4<Float>
-        /// x = split (0 none, 1 without the LUT, 2 the left as it is, 3 the left
-        /// with the tones of before), y = candidate, z = peaking, w = zebra.
+        /// x = split (0 none, 1 without the LUT, 2 the still of before),
+        /// y = candidate, z = peaking, w = zebra.
         var mode: SIMD4<UInt32>
         /// x = peaking threshold, y = zebra threshold, z = stripe period in
         /// chroma samples, w = reach of the peaking in pixels.
@@ -119,7 +110,9 @@ final class PreviewComposer: @unchecked Sendable {
     private let lock = NSLock()
     private var state = State()
     private var pool = FramePool()
-    private var tones = ToneKeeper()
+    /// The left half of `.before`, with the LUT that was in use: a copy, the
+    /// camera has few frames of its own.
+    private var still: CVPixelBuffer?
     /// Buffers and textures of the passes, not yet given back.
     private(set) var holdsMemory = false
     /// Tests keep the passes from ending with this.
@@ -146,8 +139,6 @@ final class PreviewComposer: @unchecked Sendable {
     var flushes: Int { textures.flushes }
     /// Frames shown without what was asked.
     var failures: Int { lock.withLock { state.failures } }
-    /// For the diary: left and right of the last `.before`, by stops of change.
-    var measured: [Int: SIMD2<Float>] { lock.withLock { state.measured } }
     /// Nothing asked: the frame is shown as it is.
     var isPlain: Bool { lock.withLock { state.setup.isPlain } }
     /// Whoever routes must give the picture without the LUT too.
@@ -163,7 +154,7 @@ final class PreviewComposer: @unchecked Sendable {
                 ? before?.with(intensity: intensity) : try LoadedLUT(table, intensity: intensity, device: device)
         }
         lock.withLock {
-            if setup.split == .before, state.setup.split != .before { (state.measured, state.startsAgain) = ([:], true) }
+            if setup.split == .before, state.setup.split != .before { state.startsAgain = true }
             state.candidate = loaded
             state.setup = setup
         }
@@ -174,10 +165,9 @@ final class PreviewComposer: @unchecked Sendable {
     ///     (`needsOriginal`). Only read.
     ///   - shown: the same with the LUT in use, or the same buffer. Only read:
     ///     it may be on its way to the file.
-    ///   - before: for `.before`; `nil` = not known yet.
     ///   - deliver: the picture for the screen, on a queue of Metal's.
     func submit(
-        original: CVPixelBuffer, shown: CVPixelBuffer, isRecording: Bool, before: Before? = nil,
+        original: CVPixelBuffer, shown: CVPixelBuffer, isRecording: Bool,
         deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) -> Outcome {
         let (now, isBusy, startsAgain) = lock.withLock { () -> (State, Bool, Bool) in
@@ -187,12 +177,7 @@ final class PreviewComposer: @unchecked Sendable {
             defer { state.startsAgain = false }
             return (state, state.isBusy, state.startsAgain)
         }
-        if startsAgain { tones = ToneKeeper() }
-        // Every frame, also one that is not shown: the tones must not jump.
-        var curves: ToneCurves?
-        if now.setup.split == .before, let before, let seen = ToneHistogram(before.source) {
-            curves = tones.see(seen, before.change)
-        }
+        if startsAgain || now.setup.split != .before { still = nil }
         guard !now.setup.isPlain else {
             // Once, and not under a pass that is still running.
             if holdsMemory, !isBusy {
@@ -202,15 +187,15 @@ final class PreviewComposer: @unchecked Sendable {
             }
             return .plain
         }
-        guard !isBusy else { return .skipped }
-        if now.setup.split == .before, curves == nil, now.measured[0] == nil {
-            measure(shown, stops: 0, rotation: now.setup.rotation)
-        }
-        // Nothing changed yet: the two halves are the frame itself.
-        if now.setup.split == .before, curves == nil, !now.setup.hasAids { return .plain }
         holdsMemory = true
         do {
-            try pass(now, original, shown, curves == nil ? nil : before, curves, deliver)
+            let isFirst = now.setup.split == .before && still == nil
+            // Also when this frame is not shown: the next may have the change.
+            if isFirst { still = try copy(shown) }
+            guard !isBusy else { return .skipped }
+            // The two halves are the frame itself.
+            if isFirst, !now.setup.hasAids { return .plain }
+            try pass(now, original, shown, deliver)
             return .taken
         } catch {
             lock.withLock { state.failures += 1 }
@@ -219,7 +204,7 @@ final class PreviewComposer: @unchecked Sendable {
     }
 
     private func pass(
-        _ now: State, _ original: CVPixelBuffer, _ shown: CVPixelBuffer, _ before: Before?, _ curves: ToneCurves?,
+        _ now: State, _ original: CVPixelBuffer, _ shown: CVPixelBuffer,
         _ deliver: @escaping @Sendable (Unchecked<CVPixelBuffer>) -> Void
     ) throws {
         for frame in [original, shown] {
@@ -243,33 +228,26 @@ final class PreviewComposer: @unchecked Sendable {
             }
         }
         let shownPlanes = try planes(shown)
-        // The tones of before go on the frame of the sensor, then the LUT.
-        let beforePlanes = try before.map { try planes($0.source) } ?? shownPlanes
+        let still = still
+        let beforePlanes = try still.map { try planes($0) } ?? shownPlanes
         let bound = try planes(original) + shownPlanes + beforePlanes + planes(output, writable: true)
         guard let encoder = commands.makeComputeCommandEncoder() else { throw LUTRendererError.failed("encoder") }
-        let look = now.candidate ?? before?.lut ?? identity.with(intensity: 0)
+        let look = now.candidate ?? identity.with(intensity: 0)
         encoder.setComputePipelineState(pipeline)
         for (index, texture) in bound.enumerated() { encoder.setTexture(texture, index: index) }
         encoder.setTexture(look.texture, index: bound.count)
-        var parameters = Self.parameters(now, height: CVPixelBufferGetHeight(shown))
-        if before != nil { parameters.mode.x = 3 }
+        let parameters = Self.parameters(now, height: CVPixelBufferGetHeight(shown))
         encoder.set(look.parameters, index: 0)
         encoder.set(parameters, index: 1)
-        encoder.set(LUTRenderer.Reading(before.map { CameraCurve($0.source) } ?? .rec709), index: 2)
-        let values = (curves ?? .identity).values
-        encoder.setBytes(values, length: values.count * MemoryLayout<Float>.stride, index: 3)
         encoder.dispatch(pipeline, over: shown)
         encoder.endEncoding()
 
         lock.withLock { state.isBusy = true }
-        let held = Unchecked((used, original, shown, before?.source))
+        let held = Unchecked((used, original, shown, still))
         let made = Unchecked(output)
-        let (gate, rotation) = (gate, now.setup.rotation)
-        let change = before?.change.times.map { Int(log2($0.y).rounded().clamped(to: -20...20)) }
+        let gate = gate
         commands.addCompletedHandler { [self] commands in
             let failed = commands.error != nil
-            // Zero is the picture with no change at all.
-            if !failed, let change, change != 0 { measure(made.value, stops: change, rotation: rotation) }
             let done: @Sendable () -> Void = {
                 withExtendedLifetime(held) {}
                 self.finished(failed: failed)
@@ -284,26 +262,32 @@ final class PreviewComposer: @unchecked Sendable {
         commands.commit()
     }
 
-    /// A few hundred points: nothing next to a frame. Only read.
-    private func measure(_ picture: CVPixelBuffer, stops: Int, rotation: Int) {
-        guard CVPixelBufferLockBaseAddress(picture, .readOnly) == kCVReturnSuccess else { return }
-        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddressOfPlane(picture, 0) else { return }
-        let row = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
-        let (width, height) = (CVPixelBufferGetWidthOfPlane(picture, 0), CVPixelBufferGetHeightOfPlane(picture, 0))
-        let axis = ScreenAxis(rotation: rotation)
-        let (columns, rows) = (32, 18)
-        var sum = SIMD2<Float>.zero
-        for y in 0..<rows {
-            for x in 0..<columns {
-                let point = SIMD2((Float(x) + 0.5) / Float(columns), (Float(y) + 0.5) / Float(rows))
-                let code = base.load(
-                    fromByteOffset: Int(point.y * Float(height)) * row + Int(point.x * Float(width)), as: UInt8.self)
-                sum[axis.isLeft(point) ? 0 : 1] += (Float(code) - 16) / 219
+    /// Once, when the finger touches a control. The bytes of a 4K frame are 12
+    /// MB: about a millisecond, and nothing is being recorded.
+    private func copy(_ frame: CVPixelBuffer) throws -> CVPixelBuffer {
+        let format = CVPixelBufferGetPixelFormatType(frame)
+        guard format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else {
+            throw LUTRendererError.unsupportedPixelFormat(format)
+        }
+        let made = try pool.buffer(like: frame)
+        guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else {
+            throw LUTRendererError.failed("still")
+        }
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(made, []) == kCVReturnSuccess else { throw LUTRendererError.failed("still") }
+        defer { CVPixelBufferUnlockBaseAddress(made, []) }
+        for plane in 0...1 {
+            guard let from = CVPixelBufferGetBaseAddressOfPlane(frame, plane),
+                let to = CVPixelBufferGetBaseAddressOfPlane(made, plane)
+            else { throw LUTRendererError.failed("still") }
+            let (row, madeRow) = (
+                CVPixelBufferGetBytesPerRowOfPlane(frame, plane), CVPixelBufferGetBytesPerRowOfPlane(made, plane)
+            )
+            for y in 0..<CVPixelBufferGetHeightOfPlane(frame, plane) {
+                memcpy(to + y * madeRow, from + y * row, min(row, madeRow))
             }
         }
-        let means = sum / Float(columns * rows / 2)
-        lock.withLock { state.measured[stops] = means }
+        return made
     }
 
     private func finished(failed: Bool) {
@@ -330,24 +314,14 @@ final class PreviewComposer: @unchecked Sendable {
                 peakingThreshold, zebraThreshold, max(4, Float(height / 90)), max(1, (Float(height) / 1080).rounded())))
     }
 
-    /// The colour of the candidate and of the tones of before is the same sum
-    /// as in `LUTRenderer`: tests compare them.
+    /// The colour of the candidate is the same sum as in `LUTRenderer`: tests
+    /// compare them.
     private static let shader = """
         #include <metal_stdlib>
         using namespace metal;
-        \(WideLight.shader)
 
         struct Look { float4 domainMin; float4 domainScale; float4 values; };
         struct Parameters { float4 axis; uint4 mode; float4 tuning; };
-        struct Reading { float4 codes; float4 matrix; uint curve; };
-
-        // `ToneCurves`: one channel, between two of its values.
-        static float tone(constant float *curves, uint channel, float v) {
-            float place = v * \(ToneHistogram.bins - 1);
-            uint below = min(uint(place), \(ToneHistogram.bins - 2)u);
-            constant float *curve = curves + channel * \(ToneHistogram.bins);
-            return mix(curve[below], curve[below + 1], place - float(below));
-        }
 
         kernel void composePreview(
             texture2d<float, access::read> lumaOriginal [[texture(0)]],
@@ -361,8 +335,6 @@ final class PreviewComposer: @unchecked Sendable {
             texture3d<float, access::sample> lut [[texture(8)]],
             constant Look &look [[buffer(0)]],
             constant Parameters &p [[buffer(1)]],
-            constant Reading &r [[buffer(2)]],
-            constant float *curves [[buffer(3)]],
             uint2 at [[thread_position_in_grid]])
         {
             uint2 size = uint2(chromaOut.get_width(), chromaOut.get_height());
@@ -378,31 +350,6 @@ final class PreviewComposer: @unchecked Sendable {
                 chromaOut.write(chromaBefore.read(at), at);
                 return;
             }
-            // The frame of now as the sensor gave it, with the tones of before.
-            if (left && p.mode.x == 3) {
-                bool is422 = chromaBefore.get_height() == lumaBefore.get_height();
-                constexpr sampler linear(coord::normalized, address::clamp_to_edge, filter::linear);
-                float2 sum = float2(0.0);
-                for (uint i = 0; i < 4; i++) {
-                    uint2 pixel = uint2(pixels[i]);
-                    float2 c = chromaBefore.read(uint2(at.x, is422 ? pixel.y : at.y)).rg;
-                    c = (c * r.codes.x - r.codes.y * 8.0) / r.codes.w;
-                    float y = (lumaBefore.read(pixel).r * r.codes.x - r.codes.y) / r.codes.z;
-                    float3 rgb = saturate(
-                        y + float3(r.matrix.x * c.y, -r.matrix.y * c.x - r.matrix.z * c.y, r.matrix.w * c.x));
-                    rgb = float3(tone(curves, 0, rgb.r), tone(curves, 1, rgb.g), tone(curves, 2, rgb.b));
-                    if (r.curve != 0) rgb = cameraToRec709(rgb, r.curve);
-                    float3 position = saturate((rgb - look.domainMin.xyz) * look.domainScale.xyz);
-                    float3 graded = lut.sample(linear, position * look.values.y + look.values.z).rgb;
-                    rgb = mix(rgb, graded, look.values.x);
-                    float outY = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-                    sum += float2((rgb.b - outY) / 1.8556, (rgb.r - outY) / 1.5748);
-                    lumaOut.write(float4((outY * 219.0 + 16.0) / 255.0), pixel);
-                }
-                chromaOut.write(float4((sum / 4.0 * 224.0 + 128.0) / 255.0, 0.0, 0.0), at);
-                return;
-            }
-
             float4 luma;
             float4 chroma;
             if (!left && p.mode.y != 0) {

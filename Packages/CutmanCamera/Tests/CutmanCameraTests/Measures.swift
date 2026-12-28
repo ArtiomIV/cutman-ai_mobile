@@ -19,12 +19,11 @@ struct Measures {
         let setups: [(String, (inout PreviewSetup) -> Void)] = [
             ("nothing", { _ in }), ("compare LUT", { $0.split = .lut }),
             ("candidate", { $0.split = .candidate(BuiltInLUT.warm.table, intensity: 1) }),
-            ("light of before", { $0.split = .before }),
+            ("picture of before", { $0.split = .before }),
             ("peaking", { $0.peaking = true }), ("zebra", { $0.zebra = true }),
             ("compare + peaking + zebra", { ($0.split, $0.peaking, $0.zebra) = (.lut, true, true) }),
         ]
         for (name, edit) in setups {
-            let light = name == "light of before" ? LightChange(times: [0.6, 0.5, 0.4]) : nil
             let router = try FrameRouter()
             try router.lut.setLUT(BuiltInLUT.contrast.table)
             var setup = PreviewSetup()
@@ -37,7 +36,7 @@ struct Measures {
             for i in 0..<60 {
                 let started = Date()
                 let result = router.route(
-                    source, isRecording: false, light: light, write: { _ in }, deliver: { screen.show($0.value) })
+                    source, isRecording: false, write: { _ in }, deliver: { screen.show($0.value) })
                 queue.append(Date().timeIntervalSince(started) - result.renderSeconds)
                 render.append(result.renderSeconds)
                 while result.screen == nil, screen.count <= i { try await Task.sleep(for: .microseconds(50)) }

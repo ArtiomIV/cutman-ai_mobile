@@ -1207,7 +1207,7 @@ public final class CameraController {
                 let isSameLens = configured?.lensID == wanted.lensID
                 let began = ContinuousClock.now
                 (configured, given) = (nil, nil)
-                // The light of before was that of the camera of before.
+                // The picture of before was that of the camera of before.
                 endAdjusting()
                 active = try await driver.configure(
                     lens: wanted.lensID, settings: used, fps: fps, audio: hasMicrophone)
