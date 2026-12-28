@@ -2,7 +2,7 @@ import CutmanCamera
 import SwiftUI
 
 /// On the two sides of the line, in the middle of the picture (Q20-Q22). On
-/// the PRO panel a word under the left says that it is worked out.
+/// the PRO panel two words under the left say that it does not move.
 struct ComparisonLabels: View {
     let comparison: Comparison
 
@@ -10,7 +10,7 @@ struct ComparisonLabels: View {
         HStack(alignment: .top, spacing: 20) {
             VStack(alignment: .trailing, spacing: 2) {
                 label(comparison.left, Palette.text)
-                if isAdjusting { simulation }
+                if isAdjusting { still }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             label(comparison.right, Palette.yellow).frame(maxWidth: .infinity, alignment: .leading)
@@ -19,7 +19,7 @@ struct ComparisonLabels: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(comparison.left), \(comparison.right)")
-        .accessibilityValue(isAdjusting ? String(localized: "Simulazione") : "")
+        .accessibilityValue(isAdjusting ? String(localized: "Immagine ferma") : "")
         .accessibilityIdentifier("camera.comparison")
     }
 
@@ -27,8 +27,8 @@ struct ComparisonLabels: View {
         if case .adjusting = comparison.kind { true } else { false }
     }
 
-    private var simulation: some View {
-        Text("Simulazione")
+    private var still: some View {
+        Text("Immagine ferma")
             .condensed(.caption2)
             .foregroundStyle(Palette.text)
             .lineLimit(1)

@@ -2019,6 +2019,23 @@
         }
       }
     },
+    "Immagine ferma" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still picture"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagine ferma"
+          }
+        }
+      }
+    },
     "Immagine piatta, per il montaggio" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13015,23 +13032,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Si è spento da solo: sono passate 18 ore da quando l'hai acceso. Se ti serve, riaccendilo."
-          }
-        }
-      }
-    },
-    "Simulazione" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simulation"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simulazione"
           }
         }
       }
