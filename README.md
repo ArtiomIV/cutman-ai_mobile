@@ -1,59 +1,106 @@
-# CutManAI Mobile
+<p align="center">
+  <img src="App/Assets.xcassets/AppIcon.appiconset/icon-dark.png" width="112" alt="CutManAI icon">
+</p>
 
-iPhone app for CutManAI: sends the videomakers' footage to the CutManAI regia
-server over the local network (HTTPS, pinned server key, numbered parts in a
-background URLSession). Later also a pro camera.
+<h1 align="center">CutManAI Mobile</h1>
 
-- Swift 6, SwiftUI, iOS 17+, no third-party libraries.
-- The Xcode project is generated from `project.yml` with XcodeGen.
-- Server side: `cutman/mobile/` in the CutManAI repository.
+<p align="center">
+  A manual camera for iPhone that films a fight night<br>
+  and hands every clip to the control room over the local network.
+</p>
 
-## Languages (T16.36)
+<p align="center">
+  iOS 17+ · Swift 6 · SwiftUI · no third-party libraries
+</p>
 
-The app speaks the language of iOS: Italian, and English on a phone in English
-or in any other language. There is no selector in the app: iOS has one for each
-app, in Settings › CutManAI › Language.
+<p align="center">
+  <img src="docs/images/camera.png" width="24%" alt="Recording, with focus and exposure locked">
+  <img src="docs/images/pro.png" width="24%" alt="Manual controls: ISO, shutter, focus, white balance">
+  <img src="docs/images/lut.png" width="24%" alt="Choosing a LUT on the live picture">
+  <img src="docs/images/uploads.png" width="24%" alt="Videos on their way to the control room">
+</p>
 
-- The key of a text is its Italian sentence, written in the code; the two
-  languages are in `App/Localizable.xcstrings`, the permission questions in
-  `App/InfoPlist.xcstrings`. A new text goes there, in both.
-- One catalog, in the app: also the packages read it from `Bundle.main`.
-  `swift test` compiles no catalog; there a text is its key, the Italian one
-  the package tests expect.
-- `python3 scripts/check-texts.py` fails for a text that is not in the catalog,
-  a key without English, different placeholders or a key no longer used. It
-  runs in `scripts/mac-test.sh`; the rules for the code are in its header.
-- A language with more than two plural forms needs a change in the packages,
-  where a plural is two whole sentences chosen in the code.
-- The tests run in Italian (`-testLanguage it`); `LanguageTests` and
-  `LanguageUITests` cover English and a phone in French.
-- Never translated: names of files and folders, what is saved, what goes to the
-  regia. The names of the regia's own buttons («Camere», «Accetta») stay in
-  Italian, as they are on its screen.
+<p align="center"><sub>Simulator screenshots, with a drawn scene in place of the live picture.</sub></p>
 
-## Hotspot regia (T16.22)
+A **cutman** is the corner man who fixes the boxer between rounds. CutManAI does
+the same job for the footage of a boxing event: the videographers film, the
+control room (the *regia*) reviews and publishes the clips within minutes. This
+is the videographers' half, the iPhone app.
 
-When the regia turns «Hotspot regia» on, its QR also carries `wifi_ssid`
-and `wifi_pass` (contract v1.2). If no address of the QR answers, the app
-asks iOS to join that network (`NEHotspotConfigurationManager`,
-`App/Glue/LiveHotspot.swift`); if iOS does not, it shows the network's name,
-«Copia password» (this device only, gone after 2 minutes) and keeps looking
-for the regia on every Wi-Fi change, on return to the app and every 3
-seconds. The password lives only in the Keychain, per regia, and goes with
-«Scollega».
+## What it does
 
-Joining by itself needs the **Hotspot Configuration** capability
-(`com.apple.developer.networking.HotspotConfiguration`). The Personal Team
-cannot sign it, so today the app has **no entitlements file** and the join
-always falls back to the manual screen. With the paid developer account
-(T16.17):
+**Camera**
+- Manual ISO, shutter, focus and white balance, with anti-flicker for arena lights
+- Live LUTs: the built-in ones, your own `.cube` files, or one made on the picture;
+  compare with and without, and choose whether the LUT goes into the video
+- Zebra, focus peaking and audio levels
+- ProRes and Apple Log, on the iPhones that have them
+- Recording to an external USB-C drive
+- Presets, and recording with the phone's physical buttons
 
-1. Developer portal › Identifiers › the app's identifier › enable
-   «Hotspot Configuration».
-2. Add `App/CutmanMobile.entitlements` with
-   `com.apple.developer.networking.HotspotConfiguration = true`, and in
-   `project.yml`, target `CutmanMobile`, `settings.base`:
-   `CODE_SIGN_ENTITLEMENTS: App/CutmanMobile.entitlements`.
-3. Remove the check `noEntitlementsYet` in
-   `CutmanMobileTests/AppConfigurationTests.swift`, which today fails if an
-   entitlements file is referenced.
+**Sending to the control room**
+- Pairing with a QR code, confirmed by the same four digits on both screens
+- Uploads go on in the background, with the screen off
+- An interrupted upload resumes from the parts already received
+- Every part and the whole file are checked with SHA-256
+
+The camera also works on its own, without a control room. The app is in Italian
+and English.
+
+> [!NOTE]
+> The control-room software is a separate, private project. This repository
+> contains the app and the [protocol](Contract/PROTOCOL.md) the two speak.
+
+## How the link is protected
+
+- HTTPS only. The app pins the public key it read from the QR code, so another
+  machine on the same Wi-Fi cannot take the control room's place.
+- Each phone signs in with its own key, kept in the Secure Enclave.
+- A phone gets in only after someone in the control room accepts it.
+- No accounts, no ads, no analytics.
+
+## Inside
+
+| Package | Job |
+|---|---|
+| `CutmanCamera` | capture, manual controls, LUTs, recording |
+| `CutmanProtocol` | messages, pairing, keys, server key pinning |
+| `CutmanTransfer` | the upload queue: parts, retries, background session |
+| `CutmanLibrary` | the original files in the photo library |
+| `CutmanAppModel` | the state and rules behind the screens |
+
+`App/` holds the SwiftUI screens, `Contract/` the protocol with its OpenAPI file
+and example messages, `spike/` the early experiments.
+
+## Build it
+
+You need a Mac with Xcode 26.3 or later and
+[XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```bash
+git clone https://github.com/ArtiomIV/cutman-ai_mobile.git
+cd cutman-ai_mobile
+xcodegen generate
+open CutmanMobile.xcodeproj
+```
+
+Choose a simulator and press Run. On a real iPhone, first set your own team in
+*Signing & Capabilities*. The simulator has no camera: the live picture needs a
+real phone.
+
+Tests of one package:
+
+```bash
+cd Packages/CutmanProtocol && swift test
+```
+
+More: [languages](docs/LANGUAGES.md) · [control-room hotspot](docs/HOTSPOT.md)
+
+## Status
+
+Version 1.0.0 is being prepared for the App Store. Sending to an FTP server is in
+development and not on this branch yet.
+
+## Licence
+
+No open-source licence: the code is here to be read. All rights reserved.
