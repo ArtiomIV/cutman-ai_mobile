@@ -46,10 +46,12 @@ private func temporary() -> URL {
     /// 24 colours through the LUT, the encoder and back: what is in the file
     /// is what the table says (T16.18.C, measure 6).
     @Test func theFileKeepsTheColours() async throws {
-        let colours: [SIMD3<Float>] = (0..<24).map { i in
-            i < 6
-                ? SIMD3(repeating: 0.05 + Float(i) * 0.18)
-                : SIMD3([0.2, 0.5, 0.8][i % 3], [0.25, 0.55, 0.75][(i / 3) % 3], i < 15 ? 0.3 : 0.65)
+        let reds: [Float] = [0.2, 0.5, 0.8]
+        let greens: [Float] = [0.25, 0.55, 0.75]
+        let colours: [SIMD3<Float>] = (0..<24).map { (i: Int) -> SIMD3<Float> in
+            if i < 6 { return SIMD3<Float>(repeating: 0.05 + Float(i) * 0.18) }
+            let blue: Float = i < 15 ? 0.3 : 0.65
+            return SIMD3<Float>(reds[i % 3], greens[(i / 3) % 3], blue)
         }
         let source = try frame(.zero, width: 1920, height: 1080)
         try fill(source, columns: 6, colours: colours)
