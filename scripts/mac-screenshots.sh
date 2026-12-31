@@ -65,7 +65,8 @@ if pgrep -x xcodebuild >/dev/null; then
     exit 1
 fi
 
-udid="$(xcrun simctl list devices booted | grep -F "$sim_name (" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
+# `|| true`: with no simulator booted grep finds nothing, which is not an error.
+udid="$(xcrun simctl list devices booted | grep -F "$sim_name (" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)"
 if [ -z "$udid" ]; then
     udid="$(xcrun simctl list devices available | grep -F "$sim_name (" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
     [ -n "$udid" ] || { echo "no simulator named $sim_name" >&2; exit 1; }
